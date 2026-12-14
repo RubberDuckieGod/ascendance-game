@@ -1525,7 +1525,8 @@ async function begin(en,{immediate=false,matronVeinEffect}={}){
    const actual=redirected||toll;
    const shifted=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
    const shielded=await soulShieldTollDamage1061(game,en,toll,shifted,opts);
-   const pendingToll=await boneProtectionToll1071(game,en,toll,shielded);
+   const boneProtected=await boneProtectionToll1071(game,en,toll,shielded);
+   const pendingToll=await energyShieldTollDamage1061(game,en,toll,boneProtected,opts);
    effects.splice(effects.indexOf(toll),1,...(pendingToll?[pendingToll]:[]));
    const hero=actual.targetId,before=heroCurrentHp(hero);
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
@@ -2309,20 +2310,43 @@ function blinkAttackApplies1061(game,en,suppliedRange){
 async function energyShieldAttack1061(game,en,target,damage,incoming){
  const rule=window.ascEnergyShield1061,offer=rule?.offer(game,target,damage);
  if(!offer||!S.heroDamage(copy(game),target,damage,{...incoming,enemyRules1074:true}))return damage;
- const message=`${heroDisplayName(target)} would suffer damage from ${en.name} in Mira’s Location.`;
- let approved,choiceId;
+ const phaseTxnId=equipmentPhaseId();
+ let witness;
  if(boundObjectiveRoom()){
-  const phaseTxnId=equipmentPhaseId(),entry=W.find(game,en,false),order=enemyAttack?.meta.riposteOrder1061;
+  const entry=W.find(game,en,false),order=enemyAttack?.meta.riposteOrder1061;
   const commander=order?.game===game?order.source:null;
   const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(row=>row.enemy===en);
   const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
   if(!online()||!phaseTxnId||!entry||!en.roomEnemyId3301||!hitId||turn?.game!==game)return damage;
+  witness={enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,roll:enemyAttack.lastDie,
+   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})};
+ }
+ return resolveEnergyShield1061(game,en,offer,witness,phaseTxnId);
+}
+async function energyShieldTollDamage1061(game,en,original,effect,opts){
+ const rule=window.ascEnergyShield1061,source=W.find(game,en,false);
+ if(!rule||!source||original.ability!=='E097.DrowningToll'||effect?.type!=='damage'||effect.unavoidable)return effect;
+ const offer=rule.offer(game,effect.targetId,effect.amount);
+ const incoming={damageType:effect.damageType,minimumHealth:opts.healthFloor?.(effect),enemyRules1074:true};
+ if(!offer||!S.heroDamage(copy(game),effect.targetId,effect.amount,incoming))return effect;
+ const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ if(boundObjectiveRoom()&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return effect;
+ const witness={enemyId:en.roomEnemyId3301||source.uid,enemyKey:source.key,from:offer.location,
+  hitId:window.ascKnightsLongsword1061.directHitId(original),directEffect:original,
+  ...(route&&route.token===phaseTxnId?{route:route.keys}:{})};
+ const remaining=await resolveEnergyShield1061(game,en,offer,witness,phaseTxnId);
+ return remaining?{...effect,amount:remaining}:null;
+}
+async function resolveEnergyShield1061(game,en,offer,witness,phaseTxnId){
+ const rule=window.ascEnergyShield1061,{target,damage}=offer;
+ const message=`${heroDisplayName(target)} would suffer damage from ${en.name} in Mira’s Location.`;
+ let approved,choiceId;
+ if(boundObjectiveRoom()){
   const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'energyShield1061',{
-   target,location:offer.location,cardUid:offer.cardUid,damage,enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,
-   roll:enemyAttack.lastDie,...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{}),
+   ...witness,target,location:offer.location,cardUid:offer.cardUid,damage,
   });
   approved=answer.energyShield1061;choiceId=answer.id;
-  if(!approved||approved.target!==target||approved.damage!==damage||approved.hitId!==hitId)return damage;
+  if(!approved||approved.target!==target||approved.damage!==damage||approved.hitId!==witness.hitId)return damage;
  }else if(!await confirmEnemyReaction1074('Energy Shield',message,'Play Energy Shield (1 Action)'))return damage;
  if(G()!==game)throw Error('The room changed before Energy Shield could resolve.');
  const used=rule.play(game,approved||offer);
@@ -4205,7 +4229,8 @@ async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage
  try{
   if(G()!==game)return null;
   const effectiveArmor=defense.armor,before=heroCurrentHp('Aldric');
-  applyDamage(defense.picks.length?Math.max(1,die+attack-effectiveArmor):damage,effectiveArmor);
+  await applyDamage(defense.picks.length?Math.max(1,die+attack-effectiveArmor):damage,effectiveArmor);
+  if(G()!==game)return null;
   const after=heroCurrentHp('Aldric'),dealt=Math.max(0,before-after);
   if(!q010Ballista&&defense.brace&&dealt>2&&after>0&&G()===game)await braceCounter(en,defense.brace,before,after);
   return {armor:effectiveArmor,damage:dealt};
@@ -7395,7 +7420,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepingArcPrimary1061,settleGlaiveSweepingArc1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,deflectReaction1061,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,soloFinalBellRiposte1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepingArcPrimary1061,settleGlaiveSweepingArc1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,deflectReaction1061,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,energyShieldAttack1061,soloFinalBellRiposte1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  ownsStormcleaverCounter1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),

@@ -8580,6 +8580,14 @@ function validateKaelReactions1061(job,before,next,{immediate=false}={}){
   immediate,otherCost:holdTheLinePaid1061(job,'Kael'),
  });
 }
+function energyShieldTollOffer1061(g,job,request,spent){
+ const toll=request.directEffect;
+ if(!toll)return null;
+ const fingerprint=JSON.stringify(['H003-011',request.enemyId,toll.activationToken,toll.ability]);
+ const aegis=[...(job.elaraDefensePlays1061?.values()||[])].some(accepted=>accepted.fingerprint===fingerprint);
+ return energyShieldRoom1061.offerToll(g,request,{spent,aegis,withRules:withEnemyRules1074,
+  redirect:job.holdTheLine1061?.get(request.hitId),redirectCost:holdTheLinePaid1061(job,request.target)});
+}
 function energyShieldChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=energyShield1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.energyShield1061;
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
@@ -8593,13 +8601,15 @@ function energyShieldChoice1061(r,rn,ws,id,cmd,g,reject){
     [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.energyShield1061?.hitId===request.hitId&&!choice.result)){
   decline();return;
  }
- const proof=energyShieldRoom1061.offer(g,request,{immediateEnemy,redirect:job.holdTheLine1061?.get(request.hitId),
-  spent:plays.size*rule.cost});
+ const direct=Object.hasOwn(request,'directEffect'),spent=plays.size*rule.cost;
+ const proof=direct?(!immediate&&energyShieldTollOffer1061(g,job,request,spent)):
+  energyShieldRoom1061.offer(g,request,{immediateEnemy,redirect:job.holdTheLine1061?.get(request.hitId),spent});
  if(!proof){decline();return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero:rule.hero,ability:rule.ability,prompt:`${enemy.name} would damage ${proof.target} in Mira’s Location.`,
   options:[{id:'shield',label:'Play Energy Shield (1 Action)'},{id:'decline',label:'Decline Reaction'}],
-  hand:[],jobToken:job.token,resolverRole:job.resolverRole,energyShield1061:proof};
+  hand:[],jobToken:job.token,resolverRole:job.resolverRole,energyShield1061:proof,
+  ...(direct?{energyShieldToll1061:clone3301(request)}:{})};
  rememberEnemyChoice1074(r,choice);
  if(!offerEnemyChoice1074(r,rn,choice)){r.enemyChoices1074.delete(id);decline();}
 }
@@ -9119,9 +9129,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  }
  if(c.energyShield1061&&option.id==='shield'){
   const rule=energyShield1061,job=r.enemyActivation1074||r.phaseTxn3320,proof=c.energyShield1061,plays=job?.energyShieldPlays1061;
+  const toll=c.energyShieldToll1061,spent=(plays?.size||0)*rule.cost;
   if(c.fallback||ws.role!==rule.hero||job?.token!==c.jobToken||!plays||
      [...plays.values()].some(play=>play.cardUid===proof.cardUid||play.hitId===proof.hitId)||
-     rule.offer(g,proof.target,proof.damage,proof.cardUid,{spent:plays.size*rule.cost})?.location!==proof.location){
+     (toll?!isDeepStrictEqual(proof,energyShieldTollOffer1061(g,job,toll,spent)):
+      rule.offer(g,proof.target,proof.damage,proof.cardUid,{spent})?.location!==proof.location)){
    reject('Only Mira may settle this current paid Energy Shield.');return;
   }
   plays.set(id,proof);result.energyShield1061=proof;

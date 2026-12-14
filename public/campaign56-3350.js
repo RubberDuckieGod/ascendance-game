@@ -125,6 +125,8 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
  if(distance(p.x,p.y,target.x,target.y)>rng){log56(label+': '+e.name+' has no Hero in range and does not move during this immediate activation.');return}
  const game=g,runtime=window.ascEnemyRuntime1074;
  const status=window.ascStatusRules33627,world=window.ascEnemyWorld1074;
+ const namedShield=!campaignBoundRoom()&&game.campaign?.currentQuest==='Q066'&&world?.enemyId(e)==='E120'&&
+  runtime?.energyShieldAttack1061?window.ascEnergyShield1061:null;
  if(target.boneServant1071){
   const die=1+Math.floor(Math.random()*6),attack=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0);
   const result=window.ascBattlefieldSupport1071.damage(g,target.id,Math.max(1,die+attack));
@@ -163,7 +165,7 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
     atk=Math.max(0,atk-attackPenalty);armor+=Number(reaction?.armorBonus||0);
     dmg=Math.max(1,die+atk-armor);
    }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
-    const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng,{closeGuardHandled1061:true});
+    const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng,{closeGuardHandled1061:true,namedEnergyShield1061:!!namedShield});
     if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
     armor+=Number(reaction?.armor||0);
     const raw=die+atk-armor,prepared=preparedArmor(target.id);
@@ -180,10 +182,14 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
     }
    }
   }
-  const applyDamage=amount=>{
-   const defender=target.id,before=heroCurrentHp(defender),tileKey=world?.key(status?.position(game,defender));
+  const applyDamage=async amount=>{
+   const defender=target.id;
+   if(namedShield)amount=await runtime.energyShieldAttack1061(game,e,defender,amount,{});
+   if(g!==game)return;
+   const before=heroCurrentHp(defender),tileKey=world?.key(status?.position(game,defender));
    runtime?.settleCloseGuardAttack1061?.(game,e,defender);
-   const result=damageHeroBy(defender,amount,label+' — '+e.name);
+   const damage=()=>damageHeroBy(defender,amount,label+' — '+e.name);
+   const result=namedShield?namedShield.withNamedDamage(game,defender,damage):damage();
    if(tileKey)status.afterHeroDamage(status.body(game,defender),()=>{
     if(g===game)status.takePreparedPosition(game,defender,tileKey,before-heroCurrentHp(defender));
    });

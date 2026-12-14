@@ -20718,6 +20718,8 @@ for(const hosted of [false,true])for(const accept of [false,true])
      await reload(room,1,{claimTurn:false});
      await expect(choice(garruk)).toBeVisible();
      expect(await read(garruk)).toMatchObject({actions:before.actions,hand:[uid],deck:before.deck,discard:[],passed:false});
+     await expect.poll(()=>garruk.evaluate(cardUid=>runtimeHeroState('Garruk').hand.find(card=>card.uid===cardUid)?.rules,uid))
+      .toBe("Remove Rooted or Weakened from Garruk. At the start of Garruk’s own turn, if he is Stunned, he may play Break Free from his hand. Give him his usual Actions, spend 1 Action to remove Stunned, then continue his turn. If Garruk does not play Break Free, apply the normal Stunned turn skip.");
     }
    }
    await choice(garruk).getByRole('button',{name:accept?'Play Break Free — 1 Action':'Skip Stunned turn',exact:true}).click();
@@ -22020,6 +22022,136 @@ for(const hosted of [false,true])for(const scope of ['Attack','Perfect Form','Wi
   }
   await info.attach('inner-focus-physical-consumer',{body:JSON.stringify({hosted,scope,armed,settled,picked}),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const accept of [false,true])test(`H010-017 solo native Q066 Energy Shield ${accept?'accepts':'declines'} the paid Vizier Attack`,async({browser},info)=>{
+ const hero='Rowan',mira='Mira',hall='0,2',palace='0,1',ward='L224#0';
+ const room=await setup(browser,{quest:'Q066',party:[hero,mira],actor:hero,turnActions:{[hero]:2,[mira]:1},
+  heroes:{[hero]:{key:hall,hp:20,maxHp:20},[mira]:{key:hall,hp:22,maxHp:22}},keepStartingEquipment:hero,
+  cards:{[mira]:['H010-017']},
+  tiles:{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   [palace]:{id:'L223',name:'Palace of Noon',terrain:'Ruins',edges:{N:1,S:1},revealed:true},
+   [hall]:{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',traits:['Sunscar','Mirrors'],edges:{N:1},revealed:true}},
+  enemies:[{id:'E120',key:palace}],questState:{activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},[ward]:{loc:'L224',hp:1,max:2},
+   }}}});
+ const [owner]=room.pages,systemDialogs=[];
+ const read=()=>owner.evaluate(({hero,mira,ward})=>{
+  const W=ascEnemyWorld1074,S=ascStatusRules33627,unit=S.body(g,mira);
+  return {round:g.round,health:heroCurrentHp(hero),armor:heroArmorValue(hero),payerActions:heroActionCount(hero),shieldActions:unit.actions,
+   ward:g.campaign.c56Quest.objectives[ward].hp,vizier:W.all(g).find(row=>W.enemyId(row.en)==='E120')?.key,
+   hand:unit.hand.filter(card=>card.id==='H010-017').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H010-017').map(card=>card.uid),
+   hits:g.adventureLog.filter(line=>line.includes('Q066 final Mirror Ward:')),
+   shield:g.adventureLog.filter(line=>line.includes('Energy Shield:'))};
+ },{hero,mira,ward});
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{systemDialogs.push(dialog.message());return dialog.dismiss()});
+  await owner.evaluate(()=>{Math.random=()=>0.55;});
+  const before=await read(),[cardUid]=before.hand;
+  expect(before).toMatchObject({health:20,armor:2,payerActions:2,shieldActions:1,ward:1,vizier:palace,
+   hand:[expect.any(String)],discard:[],hits:[],shield:[]});
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const choose=owner.getByRole('dialog',{name:'Energy Shield',exact:true});
+  await expect(choose).toContainText('Vizier Sahmet');
+  await expect(choose).toContainText('Rowan');
+  await expect.poll(read).toEqual({...before,payerActions:1,ward:0});
+  await choose.getByRole('button',{name:accept?'Play Energy Shield (1 Action)':'Decline Reaction',exact:true}).click();
+  await expect.poll(async()=>(await read()).hits.length).toBe(1);
+  const after=await read(),[hit]=after.hits;
+  const [die,attack,armor,damage]=hit.match(/rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage/).slice(1).map(Number);
+  expect([die,attack,armor,damage]).toEqual([4,6,2,accept?6:8]);
+  expect(after).toEqual({...before,health:20-damage,payerActions:1,shieldActions:accept?0:1,ward:0,
+   hand:accept?[]:[cardUid],discard:accept?[cardUid]:[],hits:[hit],shield:accept?[expect.stringMatching(/prevents 2 damage/)]:[]});
+  await reload(room);
+  await expect.poll(read).toEqual(after);
+  expect(systemDialogs).toEqual([]);
+  await info.attach('h010-017-q066-mirror-ward-solo',{contentType:'application/json',body:JSON.stringify({accept,before,after,die,attack,armor,damage})});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])test('H010-017 '+(multi?'hosted':'solo')+' native Q051 Energy Shield prevents the Bell-Keeper’s Drowning Toll',async({browser},info)=>{
+ const lock={id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2},ability='E097.DrowningToll';
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Mira'],actor:'Aldric',turnActions:{Aldric:1,Mira:1},
+  heroes:{Aldric:{hp:9,maxHp:14},Mira:{hp:10,maxHp:10}},activeEncounterToken:'native-q051-energy-shield',
+  equipped:{Aldric:{Armor:'EQ093',Shield:'EQ079'}},cards:{Mira:['H010-017']},deckCards:{Mira:['H010-001','H010-002','H010-003']},
+  tiles:{'0,0':{id:'L176',name:'Sunken Bell Tower',revealed:true,revealResolved:true},'3,0':{edges:{}}},
+  enemies:[{id:'E097'},{id:'E096',key:'3,0'}],questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',resolved:false,counters:{},flags:{revealed:{L176:true},optional:{}},objectives:{[lock.id]:lock}}}},multi);
+ const [worker,owner=worker]=room.pages,systemDialogs=[];
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Mira');
+  return {round:g.round,health:heroCurrentHp('Aldric'),actions:body.actions,
+   held:body.hand.filter(card=>card.id==='H010-017').map(card=>card.uid),
+   spent:body.discard.filter(card=>card.id==='H010-017').map(card=>card.uid)};
+ });
+ let phase;
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{systemDialogs.push(dialog.message());return dialog.dismiss()});
+   await page.evaluate(()=>{
+    Math.random=()=>0.5;
+    const world=ascEnemyWorld1074,activate=world.activationStart,rule=ascEnergyShield1061,play=rule.play;
+    const trace=enemyAudit1074.energyShieldToll={activations:[],played:[]};
+    world.activationStart=async function(game,enemy){
+     if(world.enemyId(enemy)!=='E097')return activate.apply(this,arguments);
+     const before=heroCurrentHp('Aldric'),result=await activate.apply(this,arguments);
+     trace.activations.push({before,after:heroCurrentHp('Aldric'),token:enemy.enemyState1074.activationToken});
+     return result;
+    };
+    rule.play=function(game,receipt){
+     const before=heroActionCount('Mira'),health=heroCurrentHp('Aldric'),result=play.apply(this,arguments);
+     if(result)trace.played.push({before,after:heroActionCount('Mira'),health,result,directAbility:receipt.directAbility??null});
+     return result;
+    };
+   });
+  }
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({health:9,actions:1,held:[expect.any(String)],spent:[]});
+  phase=multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='Enemy Phase';
+   await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E097'));
+  });
+  phase.catch(()=>{});
+  const picker=owner.getByRole('dialog',{name:'Energy Shield',exact:true});
+  await expect(picker).toContainText('Bell-Keeper');
+  await expect(picker).toContainText('Aldric');
+  if(multi)await expect(worker.getByRole('dialog',{name:'Energy Shield',exact:true})).toHaveCount(0);
+  await expect.poll(()=>read(owner)).toEqual(before);
+  await picker.getByRole('button',{name:'Play Energy Shield (1 Action)',exact:true}).click();
+
+  const defense=worker.locator('#reactionOverlay');
+  const next=await Promise.race([phase.then(()=>null),defense.waitFor({state:'visible'}).then(()=>defense)]);
+  if(next){
+   await expect(next).toContainText('Bell-Keeper is attacking Aldric');
+   await next.getByRole('button',{name:'Decline',exact:true}).click();
+  }
+  await phase;
+  const after=await read(owner);
+  const traces=await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.energyShieldToll)));
+  const played=traces.flatMap(trace=>trace.played),activations=traces.flatMap(trace=>trace.activations);
+  expect(played).toEqual([{before:1,after:0,health:9,result:{target:'Aldric',location:'0,0',cardUid,
+   cost:1,damage:1,remaining:0},directAbility:multi?ability:null}]);
+  expect(activations).toEqual([{before:9,after:9,token:expect.any(String)}]);
+  expect(after).toMatchObject({held:[],spent:[cardUid]});
+  let approved=null;
+  if(multi){
+   const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>
+    message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.energyShieldProof1061));
+   [approved]=Object.values(submitted.data.state.game.energyShieldProof1061);
+   expect(approved).toMatchObject({target:'Aldric',location:'0,0',cardUid,directAbility:ability,cost:1,damage:1,remaining:0});
+   await reload(room,1,{claimTurn:false});
+   const saved=await canonical(owner);
+   expect(saved.energyShieldProof1061).toBeUndefined();
+   expect(saved.heroRuntimeStates.Mira.discard.filter(card=>card.uid===cardUid)).toHaveLength(1);
+  }else await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(after);
+  expect(systemDialogs).toEqual([]);
+  await info.attach('h010-017-q051-drowning-toll-native',{body:JSON.stringify({multi,before,after,activations,played,approved}),contentType:'application/json'});
+ }finally{await room.close();await phase?.catch(()=>{})}
 });
 
 for(const [multi,accept] of [[false,true],[false,false],[true,true]])test(
