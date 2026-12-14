@@ -72,6 +72,7 @@ const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js'
 const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
 const heroStats33628=require('./public/hero-reference-33628.js');
+const {restoreSeraphineDeckStock1061}=require('./public/workbook-parity-runtime-33628.js');
 const searchShortcut1061=require('./public/search-shortcut-rules-1061.js');
 const scoutCompass1061=require('./public/scout-compass-1061.js');
 const scoutCompassPhase1061=require('./server/scout-compass-phase-1061.js');
@@ -839,7 +840,7 @@ function migrateRoomLootStock1061(state){
  if(state?.version==='3.14.3'||state?.game?.startingEquipmentInitialized===true)
   downtime33622.migrateExpandedMaterialStock(state.game);
 }
-function parseSavedRoom3364(f){
+function parseSavedRoom3364(f,{restoreSeraphineStock=false}={}){
  const raw=fs.readFileSync(f,'utf8'),saved=JSON.parse(raw);if(!saved||!saved.state||typeof saved.state!=='object')throw new Error('Saved room has no state object.');
  migrateRoomLootStock1061(saved.state);
  hotfix1067.preserveHiddenTrail(saved.state.game,saved.state.game);
@@ -873,7 +874,8 @@ function parseSavedRoom3364(f){
  }
  questRewards33622.historicalHeroWrit(saved.state.game);
  const mountainLoot=questRewards33622.restoreMountainHeartLoot(saved.state.game);
- if(mountainLoot.some(item=>item.status==='awarded')){
+ const restoredSeraphine=restoreSeraphineStock&&restoreSeraphineDeckStock1061(saved.state.game);
+ if(restoredSeraphine||mountainLoot.some(item=>item.status==='awarded')){
   // The old resource sequence cannot describe the migrated physical cards.
   const state=saved.state,seq=Number(state.resourceAuthority3310?.seq??state.game.resourceAuthority3310?.seq??0);
   const authority={version:ROOM_RESOURCE_VERSION_3310,seq:(Number.isSafeInteger(seq)&&seq>=0?seq:0)+1};
@@ -908,9 +910,9 @@ function preserveForgeAccess1061(game,previous){
 function loadRoomState(name){
  if(!persistenceEnabled){persistLog(`LOAD ${name} -> persistence disabled`);return null}
  const f=roomFile(name),bak=roomBackupFile(name);persistLog(`LOAD ${name} -> ${f}`);
- try{if(!fs.existsSync(f)){if(!fs.existsSync(bak)){persistLog(`LOAD ${name} -> NOT FOUND`);return null}throw new Error('Primary save missing.')}const parsed=parseSavedRoom3364(f);persistLog(`LOAD ${name} -> FOUND (${parsed.raw.length} bytes)`);return parsed.state}catch(e){
+ try{if(!fs.existsSync(f)){if(!fs.existsSync(bak)){persistLog(`LOAD ${name} -> NOT FOUND`);return null}throw new Error('Primary save missing.')}const parsed=parseSavedRoom3364(f,{restoreSeraphineStock:true});persistLog(`LOAD ${name} -> FOUND (${parsed.raw.length} bytes)`);return parsed.state}catch(e){
   console.warn(`[PERSIST] LOAD ${name} primary -> ERROR: ${e.message}`);
-  try{if(!fs.existsSync(bak)){persistLog(`LOAD ${name} -> BACKUP NOT FOUND`);return null}const parsed=parseSavedRoom3364(bak);persistLog(`LOAD ${name} -> BACKUP RECOVERED (${parsed.raw.length} bytes)`);try{const heal=f+'.recover.tmp';fs.writeFileSync(heal,JSON.stringify({...parsed.saved,recoveredAt:new Date().toISOString(),persistenceSchema3364:PERSISTENCE_SCHEMA_3364}),'utf8');fs.renameSync(heal,f)}catch(healErr){console.warn(`[PERSIST] HEAL ${name} -> ERROR: ${healErr.message}`)}return parsed.state}catch(bakErr){console.warn(`[PERSIST] LOAD ${name} backup -> ERROR: ${bakErr.message}`);return null}
+  try{if(!fs.existsSync(bak)){persistLog(`LOAD ${name} -> BACKUP NOT FOUND`);return null}const parsed=parseSavedRoom3364(bak,{restoreSeraphineStock:true});persistLog(`LOAD ${name} -> BACKUP RECOVERED (${parsed.raw.length} bytes)`);try{const heal=f+'.recover.tmp';fs.writeFileSync(heal,JSON.stringify({...parsed.saved,recoveredAt:new Date().toISOString(),persistenceSchema3364:PERSISTENCE_SCHEMA_3364}),'utf8');fs.renameSync(heal,f)}catch(healErr){console.warn(`[PERSIST] HEAL ${name} -> ERROR: ${healErr.message}`)}return parsed.state}catch(bakErr){console.warn(`[PERSIST] LOAD ${name} backup -> ERROR: ${bakErr.message}`);return null}
  }
 }
 function saveRoomState(name,state){

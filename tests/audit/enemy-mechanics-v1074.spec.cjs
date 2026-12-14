@@ -23761,3 +23761,247 @@ for(const scenario of [
    body:JSON.stringify({scenario,before,incoming,damage,attack,disk,after:await read(peer??owner),dialogs})});
  }finally{await room.close()}
 });
+
+for(const hp of [2,1])test(`H006-003 solo Q007 Smite Evil follows Fire Bomb when Temporal Stasis ${hp===2?'leaves one damage':'prevents all damage'}`,async({browser},info)=>{
+ const hero='Seraphine',victim='Lyra',caster='Vaelis',targetSite='0,0',fireSite='1,0',cardId='H006-003',stasisId='H004-011';
+ const room=await setup(browser,{quest:'Q007',round:2,party:[caster,victim,hero],actor:caster,keepStartingEquipment:hero,
+  heroes:{[caster]:{key:'2,0'},[victim]:{key:fireSite,hp,maxHp:8},[hero]:{key:targetSite,conditions:['Hidden']}},
+  cards:{[caster]:[stasisId],[victim]:[],[hero]:[cardId]},turnActions:{[caster]:3,[victim]:3,[hero]:3},
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},
+  tiles:{[targetSite]:{id:'L047',name:'Merchant Caravan',terrain:'Road',edges:{E:true},revealed:true,revealResolved:true},
+   [fireSite]:{id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:true,E:true},revealed:true,revealResolved:true},
+   '2,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},revealed:true,revealResolved:true}},
+  enemies:[{id:'E014',key:targetSite}]},false);
+ const [page]=room.pages,errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ const read=()=>page.evaluate(({hero,victim,caster,cardId,stasisId})=>{
+  const W=ascEnemyWorld1074,S=W.S,target=W.all(g).find(row=>W.enemyId(row.en)==='E014');
+  const body=S.body(g,caster),affected=S.body(g,victim),select=(cards,id)=>cards.filter(card=>card.id===id).map(card=>card.uid);
+  return {round:g.round,phase:g.phase,actor:controlledHero(),actions:heroActionCount(hero),vaelisActions:body.actions,
+   lyra:{hp:affected.hp,key:W.key(S.position(g,victim)),stasis:affected.temporalStasis33611??null},
+   seraphine:{key:W.key(S.position(g,hero)),hp:S.body(g,hero).hp},
+   target:target?{uid:target.uid,key:target.key,hp:target.en.hp,armor:W.effectiveEnemyArmor(g,target.en),
+    receipt:target.en.heroDamageRecipients1061??null}:null,
+   fires:W.state(g).pieces.filter(p=>p.sourceId==='E014').map(p=>({key:p.key,uid:p.sourceUid,ability:p.ability,round:p.createdRound})),
+   smite:{hand:select(g.seraphineHand,cardId),discard:select(g.seraphineDiscard,cardId)},
+   stasis:{hand:select(body.hand,stasisId),discard:select(body.discard,stasisId)},
+  };
+ },{hero,victim,caster,cardId,stasisId});
+ try{
+  const before=await read();
+  expect(before).toMatchObject({round:2,actor:caster,lyra:{key:fireSite,hp,stasis:null},target:{key:targetSite,receipt:null},
+   fires:[],smite:{hand:[expect.any(String)],discard:[]},stasis:{hand:[expect.any(String)],discard:[]}});
+  await finishRound(room);
+  const fire={key:fireSite,uid:before.target.uid,ability:'E014.FireBomb',round:before.round};
+  await expect.poll(read).toMatchObject({round:3,phase:'Hero Phase',actor:caster,lyra:before.lyra,target:before.target,fires:[fire]});
+  const placed=await read();
+  expect(placed.vaelisActions).toBeGreaterThanOrEqual(2);
+  await page.evaluate(hero=>switchHero(hero),victim);
+  const stasis=page.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+  await expect(stasis).toContainText('Lyra Nightshade would be defeated.');
+  expect((await read()).lyra.hp).toBe(hp);
+  await stasis.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
+  const receipt=hp===2?{round:3,heroes:[victim]}:null;
+  await expect.poll(read).toMatchObject({round:3,vaelisActions:placed.vaelisActions-2,
+   lyra:{hp:1,key:'9999,9999',stasis:{from:fireSite,cardUid:before.stasis.hand[0]}},
+   stasis:{hand:[],discard:before.stasis.hand},target:{...placed.target,receipt}});
+  const settled=await read();
+  await page.evaluate(hero=>switchHero(hero),hero);
+  await expect.poll(read).toMatchObject({round:3,actor:hero,seraphine:placed.seraphine});
+  const ready=await read();
+  const base=await page.evaluate(({hero,targetSite})=>ascEnemyHeroAttack1074.preview(g,hero,{key:targetSite}).attackValue,{hero,targetSite});
+  const bonus=Number(hp===2),damage=Math.max(1,base+bonus-ready.target.armor);
+  const remaining=Math.max(0,ready.target.hp-damage);
+  await page.locator('#seraphineHand').getByRole('button',{name:/^Smite Evil\b/}).click();
+  await expect.poll(read).toMatchObject({round:3,actions:ready.actions-1,lyra:settled.lyra,seraphine:ready.seraphine,
+   smite:{hand:[],discard:before.smite.hand},target:remaining?{...ready.target,hp:remaining}:null});
+  const paid=await read();
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(read).toEqual(paid);
+  expect(errors).toEqual([]);
+  await info.attach('smite-evil-fire-bomb-stasis',{body:JSON.stringify({before,placed,settled,ready,base,bonus,damage,paid}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Seraphine fresh lobby and old solo save preserve the printed deck and pending Search',async({browser},info)=>{
+ const missing=['H006-005-1','H006-013-1'];
+ const zones=['seraphineDeck','seraphineHand','seraphineDiscard'];
+ const printedCopies=[2,2,2,1,2,1,1,1,2,2,2,1,2,1,2,1,1,2,1,1];
+ const printedStock=printedCopies.flatMap((copies,index)=>
+  Array.from({length:copies},(_,copy)=>'H006-'+String(index+1).padStart(3,'0')+'-'+copy));
+ const locations={site:'1,0',search:'SD043'};
+ const source=await browser.newPage(),restored=await browser.newPage();
+ const enter=async page=>{
+  await open(page);
+  await page.waitForFunction(()=>window.ascWorkbookParity33628?.ready);
+  await page.locator('#playerName32714').fill('Seraphine Stock Test');
+  await page.getByRole('button',{name:'Enter Ascendance',exact:true}).click();
+ };
+ const uidOrder=game=>Object.fromEntries(zones.map(zone=>[zone,game[zone].map(card=>card.uid)]));
+ try{
+  await enter(source);
+  await source.getByRole('button',{name:/New Game Begin a new campaign/i}).click();
+  await source.locator('#lobbyScenario').selectOption('Q003');
+  await source.locator('#questNarrativeClose3341').click();
+  await source.locator('#lobbyNewHeroShowcase3295 .heroTile3299[data-h="Seraphine"]').click();
+  await expect(source.locator('#lobbyNewHero')).toHaveValue('Seraphine');
+  await source.locator('.heroSetupBar3299 .heroStart3299').click();
+  await expect(source.locator('#gameLobby')).toBeHidden();
+  const fresh=await source.evaluate(()=>serializableGameState().game);
+  expect(fresh.partyHeroes).toEqual(['Seraphine']);
+  expect(fresh.activeHero).toBe('Seraphine');
+  expect(fresh.campaign.currentQuest).toBe('Q003');
+  expect(zones.flatMap(zone=>uidOrder(fresh)[zone]).sort()).toEqual(printedStock);
+
+  // Prepare a revealed, Enemy-free Ancient Ruins checkpoint using the actual
+  // quest-stack tile and stock Search card. The player still pays and draws.
+  const beforeSearch=await source.evaluate(({site,search})=>{
+   window.ascQuestCinematics1059?.close();
+   const tileIndex=g.pool.findIndex(tile=>tile.id==='L005');
+   const searchIndex=g.searchDeck.findIndex(card=>card.id===search);
+   if(tileIndex<0||searchIndex<0)throw Error('Missing the authored Ruins or Prepared Position stock.');
+   const [tile]=g.pool.splice(tileIndex,1),[card]=g.searchDeck.splice(searchIndex,1);
+   const [x,y]=site.split(',').map(Number);
+   g.tiles[site]={...tile,visited:true,revealed:true,revealResolved:true,firstVisitTriggered:true,
+    enemies:[],searchCount:0,searchLimit:1};
+   Object.assign(g.seraphine,{x,y});
+   card.uid??='prepared-position-seraphine-save';
+   g.searchDeck.unshift(card);
+   render();
+   return {actions:g.seraphine.actions,health:g.seraphine.hp,cardUid:card.uid};
+  },locations);
+  await source.locator('#search').click();
+  await expect(source.locator('#searchName')).toHaveText('Prepared Position');
+  const file=await source.evaluate(({zones,missing})=>{
+   const save=buildSaveFile('Older Seraphine campaign'),game=save.state.game;
+   const take=uid=>{
+    const zone=zones.find(key=>game[key].some(card=>card.uid===uid));
+    if(!zone)throw Error('Missing the actual physical card '+uid);
+    return game[zone].splice(game[zone].findIndex(card=>card.uid===uid),1)[0];
+   };
+   game.seraphineDiscard.push(take('H006-005-0'));
+   game.seraphineHand.push(take('H006-013-0'));
+   for(const uid of missing)take(uid);
+   return save;
+  },{zones,missing});
+  const old=file.state.game;
+  expect(zones.flatMap(zone=>uidOrder(old)[zone]).sort()).toEqual(printedStock.filter(uid=>!missing.includes(uid)));
+  expect(old.seraphine).toMatchObject({actions:beforeSearch.actions-1,hp:beforeSearch.health});
+  expect(file.state.pending.pSearch).toMatchObject({hero:'Seraphine',card:{id:locations.search,uid:beforeSearch.cardUid}});
+
+  await enter(restored);
+  await restored.getByRole('button',{name:/Load Game Continue a saved campaign/i}).click();
+  const chooser=restored.waitForEvent('filechooser');
+  await restored.getByRole('button',{name:'Load Save File',exact:true}).click();
+  await (await chooser).setFiles({name:'older-seraphine.ascendance.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify(file))});
+  await expect(restored.locator('#gameLobby')).toBeHidden();
+  await expect(restored.locator('#searchName')).toHaveText('Prepared Position');
+  const after=await restored.evaluate(()=>serializableGameState());
+  const expected=uidOrder(old);
+  expected.seraphineDeck.push(...missing);
+  expect(uidOrder(after.game)).toEqual(expected);
+  expect(after.game.seraphine).toMatchObject({actions:beforeSearch.actions-1,hp:beforeSearch.health});
+  expect(after.pending).toEqual(file.state.pending);
+  expect(after.game.searchDeck.some(card=>card.uid===beforeSearch.cardUid)).toBe(false);
+  expect(after.game.tiles[locations.site].searchCount).toBe(0);
+
+  await restored.locator('#resolveSearch').click();
+  const result=await restored.evaluate(({site})=>({
+   state:serializableGameState(),
+   prepared:ascStatusRules33627.preparedPositionReceipt(g,site),
+  }),locations);
+  expect(uidOrder(result.state.game)).toEqual(expected);
+  expect(result.state.game.seraphine.actions).toBe(beforeSearch.actions-1);
+  expect(result.state.pending.pSearch).toBeNull();
+  expect(result.state.game.tiles[locations.site].searchCount).toBe(1);
+  expect(result.state.game.partySearchDiscard1058.filter(card=>card.uid===beforeSearch.cardUid)).toHaveLength(1);
+  const {campaign,round,questTransitionAuthority33626}=result.state.game;
+  expect(result.prepared).toEqual({scope:JSON.stringify([campaign.instanceId32537,campaign.currentQuest,campaign.day,
+   campaign.questAttempt??campaign.attempt,questTransitionAuthority33626?.epoch??0,round]),round,used:[]});
+  await info.attach('seraphine-printed-stock-and-imported-search',{contentType:'application/json',
+   body:JSON.stringify({fresh:uidOrder(fresh),legacy:uidOrder(old),restored:uidOrder(after.game),
+    beforeSearch,pending:after.pending,searchResolution:result.prepared},null,2)});
+ }finally{await Promise.allSettled([source.close(),restored.close()])}
+});
+
+test('H006-003 hosted Q007 Smite Evil sees the same Fire Bomb source after live Claim',async({browser},info)=>{
+ const hero='Seraphine',victim='Lyra',reserve='Vaelis',targetSite='0,0',fireSite='1,0',cardId='H006-003';
+ const party=[reserve,victim,hero],index=party.indexOf(hero),sourceUid='fixture-E014-0';
+ const room=await setup(browser,{quest:'Q007',round:3,party,actor:reserve,threeClients:true,keepStartingEquipment:hero,
+  heroes:{[reserve]:{key:'2,0'},[victim]:{key:fireSite,hp:5,maxHp:8},[hero]:{key:targetSite}},
+  cards:{[reserve]:[],[victim]:[],[hero]:[cardId]},turnActions:{[reserve]:3},
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},
+  tiles:{[targetSite]:{id:'L047',name:'Merchant Caravan',terrain:'Road',edges:{E:true},revealed:true,revealResolved:true},
+   [fireSite]:{id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:true,E:true},revealed:true,revealResolved:true},
+   '2,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},revealed:true,revealResolved:true}},
+  // EN007 high-band survivors after clearing its two setup fires. The solo
+  // companion earns this separate Fire Bomb marker in an actual Enemy Phase.
+  enemies:[{id:'E014',key:targetSite},{id:'E002',key:targetSite}],
+  enemyPieces:[{id:'q007-hosted-fire-bomb',key:fireSite,kind:'Fire',sourceId:'E014',sourceUid,
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'}]},true);
+ const [first,lyra,seraphine]=room.pages,errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,victim,sourceUid,cardId}){
+  const W=ascEnemyWorld1074,S=W.S,owner=S.body(game,hero),ally=S.body(game,victim);
+  const target=id=>{
+   const row=W.all(game).find(({en})=>W.enemyId(en)===id);
+   return row?{uid:row.en.roomEnemyId3301||row.uid,sourceUid:row.uid,key:row.key,hp:row.en.hp,
+    armor:W.effectiveEnemyArmor(game,row.en),receipt:row.en.heroDamageRecipients1061??null}:null;
+  };
+  const copies=cards=>cards.filter(card=>card.id===cardId).map(card=>card.uid);
+  return {round:game.round,phase:game.phase,actions:owner.actions,lyraHp:ally.hp,
+   lyraStarted:!!game.roomAuthority3300?.started?.[victim],
+   fire:W.state(game).pieces.filter(piece=>piece.sourceUid===sourceUid)
+    .map(({key,sourceId,sourceUid,ability,activationDamage})=>({key,sourceId,sourceUid,ability,activationDamage})),
+   target:target('E014'),archer:target('E002'),hand:copies(game.seraphineHand),discard:copies(game.seraphineDiscard)};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,victim,sourceUid,cardId});
+ const filename=path.join(server.dir,room.code+'.json');
+ const saved=()=>read(seraphine,JSON.parse(fs.readFileSync(filename,'utf8')).state.game);
+ try{
+  const before=await read(seraphine),documentStarted=await seraphine.evaluate(()=>performance.timeOrigin);
+  expect(before).toMatchObject({round:3,phase:'Hero Phase',lyraHp:5,lyraStarted:false,
+   target:{key:targetSite,sourceUid,hp:6,armor:0,receipt:null},
+   archer:{key:targetSite,receipt:null},
+   fire:[{key:fireSite,sourceId:'E014',sourceUid,ability:'E014.FireBomb',activationDamage:2}],
+   hand:[expect.any(String)],discard:[]});
+  await first.evaluate(()=>ascRoomTurn33618.end());
+  await lyra.waitForFunction(hero=>!ascRoomTurn33618.state()?.turnHero&&ascRoomTurn33618.state()?.passed?.[hero],reserve);
+  await claim(room,victim);
+  const receipt={round:before.round,heroes:[victim]},afterFire={...before.target,receipt};
+  await lyra.waitForFunction(hero=>enemyAudit1074.packets.some(({type,data})=>
+   type==='TURN_COMMAND_ACK'&&data?.op==='CLAIM_TURN'&&data.hero===hero),victim);
+  // Inspect the already-connected peer before any explicit state request.
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,lyraHp:3,lyraStarted:true,
+   target:afterFire,archer:before.archer,hand:before.hand});
+  const live=await read(seraphine);
+  await expect.poll(saved).toMatchObject({round:before.round,lyraHp:3,target:afterFire,archer:before.archer});
+  await lyra.evaluate(()=>ascRoomTurn33618.end());
+  await seraphine.waitForFunction(hero=>!ascRoomTurn33618.state()?.turnHero&&ascRoomTurn33618.state()?.passed?.[hero],victim);
+  await claim(room,hero);
+  const ready=await read(seraphine);
+  expect(ready).toMatchObject({round:before.round,actions:3,lyraHp:3,target:afterFire,hand:before.hand});
+  expect(await seraphine.evaluate(()=>performance.timeOrigin)).toBe(documentStarted);
+  const base=await seraphine.evaluate(({hero,targetSite})=>ascEnemyHeroAttack1074.preview(g,hero,{key:targetSite}).attackValue,{hero,targetSite});
+  const damage=base+1-afterFire.armor,remaining=Math.max(0,afterFire.hp-damage);
+  expect(Math.max(0,afterFire.hp-base+afterFire.armor)).toBeGreaterThan(remaining);
+  await seraphine.locator('#seraphineHand').getByRole('button',{name:/^Smite Evil\b/}).click();
+  const picker='Smite Evil: Choose an Enemy';
+  await expect(seraphine.getByRole('dialog',{name:picker,exact:true}).getByRole('button',{name:/^Goblin Archer\b/})).toBeVisible();
+  await chooseAttackTarget(seraphine,picker,'Goblin Firestarter');
+  const expected={...ready,actions:2,target:remaining?{...afterFire,hp:remaining}:null,hand:[],discard:before.hand};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const attack=await seraphine.evaluate(cardId=>enemyAudit1074.commands.map(({message})=>message)
+   .filter(message=>message.type==='COMBAT_COMMAND').flatMap(message=>message.data.enemyEvents1074||[])
+   .filter(event=>event.attack?.equipmentCard1061===cardId),cardId);
+  expect(attack).toMatchObject([{enemyId:before.target.uid,incoming:damage,afterDamage:damage,
+   attack:{attackerId:hero,equipmentCard1061:cardId}}]);
+  await expect.poll(saved).toEqual(expected);
+  await reload(room,index,{claimTurn:false});
+  await expect.poll(()=>read(seraphine)).toEqual(expected);
+  expect(errors).toEqual([]);
+  await info.attach('smite-evil-hosted-fire-claim',{body:JSON.stringify({before,live,ready,base,damage,attack,after:await read(seraphine)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});

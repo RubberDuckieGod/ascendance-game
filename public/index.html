@@ -3917,9 +3917,13 @@ function restoreCampaignIIWardens1061(){
  window.ascEnemyWorld1074?.q072RecoverOpening(g);
  render();
 }
+function restoreLocalSeraphineDeckStock1061(game){
+ if(!scoutKitRoomMode1061())window.ascSeraphineDeckStock1061?.restore(game);
+}
 function applyLoadedSave(raw){
  let loaded=normalizeLoadedSave(raw);
  if(mpConnected()&&!mpJoinReady)throw new Error('Multiplayer restore is still in progress. Wait for RESTORED or new room, then load the save again.');
+ restoreLocalSeraphineDeckStock1061(loaded.state.game);
  applySerializedGameState(loaded.state);
  restoreCampaignIIWardens1061();
  if(mpConnected()){
@@ -4756,6 +4760,7 @@ function lobbyLoadGame(){
  input.onchange=()=>{let f=input.files?.[0];if(!f)return;let r=new FileReader();
   r.onload=()=>{try{
     let raw=JSON.parse(r.result),loaded=normalizeLoadedSave(raw);
+    restoreLocalSeraphineDeckStock1061(loaded.state.game);
     applySerializedGameState(loaded.state);
     restoreCampaignIIWardens1061();
     let checksum=stateChecksum(),s=$('#syncStatus');if(s)s.textContent=`Loaded · ${loaded.name} · ${checksum}`;
@@ -9745,11 +9750,12 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
       let list=read42(),s=list[idx];if(!s)return;
       if(btn.dataset.act==='continue'){
         if(!s.game)return;
-        const savedSearch=s.searchChoice1061||s.packSearch1061;
+        const savedSearch=s.searchChoice1061||s.packSearch1061,restored=clone42(s.game);
+        restoreLocalSeraphineDeckStock1061(restored);
         if(!scoutKitRoomMode1061()&&(savedSearch||pSearch?.scatteredDebris1061||pSearch?.packChoice1061||window.ascForgottenArmory1061?.holds(pSearch))){
          pSearch=null;
-         applySerializedGameState({game:clone42(s.game),pending:clone42(savedSearch||{})});
-        }else {g=clone42(s.game);render();}
+         applySerializedGameState({game:restored,pending:clone42(savedSearch||{})});
+        }else {g=restored;render();}
         mpLastSent='';mpScheduleState();o.remove();return;
       }
       if(btn.dataset.act==='rename'){

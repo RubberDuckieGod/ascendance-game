@@ -34,6 +34,34 @@ function live(){
  for(const st of Object.values(g.heroRuntimeStates||{}))for(const list of [st.deck,st.hand,st.discard])patchCards(list);
  for(const t of Object.values(g.tiles||{}))if(t.id==='L196')Object.assign(t,location196);
 }
+// The pre-parity deck had one Divine Smite and one Sanctuary. Match every
+// physical card before repairing the older deck, including Hand and Discard.
+const legacySeraphineCopies1061=[2,2,2,1,1,1,1,1,2,2,2,1,1,1,2,1,1,2,1,1];
+const legacySeraphineStock1061=new Map(legacySeraphineCopies1061.flatMap((count,index)=>{
+ const id='H006-'+String(index+1).padStart(3,'0');
+ return Array.from({length:count},(_,copy)=>[id+'-'+copy,id]);
+}));
+const missingSeraphineCards1061=['H006-005','H006-013'];
+function restoreSeraphineDeckStock1061(game){
+ if(!game?.seraphine||typeof game.seraphine!=='object'||Array.isArray(game.seraphine))return false;
+ const zones=[game.seraphineDeck,game.seraphineHand,game.seraphineDiscard];
+ if(!zones.every(Array.isArray))return false;
+ const physical=zones.flat(),remaining=new Map(legacySeraphineStock1061);
+ if(physical.length!==remaining.size)return false;
+ for(const card of physical){
+  if(!remaining.has(card?.uid)||remaining.get(card.uid)!==card.id)return false;
+  remaining.delete(card.uid);
+ }
+ const missing=missingSeraphineCards1061.map(id=>byId.get(id));
+ if(!missing.every(card=>card?.copies===2))return false;
+ game.seraphineDeck.push(...missing.map(card=>({...card,uid:card.id+'-1',impl:true})));
+ return true;
+}
+if(typeof module==='object'&&module.exports){
+ module.exports={restoreSeraphineDeckStock1061};
+ return;
+}
+globalThis.ascSeraphineDeckStock1061={restore:restoreSeraphineDeckStock1061};
 catalogs();
 function install(){
  if(!globalThis.ascStatus33627?.ready()||!globalThis.ascHeroCardParity33611||!globalThis.ascHealingSummons33627){setTimeout(install,20);return}

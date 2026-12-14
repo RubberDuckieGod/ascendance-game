@@ -32535,3 +32535,72 @@ test('H006-003 authenticated paid Q060 Heartshock binds the actual Enemy and rec
   assert.deepEqual(view(game),hitView);
  t.diagnostic(JSON.stringify({before,after:hitView,paidChain:paid.data.result.chainId,exactVictim:victim}));
 });
+
+test('H006-003 hosted Fire Bomb on Claim Turn projects only the exact current-Round Enemy receipt',async t=>{
+ const actor='Lyra',peer='Seraphine',name='SMITE-FIRE-CLAIM',file=path.join(dir,name+'.json');
+ const seed=fixture('E014',{setup(g,firestarter){
+  g.partyHeroes=[actor,peer];g.activeHero=actor;g.round=1;g.phase='Enemy Phase';
+  g.lyra={hp:5,maxHp:8,actions:0,x:1,y:0,conditions:[]};
+  g.seraphine={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[]};
+  g.seraphineHand=[];g.seraphineDeck=[];g.seraphineDiscard=[];
+  Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L001',name:'Forest Path',terrain:'Forest',revealed:true});
+  const plan=W.A.actionPlan(W.context(g,firestarter),{id:actor,key:'1,0',hp:g.lyra.hp});
+  assert.ok(plan.effects.some(effect=>effect.ability==='E014.FireBomb'&&effect.key==='1,0'&&effect.sourceUid===W.uid(g,firestarter)));
+  W.applyPlan(g,firestarter,plan);
+  g.round=2;g.phase='Hero Phase';
+  g.roomAuthority3300={version:'3.36.21',phase:'Hero Phase',round:2,turnHero:null,actions:{[actor]:0,[peer]:0},
+   passed:{},started:{},startSeqByHero:{},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const lyra=await connect(name,actor),seraphine=await connect(name,peer);
+ for(const player of [lyra,seraphine])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const client=await readCoordinated(seraphine),before=copy(client);
+ const enemyId=one(before).roomEnemyId3301;
+ assert.ok(enemyId);
+ assert.equal(client.lyra.hp,5);
+ assert.equal(one(client).heroDamageRecipients1061,undefined);
+ const at=seraphine.messages.length;
+ const claimed=await lyra.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ const status=await seraphine.wait(at,m=>m.type==='STATE'&&m.statusOnly33627===true);
+ const committed=status.data.game,receipt={round:2,heroes:[actor]};
+ assert.deepEqual([committed.lyra.hp,one(committed).roomEnemyId3301,one(committed).heroDamageRecipients1061],[3,enemyId,receipt]);
+ assert.equal(seraphine.messages.slice(at).some(message=>message.type==='COMBAT_STATE'),false);
+
+ const script=fs.readFileSync(path.join(__dirname,'../public/status-runtime-33627.js'),'utf8');
+ const start=script.indexOf('function G()'),end=script.indexOf('function scope()',start+1);
+ assert.ok(start>=0&&end>start);
+ const vm=require('node:vm'),browser=vm.createContext({window:{__ascGetGame:()=>client},R:S,
+  mpMode:'remote',mpRoom:name,mpRoomRevision:0,render(){}});
+ vm.runInContext(script.slice(start,end),browser);
+ const rendered=one(client),localHp=rendered.hp-1;
+ const other={...copy(rendered),roomEnemyId3301:'different-firestarter'};
+ client.tiles['0,0'].enemies.push(other);
+ rendered.hp=localHp;
+ assert.equal(browser.applyRoomMetadata(status),true);
+ assert.equal(rendered.hp,localHp);
+ assert.equal(client.tiles['0,0'].enemies.length,2);
+ assert.equal(other.heroDamageRecipients1061,undefined);
+ assert.deepEqual(copy(rendered.heroDamageRecipients1061),receipt);
+
+ const stale=copy(status);stale.revision--;one(stale.data.game).heroDamageRecipients1061={round:2,heroes:[peer]};
+ assert.equal(browser.applyRoomMetadata(stale),true);
+ assert.deepEqual(copy(rendered.heroDamageRecipients1061),receipt);
+ const previousRound=copy(status);previousRound.revision++;previousRound.data.game.round=1;
+ one(previousRound.data.game).heroDamageRecipients1061={round:1,heroes:[peer]};
+ assert.equal(browser.applyRoomMetadata(previousRound),true);
+ assert.deepEqual(copy(rendered.heroDamageRecipients1061),receipt);
+
+ assert.equal((await lyra.rpc('TURN_COMMAND','PASS',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.equal((await seraphine.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ const owner=await rejoinCharge(seraphine);
+ for(const game of [await readCoordinated(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(game.round,2);
+  assert.equal(game.lyra.hp,3);
+  assert.equal(one(game).roomEnemyId3301,enemyId);
+  assert.deepEqual(one(game).heroDamageRecipients1061,receipt);
+ }
+ t.diagnostic(JSON.stringify({enemyId,receipt,hpBefore:before.lyra.hp,hpAfter:committed.lyra.hp,statusRevision:status.revision}));
+});
