@@ -567,6 +567,39 @@ function rootsRewardLog(reward){
  return reward.recovery?`${loot} ${reward.recovery.hero} recovered ${reward.recovery.healed} Health.`:loot;
 }
 
+const fairFolksGiftName='Fair Folk’s Gift';
+const feyGiftRecipients=g=>(g.partyHeroes||[]).filter(hero=>live(g,hero));
+function feyGiftOptions(g,tile,hero){
+ if(tile?.id!=='L046'||!siteRewardAt(g,tile,hero))return [];
+ return optionRows([
+  equipmentOption(g),
+  ['loot','Draw 2 source-matched Loot cards',canDrawRewardLoot(siteRewardLoot(g,tile,hero),2),'Two source-matched Loot cards must be available to take this reward.'],
+  ['cleanse','Remove all Harmful Conditions',true],
+ ]);
+}
+function feyGiftReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ const option=feyGiftOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Fair Folk’s Gift at the cleared Fey Crossing.'};
+ const reward={name:fairFolksGiftName,choice,itemIds:[]};
+ if(choice==='cleanse'){
+  if(!live(g,recipient))return {error:'Choose a non-Defeated Hero to receive the Fair Folk’s Gift.'};
+  const conditions=harmfulHere(g,recipient),world=enemyWorld();
+  let enemyChanged=false;
+  for(const condition of conditions){
+   if(world.removeHeroStatus(g,recipient,condition).enemyChanged)enemyChanged=true;
+  }
+  return {...reward,cleanse:{hero:recipient,conditions},enemyChanged};
+ }
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random):drawRewardLoot(g,tile,hero,2,null,random,option.reason);
+ return result.error?result:{...reward,...result};
+}
+function feyGiftLog(reward){
+ if(!reward.cleanse)return workshopRewardLog(reward);
+ const {hero,conditions}=reward.cleanse;
+ return conditions.length?`${fairFolksGiftName} — removed ${conditions.join(', ')} from ${hero}.`:
+  `${fairFolksGiftName} — ${hero} has no Harmful Conditions to remove.`;
+}
+
 const portalRunes='Forgotten Runes';
 const portalStabilizer='CRAFT:CR171:Portal Stabilizer';
 function isRevealedPortal(g,tile){
@@ -964,6 +997,9 @@ const afterEncounterRewards={
   prepare:lostTravelerRoll,options:lostTravelerOptions,award:lostTravelerReward,log:lostTravelerLog},
  L045:{action:'roots',name:'Roots of Ages',label:'Roots of Ages',panel:'ancientOakRootsOfAges1061',button:'ancientOakReward',
   options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
+ L046:{action:'fair-folks-gift',name:fairFolksGiftName,label:fairFolksGiftName,panel:'feyCrossingFairFolksGift1061',button:'feyCrossingReward',
+  options:feyGiftOptions,award:feyGiftReward,log:feyGiftLog,recipients:feyGiftRecipients,targetChoices:['cleanse'],targetLabel:'Hero to cleanse',
+  arrivalDuringCombat:true},
  L049:{action:'forgotten-runes',name:portalRunes,label:portalRunes,panel:'ancientPortalForgottenRunes1061',button:'ancientPortalReward',cost:1,
   options:portalOptions,award:portalReward,log:portalRewardLog,recipients:portalRecipients},
  L050:{action:'dragon-hoard',name:dragonHoardName,label:'Hoard',panel:'ancientDragonHoard1061',button:'ancientDragonHoardReward',
@@ -1073,8 +1109,9 @@ function entry(g,k,h,{waiting=false,starting=false,roomEntry=false}={}){
 function finish(g,k){
  const t=g?.tiles?.[k],row=rows(g)[t?.id],caches=g?.firstVisitCacheSolo1061;
  const cache=caches?.scope===scope(g)&&caches.entries?.[t?.id];
- // Foggy Meadow’s Arrival follows the Encounter instructions, before its linked combat reward.
- if(t?.id!=='L043'&&cache?.tileKey===k&&cache.stage!=='resolved'&&cache.stage!=='ready')return false;
+ // These Arrivals follow the Encounter instructions and can open while its combat still blocks the reward.
+ const arrivalDuringCombat=t?.id==='L043'||afterEncounterReward(t?.id)?.arrivalDuringCombat;
+ if(!arrivalDuringCombat&&cache?.tileKey===k&&cache.stage!=='resolved'&&cache.stage!=='ready')return false;
  if(row?.stage==='waiting'){row.stage='ready';return true}return false;
 }
 function seed(g){

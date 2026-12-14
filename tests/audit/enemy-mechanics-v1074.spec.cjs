@@ -20919,3 +20919,67 @@ test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before i
   await info.attach('l008-wrapped-remains-native',{contentType:'application/json',body:JSON.stringify({before,resolved,after:await read()})});
  }finally{await room.close();}
 });
+
+for(const multi of [false,true])test(`H006-020 ${multi?'hosted':'solo'} Beacon of Hope settles every local Hero and lasts until Seraphine starts`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const hero='Seraphine',ally='Aldric',party=multi?[hero,ally]:[ally,hero];
+ const room=await setup(browser,{quest:'Q003',party,actor:hero,round:3,
+  heroes:{[hero]:{hp:6,maxHp:11,conditions:['Guarded'],oathboundRound:3},
+   [ally]:{hp:5,maxHp:12,conditions:['Poisoned','Guarded','Weakened']}},
+  cards:{[hero]:['H006-020']},deckCards:{[hero]:['H006-001','H006-002','H006-003']}},multi);
+ const [caster,owner=caster]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  round:g.round,health:[g.seraphine.hp,g.hp],actions:g.seraphine.actions,
+  conditions:[g.seraphine.conditions,g.conditions],
+  inspired:[g.seraphine,g].map(unit=>ascStatusRules33627.has(unit,'Inspired')),
+  sources:[g.seraphine,g].map(unit=>unit.statusDurations33628?.Inspired?.sources?.map(s=>s.source)||[]),
+  physical:g.seraphineHand.find(card=>card.id==='H006-020')?.uid??null,
+  discarded:g.seraphineDiscard.filter(card=>card.id==='H006-020').map(card=>card.uid),
+  draft:g.restorationChoice1061?.id??null,
+ }));
+ const card=caster.locator('#seraphineHand').getByRole('button',{name:/^Beacon of Hope/});
+ const chooser=owner.getByRole('dialog',{name:/Beacon of Hope.*choose Condition/});
+ try{
+  const initial=await read(caster);
+  expect(initial).toMatchObject({round:3,health:[6,5],actions:3,conditions:[['Guarded'],['Poisoned','Guarded','Weakened']]});
+  expect(initial.physical).toBeTruthy();
+  await card.click();
+  if(multi){
+   await expect(owner.locator('#restorationAnswer1061')).toBeVisible();
+   await expect.poll(async()=>({...await read(owner),draft:null})).toEqual(initial);
+   await caster.locator('#restorationCancel1061').click();
+  }else await chooser.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(initial);
+  await card.click();
+  if(multi){
+   await expect(owner.locator('#restorationAnswer1061')).toBeVisible();
+   await reload(room,1,{claimTurn:false});
+   await owner.locator('#restorationAnswer1061').click();
+  }
+  await expect(chooser.getByRole('button',{name:'Remove Guarded',exact:true})).toHaveCount(0);
+  await expect(chooser.getByRole('button',{name:'Remove Weakened',exact:true})).toBeVisible();
+  await chooser.getByRole('button',{name:'Remove Poisoned',exact:true}).click();
+  const paid={...initial,health:[8,7],actions:0,conditions:[['Guarded','Inspired'],['Guarded','Weakened','Inspired']],
+   inspired:[true,true],sources:[['H006-020'],['H006-020']],physical:null,discarded:[initial.physical]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.seraphineDiscard.filter(card=>card.uid===initial.physical)).toHaveLength(1);
+   await finishRound(room);
+   await claim(room,ally);
+  }else{
+   await caster.evaluate(ally=>{switchHero(ally);passHero32521()},ally);
+   await caster.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
+  }
+  const carried=await read(owner);
+  expect(carried).toMatchObject({round:4,inspired:[true,true],sources:[['H006-020'],['H006-020']]});
+  if(multi){
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,hero);
+  }else await caster.evaluate(hero=>switchHero(hero),hero);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round:4,inspired:[false,false],sources:[[],[]]});
+  await info.attach('Beacon of Hope exact card, save, named harmful removal and expiry',{
+   contentType:'application/json',body:JSON.stringify({initial,paid,carried,expired:await read(owner)}),
+  });
+ }finally{await room.close()}
+});

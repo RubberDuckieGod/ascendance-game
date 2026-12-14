@@ -11,7 +11,7 @@ const cacheDraw={source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}};
 const cacheSpawn=(id,hp=2)=>({tileKey:'1,0',clientSpawnId:id,enemy:{workbookId:'E001',type:'E001',name:'Goblin Raider',hp,max:6,conditions:[]}});
 const loot=(id,qty)=>({key:`loot:${id}`,kind:'loot',id,qty});
 
-async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configure,{battlefieldRoll}={}){
+async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configure,{battlefieldRoll,encounterRoll}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-first-visit-cache-room-')),p=await port(),room='FIRST-VISIT-CACHE',file=path.join(dir,room+'.json'),clients=[];
  let proc;
  t.after(async()=>{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
@@ -27,17 +27,22 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
   L033:{name:'Lava Vent',terrain:'Cave',type:'Volcanic Cavern',traits:['Underground','Volcanic'],encounterLevel:4},
   L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3},
   L039:{name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield'],encounterLevel:2,searchCount:0,searchLimit:1},
-  L045:{name:'Ancient Oak',terrain:'Forest',type:'Natural Landmark',traits:['Outdoor','Ancient Tree'],encounterLevel:1}};
+  L045:{name:'Ancient Oak',terrain:'Forest',type:'Natural Landmark',traits:['Outdoor','Ancient Tree'],encounterLevel:1},
+  L046:{name:'Fey Crossing',terrain:'Enchanted Forest',type:'Magical Landmark',traits:['Outdoor','Fey'],encounterLevel:2}};
  g.tiles['1,0']={id,...tiles[id],edges:{W:true},enc:true,visited:false,revealResolved:true,enemies:[]};
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  g.encDeck=encounters;g.lootDeck=stock;g.inventory.Rowan=carried;
  configure?.(g);
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
- const preload=battlefieldRoll&&path.join(dir,'battlefield-roll.cjs');
+ const preload=(battlefieldRoll||encounterRoll)&&path.join(dir,'first-visit-roll.cjs');
  if(preload)fs.writeFileSync(preload,`
 const crypto=require('node:crypto'), original=crypto.randomInt;
-crypto.randomInt=(...args)=>args[0]===0&&args[1]===6&&new Error().stack.includes('at battlefieldReward (')
- ? ${battlefieldRoll-1} : original(...args);
+crypto.randomInt=(...args)=>{
+ const stack=new Error().stack;
+ if(${!!battlefieldRoll}&&args[0]===0&&args[1]===6&&stack.includes('at battlefieldReward ('))return ${battlefieldRoll-1};
+ if(${!!encounterRoll}&&args[0]===1&&args[1]===7&&stack.includes('at drawEncounter3305 ('))return ${encounterRoll??0};
+ return original(...args);
+};
  `);
  const launch=async()=>{proc=await start(dir,p,preload)};
  const join=async(hero,token)=>{const socket=await client(p,room,hero);clients.push(socket);await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL');return socket};
@@ -621,6 +626,72 @@ test('Roots of Ages remains pending through combat and transfers source Loot and
  assert.equal((await rejoined.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choose,id:'SECOND-ROOTS-REWARD',option:'bark'})).type,'MECHANICS_COMMAND_REJECTED');
  assert.equal(r.read().game.hp,9);
  assert.deepEqual(r.read().game.inventory.Rowan,[loot('LT044',1)]);
+});
+
+for(const option of ['loot','equipment','cleanse'])test(`Fair Folk’s Gift settles the printed ${option} choice once after Fey Crossing First Visit`,{timeout:20000},async t=>{
+ const deck=require('../public/encounter-deck-rules-33624.js');
+ const encounter=deck.catalog({campaign:{currentQuest:'Q004'}}).find(card=>card.id==='EN003');
+ const sealed={id:'LT067',qty:1,sealed:true},ordinary=['LT065','LT065'];
+ const stock=['LT083',...(option==='equipment'?ordinary.slice(0,1):ordinary),sealed];
+ const r=await cacheRoom(t,'L046',[encounter],stock,[],{Rare:['EQ024']},g=>{
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  g.conditions=['Poisoned','Weakened','Inspired'];
+ },{encounterRoll:2});
+ const pending=await r.enter(),{encounterSerial33621}=pending;
+ assert.deepEqual([pending.card.id,pending.severityMode,pending.baseRoll,pending.severity],['EN003','rolled',2,2]);
+ const choose={id:'FEY-GIFT-'+option,feature:'L046',action:'fair-folks-gift',option,encounterSerial33621,
+  ...(option==='cleanse'&&{target:'Aldric'})};
+ const claim=(socket=r.rowan,args=choose)=>socket.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args);
+ const visit=()=>r.read().game.firstVisitCaches1061?.entries.L046;
+ const started=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
+ assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+ assert.equal(visit()?.stage,'waiting');
+ assert.equal((await claim()).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ const beforeHit=r.read().game;
+ const scout=beforeHit.tiles['1,0'].enemies.find(enemy=>enemy.roomEnemyId3301===visit().enemyIds[0]);
+ assert.equal(scout.workbookId,'E004');
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'})).type,'TURN_COMMAND_ACK');
+ const W=require('../public/enemy-world-v1074.js'),enemyId=scout.roomEnemyId3301;
+ const defeated=await r.rowan.rpc('COMBAT_COMMAND',null,{id:'FEY-SCOUT-DEFEAT',sourceHash1074:W.C.source.sha256,
+  changes:[{enemyId,hpDelta:-scout.hp,remove:true}],enemyEvents1074:[{enemyId,incoming:scout.hp,afterDamage:scout.hp,
+   beforeState:scout.enemyState1074||{},attack:{attackerId:'Rowan',attackerKind:'hero',isAttack:true,weaponAttack:true,
+    ranged:true,damageType:'Physical',eventId:'FEY-SCOUT-HIT'}}]});
+ assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ assert.equal(visit().stage,'ready');
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ assert.equal((await claim(r.aldric)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await claim(r.rowan,{...choose,encounterSerial33621:0})).type,'MECHANICS_COMMAND_REJECTED');
+ if(option==='equipment')assert.match((await claim(r.rowan,{...choose,option:'loot'})).data.reason,/Two source-matched Loot cards/);
+ if(option==='cleanse')assert.match((await claim(r.rowan,{...choose,target:'Mira'})).data.reason,/non-Defeated Hero/);
+ const before=r.read().game;
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await claim()).data.reason,/Fair Folk’s Gift reward could not be saved/)}finally{fs.rmdirSync(r.file+'.tmp')}
+ assert.deepEqual(r.read().game,before);
+ const accepted=await claim();
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ const expected={name:'Fair Folk’s Gift',choice:option,itemIds:option==='loot'?ordinary:option==='equipment'?['EQ024']:[],
+  ...(option==='cleanse'&&{cleanse:{hero:'Aldric',conditions:['Poisoned','Weakened']},enemyChanged:false})};
+ assert.deepEqual(accepted.data.result.reward,expected);
+ const after=r.read().game;
+ assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ assert.deepEqual(after.hero,{x:0,y:0});
+ assert.deepEqual(after.lootDeck,option==='loot'?['LT083',sealed]:stock);
+ assert.deepEqual(after.inventory.Rowan,option==='loot'?[loot('LT065',2)]:option==='equipment'?
+  [{key:'equipment:EQ024',kind:'equipment',id:'EQ024',qty:1}]:[]);
+ assert.deepEqual(after.equipmentDecks.Rare,option==='equipment'?[]:['EQ024']);
+ assert.deepEqual(after.conditions,option==='cleanse'?['Inspired']:before.conditions);
+ const peer=(await r.aldric.canonical()).data.game;
+ assert.deepEqual([peer.lootDeck,peer.inventory,peer.conditions],[after.lootDeck,after.inventory,after.conditions]);
+ assert.equal(visit().stage,'resolved');
+ const token=r.rowan.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+ await r.restart();
+ const rejoined=await r.join('Rowan',token);
+ assert.equal((await claim(rejoined)).data.duplicate,true);
+ assert.equal((await claim(rejoined,{...choose,id:'FEY-DIFFERENT-GIFT',option:'cleanse',target:'Rowan'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(visit().reward,expected);
+ assert.deepEqual(r.read().game.lootDeck,after.lootDeck);
+ assert.deepEqual(r.read().game.conditions,after.conditions);
 });
 
 test('Roots of Ages Equipment and Bark are mutually exclusive stock rewards and legacy Gathering cannot mint timber',()=>{

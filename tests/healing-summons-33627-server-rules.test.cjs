@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({lightAscendance=false,meditate=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
+function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -9,6 +9,15 @@ function fixture({lightAscendance=false,meditate=false,animalSpeech=false,entry=
   g.lootDeck=['LT001',{id:'LT001',qty:1,sealed:true},'LT003'];
   g.equipmentDecks={Common:['EQ001','EQ097'],Uncommon:['EQ004'],Rare:['EQ005'],Epic:['EQ011']};
   g.encDeck[0].fixedSeverity=travelingMerchant.severity;
+ }
+ if(beaconOfHope){
+  g.activeHero='Seraphine';g.partyHeroes=['Seraphine','Aldric'];
+  g.seraphine={x:0,y:0,hp:6,maxHp:11,conditions:['Guarded'],actions:3,oathboundRound:g.round};
+  g.seraphineHand=[{id:'H006-020',uid:'beacon-exact',name:'Beacon of Hope',cost:3,category:'Signature',speed:'Action'}];
+  g.seraphineDeck=[];g.seraphineDiscard=[];
+  g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[];g.levels.Seraphine=1;
+  g.hp=0;g.actions=0;g.conditions=['Guarded','Bleeding','Poisoned'];
+  (g.campaign.heroFates??={}).Aldric={status:'Downed',quest:g.campaign.currentQuest,day:g.campaign.day};
  }
  if(lightAscendance){
   const actor=g.heroRuntimeStates.Elara;
@@ -3355,4 +3364,50 @@ test('H003-021 hosted Downed recipient owns the named cleanse and recovers witho
    assert.equal(game.heroRuntimeStates.Elara.discard.filter(card=>card.uid==='exact-light').length,1);
   }
  }finally{await r.close()}
+});
+
+test('H006-020 room Beacon of Hope waits for the Downed recipient and settles Seraphine’s final three Actions once',{timeout:20000},async()=>{
+ const r=await room({beaconOfHope:true}),command='MECHANICS_COMMAND',cardId='H006-020',cardUid='beacon-exact',draftId='BEACON-DRAFT';
+ const state=async socket=>(await socket.canonical()).data.game;
+ let owner=r.a;
+ try{
+  const initial=await state(r.a);
+  const opened=await r.a.rpc(command,'BEGIN_RESTORATION_1061',{id:draftId,cardId,cardUid});
+  assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
+  assert.equal(opened.data.result.awaiting,'Aldric');
+  const invalid=await r.b.rpc(command,'ANSWER_RESTORATION_1061',{draftId,condition:'Guarded'});
+  assert.equal(invalid.type,'MECHANICS_COMMAND_REJECTED');
+  const byCaster=await r.a.rpc(command,'ANSWER_RESTORATION_1061',{draftId,condition:'Poisoned'});
+  assert.equal(byCaster.type,'MECHANICS_COMMAND_REJECTED');
+  const waiting=await state(r.b);
+  assert.equal(waiting.seraphine.actions,initial.seraphine.actions);
+  assert.deepEqual(waiting.seraphineHand,initial.seraphineHand);
+  assert.equal(waiting.hp,0);
+  const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const disconnected=once(owner.ws,'close');owner.ws.terminate();await disconnected;
+  assert.equal((await r.b.turn()).turnHero,'Seraphine');
+  owner=await client(r.p,r.name,'Seraphine');
+  await owner.wait(owner.send('JOIN',{rejoinToken:credential}),m=>m.type==='ROOM_STATE');
+  assert.equal((await state(owner)).restorationChoice1061.id,draftId);
+  const answer={id:'BEACON-PAID',draftId,condition:'Poisoned'};
+  const committed=await r.b.rpc(command,'ANSWER_RESTORATION_1061',answer);
+  assert.equal(committed.type,'MECHANICS_COMMAND_ACK',committed.data.reason);
+  assert.equal(committed.data.result.cost,3);
+  assert.deepEqual(committed.data.result.effects,[
+   {hero:'Seraphine',heal:2,removed:null,inspired:true},
+   {hero:'Aldric',heal:2,removed:'Poisoned',inspired:true},
+  ]);
+  assert.equal((await r.b.rpc(command,'ANSWER_RESTORATION_1061',answer)).data.duplicate,true);
+  const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
+  for(const game of [await state(owner),await state(r.b),saved]){
+   assert.deepEqual([game.hp,game.actions,game.campaign.heroFates.Aldric.status,game.conditions],
+    [2,0,'Active',['Guarded','Bleeding','Inspired']]);
+   assert.deepEqual([game.seraphine.hp,game.seraphine.actions,game.seraphine.conditions],[8,0,['Guarded','Inspired']]);
+   assert.equal(game.restorationChoice1061,undefined);
+   assert.equal(game.seraphineDiscard.filter(card=>card.uid===cardUid).length,1);
+   assert.equal(game.seraphineHand.some(card=>card.uid===cardUid),false);
+   for(const unit of [game,game.seraphine])
+    assert.ok(unit.statusDurations33628.Inspired.sources.some(source=>source.source===cardId));
+  }
+ }finally{if(owner!==r.a)owner.close();await r.close()}
 });

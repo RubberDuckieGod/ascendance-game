@@ -2019,7 +2019,7 @@ test('H003-021 Light of Ascendance applies all three benefits to every local all
  const initial=structuredClone(g);
  assert.match(R.playCard(g,'Elara',{...input,selections:input.selections.slice(0,1)}).error,/every allied Hero/);
  assert.match(R.playCard(g,'Elara',{...input,selections:[input.selections[0],{hero:'Elara',condition:'Poisoned'}]}).error,/every allied Hero/);
- assert.match(R.playCard(g,'Elara',{...input,cardUid:'wrong'}).error,/acting Hero’s hand/);
+ assert.match(R.playCard(g,'Elara',{...input,cardUid:'wrong'}).error,/Light of Ascendance card in your hand/);
  assert.deepEqual(g,initial);
  const result=R.playCard(g,'Elara',input);
  assert.equal(result.cost,2);
@@ -2054,8 +2054,8 @@ test('H003-021 helps on-board Downed allies using normal recovery and never gran
  g.campaign.heroFates=Object.fromEntries(['Aldric','Lyra','Thorne','Asha','Kael'].map(hero=>[hero,{status:'Downed'}]));
  g.campaign.heroFates.Mira={status:'Dead'};
  g.awayHeroes32534={Kael:{away:true}};
- assert.deepEqual(R.lightOfAscendanceTargets1061(g),['Aldric','Lyra']);
- assert.deepEqual(R.lightOfAscendanceConditions1061(g,'Lyra'),['Poisoned']);
+ assert.deepEqual(R.fixedRestorationTargets1061(g,'H003-021'),['Aldric','Lyra']);
+ assert.deepEqual(R.fixedRestorationConditions1061(g,'Lyra','H003-021'),['Poisoned']);
  const selections=[{hero:'Aldric',condition:'Bleeding'},{hero:'Lyra',condition:'Poisoned'}];
  const args={cardId:card.id,cardUid:card.uid,selections},before=structuredClone(g);
  assert.match(R.playCard(g,'Elara',{...args,selections:[selections[0],{hero:'Lyra',condition:'Downed'}]}).error,/actual Condition/);
@@ -2111,4 +2111,47 @@ for(const [hero,id,name] of [
   assert.equal(origin.rubble1058,undefined);
   assert.equal(origin.traits.includes('Difficult Terrain'),independent);
  }
+});
+
+test('H006-020 Beacon of Hope heals all local Heroes, cleanses only a named harmful Status and expires each Inspired source at Seraphine’s next start',()=>{
+ const S=require('../public/status-rules-33627.js'),g=game();
+ const card={id:'H006-020',uid:'beacon-copy',speed:'Action',category:'Signature',cost:3};
+ g.partyHeroes=['Seraphine','Aldric','Lyra','Elara'];g.activeHero='Seraphine';
+ g.seraphine={x:0,y:0,hp:6,maxHp:11,conditions:['Guarded'],actions:3,oathboundRound:g.round};
+ g.seraphineHand=[card];g.seraphineDiscard=[];
+ g.lyra={x:0,y:0,hp:0,maxHp:8,actions:0,conditions:['Exposed']};
+ g.campaign.heroFates={Lyra:{status:'Downed'}};
+ g.heroRuntimeStates.Elara.x=1;g.heroRuntimeStates.Elara.conditions=['Rooted'];
+ g.conditions=['Bleeding','Weakened','Inspired'];
+ S.recordTemporaryApplication(g,'Inspired',{source:'separate-gift',round:g.round,duration:'Until removed.',wasPresent:false});
+ const selections=[{hero:'Seraphine'},{hero:'Aldric',condition:'Weakened'},{hero:'Lyra',condition:'Exposed'}];
+ const args={cardId:card.id,cardUid:card.uid,selections};
+ const initial=structuredClone(g);
+ assert.match(R.playCard(g,'Seraphine',{...args,selections:[{hero:'Seraphine',condition:'Guarded'},...selections.slice(1)]}).error,/harmful Status/);
+ assert.match(R.playCard(g,'Seraphine',{...args,selections:selections.slice(1)}).error,/every Hero/);
+ assert.deepEqual(g,initial);
+ const out=R.playCard(g,'Seraphine',args);
+ assert.equal(out.cost,3);
+ assert.deepEqual(out.effects,[
+  {hero:'Seraphine',heal:2,removed:null,inspired:true},
+  {hero:'Aldric',heal:2,removed:'Weakened',inspired:true},
+  {hero:'Lyra',heal:2,removed:'Exposed',inspired:true},
+ ]);
+ assert.deepEqual([g.seraphine.hp,g.seraphine.actions,g.seraphine.conditions],[8,0,['Guarded','Inspired']]);
+ assert.deepEqual([g.hp,g.conditions,g.lyra.hp,g.lyra.conditions,g.lyra.actions,g.campaign.heroFates.Lyra.status],
+  [7,['Bleeding','Inspired'],2,['Inspired'],0,'Active']);
+ assert.deepEqual(g.heroRuntimeStates.Elara,initial.heroRuntimeStates.Elara);
+ assert.deepEqual([g.seraphineHand,g.seraphineDiscard],[[],[card]]);
+ g.round++;
+ S.expireRound(g,g.round-1);
+ S.heroStart(g,'Lyra',{token:'another-hero'});
+ g.inspired=S.rolloverInspiration1061(g);
+ assert.equal(g.inspired,true);
+ assert.equal(S.has(g.seraphine,'Inspired'),true);
+ assert.equal(S.has(g.lyra,'Inspired'),true);
+ S.heroStart(g,'Seraphine',{token:'new-seraphine-start'});
+ assert.equal(S.has(g.seraphine,'Inspired'),false);
+ assert.equal(S.has(g.lyra,'Inspired'),false);
+ assert.equal(S.has(g,'Inspired'),true);
+ assert.deepEqual(g.statusDurations33628.Inspired.sources.map(({source})=>source),['separate-gift']);
 });

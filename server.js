@@ -238,12 +238,13 @@ function restorationCommand1061(r,rn,ws,cmd){
   publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
  }
  const begin=op==='BEGIN_RESTORATION_1061';
- if(!r.adventureStarted||t?.phase!=='Hero Phase'||t.resolving||Number(round)!==t.round||t.turnHero!=='Elara'||
-    t.passed.Elara||heroDefeated3300(g,'Elara')||g.campaign?.downtime){
-  reject('Restoration needs Elara’s current living Hero turn.');return;
+ const actor=rules.restorationActor1061(begin?cardId:rules.currentRestoration1061(g)?.cardId);
+ if(!r.adventureStarted||t?.phase!=='Hero Phase'||t.resolving||Number(round)!==t.round||!actor||t.turnHero!==actor||
+    t.passed[actor]||heroDefeated3300(g,actor)||g.campaign?.downtime){
+  reject('Restoration needs the caster’s current living Hero turn.');return;
  }
- if(begin&&(t.pendingByHero.Elara||resourceRollPending1058(g)||firstVisit1061.blocking(g,'Elara')||
-    r.enemyActivation1074||pendingEnemyActivation1074(g)||canonicalChoicePending1074(r)||r.explorePending3305?.Elara)){
+ if(begin&&(t.pendingByHero[actor]||resourceRollPending1058(g)||firstVisit1061.blocking(g,actor)||
+    r.enemyActivation1074||pendingEnemyActivation1074(g)||canonicalChoicePending1074(r)||r.explorePending3305?.[actor])){
   reject('Finish the current effect before starting Restoration.');return;
  }
  const next=clone3301(r.latestState),trial=next.game,context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
@@ -252,20 +253,20 @@ function restorationCommand1061(r,rn,ws,cmd){
  const baseline=scoutRoomBaseline1061(r);
  trial[rules.restorationReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
  r.latestState=next;
- t.actions.Elara=getHeroActions3300(trial,'Elara');
- t.pendingByHero.Elara=rules.hasPending(trial,'Elara');
+ t.actions[actor]=getHeroActions3300(trial,actor);
+ t.pendingByHero[actor]=rules.hasPending(trial,actor);
  t.seq++;r.revision++;r.heroSeq3303=Number(r.heroSeq3303||0)+1;
  const authority={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};
  trial.heroAuthority3303=next.heroAuthority3303=authority;
  applyTurnAuthorityToGame3300(r);
- if(!t.pendingByHero.Elara)autoCompleteSpentHero3300(r,'Elara');
+ if(!t.pendingByHero[actor])autoCompleteSpentHero3300(r,actor);
  if(!saveRoomState(rn,r.latestState)){
   Object.assign(r,baseline);reject('The Restoration choice could not be saved. Retry the same choice.');return;
  }
  for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
  broadcastTurn3300(r,rn,{reason:'restoration-choice'});broadcastHero3303(r,rn,{reason:'restoration-choice'});
  publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
- maybeRequestRoundResolution3300(r,rn,'restoration-choice','Elara');
+ maybeRequestRoundResolution3300(r,rn,'restoration-choice',actor);
 }
 
 function masterEngineerCommand1061(r,rn,ws,cmd){
@@ -17711,7 +17712,8 @@ wss.on('connection',ws=>{
    const turn33618=ensureTurnAuthority3300(r);
    const settlingBell=Number(turn33618?.actions?.[ws.role])===0&&gameFromRoom3300(r)?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q054'&&e.type==='choice');
    const settlingFinale=healingSummons33627.perfectFinaleReceipt(gameFromRoom3300(r),ws.role);
-   const settlingRestoration=ws.role==='Elara'&&healingSummons33627.currentRestoration1061(gameFromRoom3300(r));
+   const restoration=healingSummons33627.currentRestoration1061(gameFromRoom3300(r));
+   const settlingRestoration=!!restoration&&ws.role===healingSummons33627.restorationActor1061(restoration.cardId);
    const settlingMasterEngineer=ws.role==='Mira'&&healingSummons33627.currentMasterEngineer1061(gameFromRoom3300(r));
    const settlingStatus=ws.role===garrukStatusReaction1061.hero&&currentGarrukStatusOffer1061(r);
    const settlingUndertow=encounterEffects1070.undertow(gameFromRoom3300(r))?.actor===ws.role;
