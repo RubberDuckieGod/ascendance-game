@@ -83,7 +83,7 @@ test('EN015 finds no Road location in any authored WE002 Quest, including option
  assert.equal(terrain.eligibleEncounterIndex([toll],{id:'L047',terrain:locations.get('L047').Terrain},'First Visit'),0);
 });
 
-test('EN015 solo rolls use saved WE003 pressure and fixed or unrelated Search paths keep their scope',()=>{
+for(const encounter of ['EN015','EN023'])test(`${encounter} solo rolls use saved WE003 pressure and fixed or unrelated Search paths keep their scope`,()=>{
  const vm=require('node:vm');
  const page=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
  const begin=page.indexOf('function normalizeFixedEncounterSeverity('),end=page.indexOf('function questStatus(',begin);
@@ -94,15 +94,46 @@ test('EN015 solo rolls use saved WE003 pressure and fixed or unrelated Search pa
  const roll=vm.runInNewContext(page.slice(begin,end)+'\nencounterSeverityResolution',{
   g,Math:math,window:{ascEncounterDeckRules33624:rules},worldEncounterSeverityModifier:()=>Number(g.campaign.activeEvent==='WE001'),
  });
- const toll=rules.catalog(game('Q007')).find(card=>card.id==='EN015');
+ const card=rules.catalog(game('Q007')).find(row=>row.id===encounter);
  const fields=result=>[result.mode,result.baseRoll,result.modifier,result.severity];
- assert.deepEqual(fields(roll('First Visit',{},toll)),['rolled',6,1,7]);
- assert.deepEqual(fields(roll('Travel',{fixedSeverity:5},toll)),['fixed',null,0,5]);
- assert.deepEqual(fields(roll('Search Card',{},toll)),['rolled',6,0,6]);
+ assert.deepEqual(fields(roll('First Visit',{},card)),['rolled',6,1,7]);
+ assert.deepEqual(fields(roll('Travel',{fixedSeverity:5},card)),['fixed',null,0,5]);
+ assert.deepEqual(fields(roll('Search Card',{},card)),['rolled',6,0,6]);
  g.worldEventAuthority33627.settlements['toll|WE002'].required=true;
- assert.deepEqual(fields(roll('Encounter',{},toll)),['rolled',6,0,6]);
+ assert.deepEqual(fields(roll('Encounter',{},card)),['rolled',6,0,6]);
  g.campaign.activeEvent='WE001';
- assert.deepEqual(fields(roll('First Visit',{},toll)),['rolled',6,1,7]);
+ assert.deepEqual(fields(roll('First Visit',{},card)),['rolled',6,1,7]);
+});
+
+test('SD065 paid EN015 solo rolls apply saved WE003 pressure without displacing independent roll modifiers',()=>{
+ const vm=require('node:vm');
+ const page=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const printed=authored('WORKBOOK_DATABASE','index.html')['Search Deck'].find(row=>row['Card ID']==='SD065');
+ assert.equal(printed.Effect,'Draw 1 Travel Encounter. If it contains Goblins, gain 10 Gold after resolving it.');
+ const begin=page.indexOf('function normalizeFixedEncounterSeverity('),end=page.indexOf('function questStatus(',begin);
+ const wrapper=page.indexOf('const _encounterSeverityResolution3255=encounterSeverityResolution;');
+ const wrapperEnd=page.indexOf('\n};',wrapper)+3;
+ assert.ok(begin>0&&end>begin&&wrapper>end&&wrapperEnd>wrapper);
+ const penalty='WE002 penalty: Fewer than 2 quests completed: +1 Elite Goblin in first Q007 encounter; +1 Travel Encounter rolls during WE003; -1 Reputation.';
+ const g={campaign:{instanceId32537:'campfire-toll',activeEvent:'WE003',currentQuest:'Q007',effects:[penalty]}};
+ const math=Object.create(Math);math.random=()=>0.8;
+ const roll=vm.runInNewContext(page.slice(begin,end)+page.slice(wrapper,wrapperEnd)+'\nencounterSeverityResolution',{
+  g,Math:math,window:{ascEncounterDeckRules33624:rules},worldEncounterSeverityModifier:()=>Number(g.campaign.activeEvent==='WE001'),
+ });
+ const card=rules.catalog(game('Q007')).find(row=>row.id==='EN015'),search={searchTravelGoldCard1061:'SD065',searchSeverityMod:0};
+ const fields=result=>[result.mode,result.baseRoll,result.modifier,result.severity];
+ assert.deepEqual(fields(roll('Search Card',search,card)),['rolled',5,1,6]);
+ g.searchNextEncounterMod=1;
+ assert.deepEqual(fields(roll('Search Card',search,card)),['rolled',5,2,7]);
+ assert.equal(g.searchNextEncounterMod,0);
+ g.searchNextEncounterMod=1;
+ assert.deepEqual(fields(roll('Search Card',search,{...card,fixedSeverity:5})),['fixed',null,0,5]);
+ assert.equal(g.searchNextEncounterMod,1);
+ g.campaign.effects=[];
+ g.searchNextEncounterMod=0;
+ assert.deepEqual(fields(roll('Search Card',search,card)),['rolled',5,0,5]);
+ g.campaign.activeEvent='WE001';
+ assert.deepEqual(fields(roll('Search Card',search,card)),['rolled',5,1,6]);
 });
 
 for(let n=1;n<=6;n++)test(`Campaign ${n}: every Quest uses its authored regional Encounter range`,()=>{

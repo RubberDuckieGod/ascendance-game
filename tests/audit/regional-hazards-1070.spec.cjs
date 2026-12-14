@@ -939,9 +939,11 @@ function prepareOmenTravel({row,severity,hosted}){
   return {...structuredClone(authored),visited,revealed:true,revealResolved:true,enemies:[]};
  };
  const from=location(row.origin,true),to=location(row.site,false);
- if(!from.edges.E||!to.edges.W||!to.enc)throw Error('The printed route must enter its Travel Location by an open connection.');
+ const x=row.enterWest?2:0;
+ const [outward,inward]=row.enterWest?['W','E']:['E','W'];
+ if(!from.edges[outward]||!to.edges[inward]||!to.enc)throw Error('The printed route must enter its Travel Location by an open connection.');
  Object.assign(from,{firstVisitUsed:true,firstVisitTriggered:true});
- g.tiles={'0,0':from,'1,0':to};
+ g.tiles={[`${x},0`]:from,'1,0':to};
  for(const [key,id,details] of row.board||[])g.tiles[key]=Object.assign(location(id,true),details);
  if(row.board)for(const key of ['0,0','1,0']){
   const tile=g.tiles[key];
@@ -950,7 +952,7 @@ function prepareOmenTravel({row,severity,hosted}){
  }
  const placed=new Set(Object.values(g.tiles).map(tile=>tile.id));
  g.pool=g.pool.filter(tile=>!placed.has(tile.id));
- g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:8,conditions:['Inspired','Guarded'],inspired:true});
+ g.hero={x,y:0};Object.assign(g.lyra,{x,y:0,hp:8,conditions:['Inspired','Guarded'],inspired:true});
  const held=[...g.heroHand,...g.heroDeck].find(card=>card.id==='H001-001');
  if(!held)throw Error('Expected Aldric’s physical Shield Bash.');
  g.heroHand=[{...held,uid:'paid-omen-shield'}];g.heroDeck=[];g.heroDiscard=[];
@@ -2052,6 +2054,53 @@ for(const {hosted,missed} of [{hosted:false,missed:true},{hosted:true,missed:tru
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });
 }
+
+gameTest('EN023 solo paid Q007 Forest Path entry applies the saved WE002 penalty',
+ async({page,server},info)=>{
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await open(page,server);
+  const row={id:'EN023',quest:'Q007',event:'WE003',origin:'L003',site:'L001',
+   enterWest:true,remaining:['EN030'],earlier:'EN020'};
+  await page.evaluate(prepareOmenTravel,{row,hosted:false});
+  const settlement=await page.evaluate(()=>{
+   const from=g.tiles['2,0'],to=g.tiles['1,0'];
+   if(!from.can.includes(to.terrain)||!to.can.includes(from.terrain))throw Error('Expected the legal Woodland Clearing to Forest Path route.');
+   const scope='forest-path-we003-wolf-riders',result={event:'WE002',required:false};
+   g.campaign.instanceId32537=scope;
+   g.worldEventAuthority33627={commands:{},settlements:{[scope+'|WE002']:result}};
+   g.encDeck[0].uid='forest-path-wolf-rider-sweep';
+   render();
+   return {scope,result,modifier:ascEncounterDeckRules33624.abandonedCampWorldRoll(g)};
+  });
+  expect(settlement).toEqual({scope:'forest-path-we003-wolf-riders',result:{event:'WE002',required:false},modifier:1});
+  const view=()=>page.evaluate(scoutPatrolTerrainView);
+  const readDraw=()=>page.evaluate(()=>({
+   id:pEnc.card.id,uid:pEnc.card.uid,source:pEnc.source,mode:pEnc.severityMode,
+   baseRoll:pEnc.baseRoll,worldModifier:pEnc.worldModifier,severity:pEnc.severity,text:pEnc.text,
+  }));
+  const before=await view();
+  expect(before).toMatchObject({quest:'Q007',event:'WE003',position:'2,0',actions:3,tile:'L001',
+   terrain:'Forest',stock:['forest-path-wolf-rider-sweep','omen-stock-EN030'],discard:['omen-prior-discard']});
+  await page.locator('.tile[data-key="1,0"] .tname').click();
+  await expect(page.locator('#encName')).toHaveText('Wolf Rider Sweep');
+  const draw=await readDraw();
+  expect(draw).toMatchObject({id:'EN023',uid:'forest-path-wolf-rider-sweep',
+   source:'First Visit',mode:'rolled',worldModifier:1});
+  expect(draw.baseRoll).toBeGreaterThanOrEqual(1);expect(draw.baseRoll).toBeLessThanOrEqual(6);
+  expect(draw.severity).toBe(draw.baseRoll+1);
+  await expect(page.locator('#severity')).toContainText(`${draw.severity} (d6 ${draw.baseRoll} +1 World Event)`);
+  await expect(page.locator('#encEffect')).toHaveText(draw.text);
+  const after={...before,position:'1,0',actions:2,stock:['omen-stock-EN030']};
+  await expect.poll(view).toEqual(after);
+  await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  const restored=await readDraw();
+  expect(restored).toEqual(draw);
+  expect(await view()).toEqual(after);
+  expect(errors).toEqual([]);
+  await info.attach('en023-paid-q007-forest-path-siege-roll',{contentType:'application/json',
+   body:JSON.stringify({settlement,before,after,draw,restored})});
+ });
 
 function prepareSickenedGroveExplore(hosted){
  init('Q037',['Aldric','Lyra']);lobbyClose();

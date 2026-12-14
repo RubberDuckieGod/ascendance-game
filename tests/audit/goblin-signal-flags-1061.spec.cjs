@@ -1612,6 +1612,76 @@ for(const online of [false,true])for(const wagon of [false,true]){
   });
 }
 
+const rolledCampfireTollTest=signalTest.extend({searchEncounterFace:5});
+rolledCampfireTollTest('SD065 hosted paid Q007 Merchant Caravan Search applies the saved WE002 penalty and settles EN015',
+ async({page,browser,server},info)=>{
+  const errors=[],peer=await browser.newPage();
+  const file=path.join(server.dir,room+'.json');
+  const scope='goblin-signal-audit',searchUid='q007-campfire-smoke-paid',encounterUid='q007-campfire-toll-paid';
+  const expectedSettlement={event:'WE002',required:false};
+  const readSave=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const view=(game=g)=>({
+   quest:game.campaign.currentQuest,event:game.campaign.activeEvent,site:game.tiles['0,0'].id,
+   actions:game.heroRuntimeStates.Garruk.actions,gold:game.gold,searches:game.tiles['0,0'].searchCount,
+   searchStock:game.searchDeck.map(card=>card.uid),stock:game.encDeck.map(card=>card.uid),
+   spent:game.encDiscard.map(card=>card.uid),foes:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length,
+   goldEntries:(game.goldLedger1067?.entries||[]).filter(row=>['SD065','EN015'].includes(row.cardId))
+    .map(row=>[row.cardId,row.delta]),
+  });
+  const roomView=()=>page.evaluate(view,readSave().game);
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{search:'SD065',encounter:'EN015',quest:'Q007',
+    event:'WE003',location:'L047',searchLimit:1,online:true});
+   expect(initial.game.campaign.instanceId32537).toBe(scope);
+   expect(initial.game.encDeck[0].fixedSeverity).toBeUndefined();
+   initial.game.worldEventAuthority33627={commands:{},settlements:{[scope+'|WE002']:expectedSettlement}};
+   initial.game.searchDeck[0].uid=searchUid;
+   initial.game.encDeck[0].uid=encounterUid;
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);
+   await join(page,'Garruk');await join(peer,'Rowan');
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   expect(readSave().game.worldEventAuthority33627.settlements[scope+'|WE002']).toEqual(expectedSettlement);
+   const before=await roomView();
+   expect(before).toEqual({quest:'Q007',event:'WE003',site:'L047',actions:3,gold:100,searches:0,
+    searchStock:[searchUid],stock:[encounterUid],spent:[],foes:0,goldEntries:[]});
+   await drawSearch(page,'SD065','Goblin Campfire Smoke');
+   expect(await page.evaluate(()=>pSearch.card.uid)).toBe(searchUid);
+   const search=readSave().explorationAuthority3305.pendingByHero.Garruk;
+   expect(search.card).toMatchObject({id:'SD065',uid:searchUid});
+   const drawn=await roomView();
+   expect(drawn).toEqual({...before,actions:2,searchStock:[]});
+   await page.locator('#resolveSearch').click();
+   await encounterPending(page,'EN015','Goblin Toll Collectors');
+   const pending=readSave().explorationAuthority3305.pendingByHero.Garruk;
+   expect(pending).toMatchObject({card:{id:'EN015',uid:encounterUid},source:'Search Card',
+    severityMode:'rolled',baseRoll:5,worldModifier:1,severity:6,searchTravelGold1061:{searchId:'SD065'}});
+   await expect(page.locator('#severity')).toContainText('6 (d6 5 +1 World Event)');
+   const held=await roomView();
+   expect(held).toEqual({...before,actions:2,searches:1,stock:[]});
+
+   await page.locator('#resolveEnc').click();
+   await chooseSearchButton(page,'Goblin Toll Collectors','Pay 15 Gold');
+   const expected={...held,gold:95,spent:[encounterUid],goldEntries:[['EN015',-15],['SD065',10]]};
+   await expect.poll(roomView).toEqual(expected);
+   const paid=await roomView();
+   const outcome=readSave().game.searchTravelGold1061.entries[pending.encounterSerial33621];
+   expect(outcome).toMatchObject({searchId:'SD065',encounterId:'EN015',status:'awarded',amount:10});
+   expect(await page.evaluate(view,(await canonical(peer)).game)).toEqual(paid);
+
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascDowntime33622);
+   await join(page,'Garruk');
+   const restored=await page.evaluate(view,(await canonical(page)).game);
+   expect(restored).toEqual(paid);
+   expect(readSave().explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   expect(errors).toEqual([]);
+   await info.attach('sd065-en015-we003-paid-linked-toll',{contentType:'application/json',
+    body:JSON.stringify({settlement:expectedSettlement,before,search,drawn,held,pending,paid,outcome,restored})});
+  }finally{await peer.close()}
+ });
+
 for(const online of [false,true])signalTest(`SD090 waits for the printed Supply Wagon Wreck follow-up in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
  const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
  const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;

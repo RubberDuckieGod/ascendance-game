@@ -4019,10 +4019,13 @@ function encounterSeverityResolution(source,origin={},card=null){
      fixed=normalizeFixedEncounterSeverity(explicit);
  if(fixed!==null){return {mode:'fixed',severity:fixed,baseRoll:null,modifier:0,label:`Fixed Severity ${explicit}`}}
  const terrain=['EN035','EN036','EN037','EN040'].includes(card?.id)&&window.ascMerchantTerrainRules33627;
- const ordinaryToll=card?.id==='EN015'&&['Travel','First Visit','Encounter'].includes(source||'Encounter');
- const stonebrookTravel=(ordinaryToll||['EN002','EN008','EN009','EN017','EN030'].includes(card?.id))&&window.ascEncounterDeckRules33624;
- const modifier=terrain?terrain.terrainTravelWorldModifier(g,g.tiles[key(origin.x,origin.y)]):
+ const ordinaryStonebrookCombat=['EN015','EN023'].includes(card?.id)&&['Travel','First Visit','Encounter'].includes(source||'Encounter');
+ const stonebrookTravel=(ordinaryStonebrookCombat||['EN002','EN008','EN009','EN017','EN030'].includes(card?.id))&&window.ascEncounterDeckRules33624;
+ let modifier=terrain?terrain.terrainTravelWorldModifier(g,g.tiles[key(origin.x,origin.y)]):
   stonebrookTravel?stonebrookTravel.abandonedCampWorldRoll(g):worldEncounterSeverityModifier();
+ if(g.campaign?.activeEvent==='WE003'&&card?.id==='EN015'&&source==='Search Card'&&origin.searchTravelGoldCard1061==='SD065'){
+  modifier=window.ascEncounterDeckRules33624?.abandonedCampWorldRoll(g)??modifier;
+ }
  const baseRoll=1+Math.floor(Math.random()*6),severity=Math.max(1,baseRoll+modifier);
  return {mode:'rolled',severity,baseRoll,modifier,label:`Severity Roll ${baseRoll}${modifier?` ${modifier>0?'+':''}${modifier}`:''} = ${severity}`}
 }
