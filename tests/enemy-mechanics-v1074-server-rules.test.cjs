@@ -11504,6 +11504,109 @@ test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and
  assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
 });
 
+for(const [initialHp,laterHp] of [[5],[4],[2],[2,4]])test(`H010-010 hosted Ward quote follows paid Mechanical Trap entry at ${initialHp} Health${laterHp?' before a second Enemy':''}`,async t=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const ward={id:Ward.cardId,uid:'WARD-OVERLAP',name:'Arcane Ward',cost:2,speed:'Action',category:'Utility'};
+ const trap={id:'H010-010',uid:'TRAP-OVERLAP',name:'Mechanical Trap',cost:1,speed:'Action',category:'Utility'};
+ const {a:vaelis,b:mira,name}=await room('E040',{owner:'Vaelis',peer:'Mira',enemy:{hp:initialHp},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Mira'];g.activeHero='Vaelis';g.levels={Vaelis:1,Mira:1};g.xp={Vaelis:0,Mira:0};
+  const body={hp:5,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],discard:[]};
+  g.heroRuntimeStates={Vaelis:{...copy(body),hand:[ward]},Mira:{...copy(body),hand:[trap]}};
+  g.equipped={Vaelis:{Accessory:[]},Mira:{Accessory:[]}};g.inventory={Vaelis:[],Mira:[]};
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  if(laterHp)g.tiles['2,0'].enemies.push({...copy(g.tiles['2,0'].enemies[0]),enemyUid1074:'ward-second-fixture',hp:laterHp});
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const wardId='PAID-WARD-OVERLAP',tileKey='1,0';
+ const placed=await vaelis.rpc('MECHANICS_COMMAND',Ward.op,{id:wardId,cardUid:ward.uid,tileKey});
+ assert.equal(placed.type,'MECHANICS_COMMAND_ACK',placed.data.reason);
+ assert.equal(placed.data.result.cost,2);
+ assert.equal((await vaelis.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await mira.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const trapped=await mira.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:trap.id,cardUid:trap.uid,tileKey});
+ assert.equal(trapped.type,'MECHANICS_COMMAND_ACK',trapped.data.reason);
+ assert.equal(trapped.data.result.cost,1);
+ const armed=await read(vaelis);
+ assert.equal(armed.tiles[tileKey].miraTrap,1);
+ assert.equal(Ward.active(armed).triggers,0);
+ assert.deepEqual(gamesCards(armed),[[ward.uid],[trap.uid]]);
+ const watchers=[vaelis,mira].map(client=>({client,at:client.messages.length}));
+ assert.equal((await mira.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const {worker,job}=await Promise.any(watchers.map(async({client,at})=>({
+  worker:client,job:(await client.wait(at,msg=>msg.type==='ROUND_RESOLVE')).data,
+ })));
+ const {data:canonical}=await worker.canonical(),state=copy(canonical),game=state.game;
+ game.phase='Enemy Phase';
+ const enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const route=['2,0',tileKey],entry={wardId,enemyId,tileKey,route};
+ const request=(id,details)=>worker.wait(worker.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:'Vaelis',sourceHash1074:C.source.sha256,arcaneWardEntry1061:{...entry,...details}}),m=>m.data?.id===id);
+ let entryLoot;
+ assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:W.uid(game,enemy),toKey:tileKey},{
+  entryLoot:result=>{entryLoot=result},
+ }),true);
+ assert.equal(entryLoot.mechanicalTrap[0].damage,2);
+ assert.equal(game.tiles[tileKey].miraTrap,0);
+ assert.equal(enemy.hp,initialHp-2);
+ assert.equal((await request('WARD-WRONG-PRE-ENTRY-HEALTH',{beforeHp:initialHp})).data.wardEntry,null);
+ let approval=null,approvedTrap=null;
+ if(enemy.hp>0){
+  assert.equal(S.has(enemy,'Rooted'),true);
+  const hit={beforeHp:enemy.hp};
+  const approved=await request('WARD-EXACT-POST-TRAP-HEALTH',hit);
+  assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+  approval=approved.data.wardEntry;
+  assert.ok(approval,'Ward quote must reproduce the already paid Trap before using its own charge');
+  assert.equal(approval.beforeHp,initialHp-2);
+  assert.equal(approval.afterHp,initialHp-4);
+  assert.equal(approval.credited,initialHp===4);
+  assert.deepEqual((await request('WARD-SAME-ENTRY-REPLAY',hit)).data.wardEntry,approval);
+  assert.deepEqual(Ward.enter(game,enemy,route[0],tileKey),approval);
+ }else{
+  assert.equal((await request('WARD-AFTER-LETHAL-TRAP',{beforeHp:1})).data.wardEntry,null);
+  assert.equal(Ward.active(game).triggers,0);
+  assert.equal(Ward.enter(game,enemy,route[0],tileKey),null);
+  assert.equal((await request('WARD-WRONG-TRAP-DEFEAT',{trapDefeat:true,beforeHp:1})).data.wardTrapDefeat,undefined);
+  const hit={trapDefeat:true,beforeHp:entryLoot.mechanicalTrap[0].hpBefore};
+  const settled=await request('WARD-CONFIRM-LETHAL-TRAP',hit);
+  assert.equal(settled.data.wardEntry,null);
+  approvedTrap=settled.data.wardTrapDefeat;
+  assert.deepEqual(approvedTrap,{enemyId,tileKey,remaining:0});
+  assert.deepEqual((await request('WARD-CONFIRM-LETHAL-TRAP-REPLAY',hit)).data.wardTrapDefeat,approvedTrap);
+  if(laterHp){
+   const later=one(game);
+   assert.notEqual(later.roomEnemyId3301,enemyId);
+   assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:W.uid(game,later),toKey:tileKey}),true);
+   assert.equal(later.hp,laterHp);
+   approval=(await request('WARD-NEXT-ENTRANT',{enemyId:later.roomEnemyId3301,beforeHp:laterHp})).data.wardEntry;
+   assert.ok(approval,'A later entrant must not be quoted against the consumed Trap');
+   assert.equal(approval.afterHp,laterHp-2);
+   assert.deepEqual(Ward.enter(game,later,route[0],tileKey),approval);
+  }
+ }
+ game.round=job.round+1;game.phase='Hero Phase';game.passedHeroes32521={};
+ const commit=payload=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:payload}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(approvedTrap){
+  const invalid=copy(state);invalid.game.tiles[tileKey].miraTrap=1;
+  const bad=await commit(invalid);
+  assert.equal(bad.type,'ROUND_RESOLVE_REJECTED');
+  assert.match(bad.data.reason,/approved Mechanical Trap defeats and token depletion/);
+ }
+ const done=await commit(state);
+ assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ for(const result of [await read(vaelis),await read(mira),JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+  assert.equal(result.tiles[tileKey].miraTrap,0);
+  assert.equal(Ward.active(result).triggers,approval?1:0);
+  assert.equal(Number(result.heroKills3259?.Vaelis||0),initialHp===4?1:0);
+  assert.equal(one(result)?.hp??0,laterHp?laterHp-2:Math.max(0,initialHp-4));
+  assert.deepEqual(gamesCards(result),[[ward.uid],[trap.uid]]);
+ }
+ t.diagnostic(JSON.stringify({initialHp,trap:entryLoot.mechanicalTrap[0],ward:approval,approvedTrap,phaseSaved:true}));
+ function gamesCards(current){return ['Vaelis','Mira'].map(hero=>S.body(current,hero).discard.map(card=>card.uid));}
+});
+
 test('EQ096 Arcane Thread follows the paid Arcane Ward in authenticated room Armor projection and rejoin',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const card={id:Ward.cardId,uid:'EQ096-PHYSICAL-ARCANE-WARD',name:'Arcane Ward',cost:2,speed:'Action'};

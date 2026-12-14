@@ -5865,8 +5865,11 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!job||cmd.targetId!==hero||!hit||typeof hit.enemyId!=='string'||!Array.isArray(hit.route)){
   reject('Arcane Ward requires the current room rules worker and an actual Enemy entry.');return;
  }
- const answer=play=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,
-  wardEntry:play?.result??null,divineResolve:play?.reward??null}});
+ const answer=(play,trapDefeat=null)=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,
+  wardEntry:play?.result??null,divineResolve:play?.reward??null,...(trapDefeat?{wardTrapDefeat:trapDefeat}:{})}});
+ const trapDefeats=job.arcaneWardTrapDefeats1061||[];
+ const previousTrap=trapDefeats.find(entry=>entry.result.enemyId===hit.enemyId);
+ if(previousTrap){answer(null,isDeepStrictEqual(previousTrap.hit,hit)?previousTrap.result:null);return;}
  const previous=job.arcaneWardEntry1061;
  if(previous){answer(isDeepStrictEqual(previous.hit,hit)?previous:null);return;}
  const ward=arcaneWard1061.active(g),source=enemyMap3301(g).get(hit.enemyId);
@@ -5885,10 +5888,19 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  const from=route.at(-2),trial=clone3301(g),enemy=enemyMap3301(trial).get(hit.enemyId).enemy;
  trial.tiles[source.tileKey].enemies=trial.tiles[source.tileKey].enemies.filter(other=>other!==enemy);
  (trial.tiles[hit.tileKey].enemies??=[]).push(enemy);
- const snare=trial.tiles[hit.tileKey].snare32526;
- if(snare)snares33622.enter(trial,hit.tileKey,enemy,{fromKey:from});
- if(enemy.hp>0&&trial.tiles[hit.tileKey].caltrops>0)
-  withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,enemy));
+ const destination=trial.tiles[hit.tileKey],spent=trapDefeats.at(-1)?.result;
+ if(spent?.tileKey===hit.tileKey)destination.miraTrap=spent.remaining;
+ if(destination.snare32526)snares33622.enter(trial,hit.tileKey,enemy,{fromKey:from});
+ // The movement worker has already run these Entry effects before requesting the Ward quote.
+ const entry=enemy.hp>0&&(destination.caltrops>0||enemyWorld1074.mechanicalTrapCount1061(destination))?
+  withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,enemy)):null;
+ if(hit.trapDefeat===true){
+  const traps=entry?.mechanicalTrap;
+  if(traps?.[0]?.hpBefore!==hit.beforeHp||traps.at(-1).hpAfter!==0){answer(null);return;}
+  const result={enemyId:hit.enemyId,tileKey:hit.tileKey,remaining:enemyWorld1074.mechanicalTrapCount1061(destination)};
+  (job.arcaneWardTrapDefeats1061??=[]).push({hit:clone3301(hit),result});
+  answer(null,result);return;
+ }
  if(Number(enemy.hp)!==hit.beforeHp){answer(null);return;}
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,g))enemyWorld1074.rememberSteelDamage(trial,{sunderingBlow});
  const result=withEnemyRules1074(trial,()=>arcaneWard1061.enter(trial,enemy,from,hit.tileKey,{sunderingBlow:true}));
@@ -5898,6 +5910,13 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  job.arcaneWardEntry1061=play;answer(play);
 }
 function validateArcaneWardPhase1061(job,before,next){
+ const trapDefeats=job?.arcaneWardTrapDefeats1061||[],lastTrap=trapDefeats.at(-1)?.result;
+ if(lastTrap){
+  const enemies=enemyMap3301(next);
+  if(trapDefeats.some(({result})=>Number(enemies.get(result.enemyId)?.enemy.hp||0)>0)||
+     enemyWorld1074.mechanicalTrapCount1061(next.tiles[lastTrap.tileKey])>lastTrap.remaining)
+   return 'The phase must retain the approved Mechanical Trap defeats and token depletion before Arcane Ward.';
+ }
  const play=job?.arcaneWardEntry1061,expected=play?play.result.ward:arcaneWard1061.active(before);
  if(!isDeepStrictEqual(next[arcaneWard1061.field]??null,expected))return 'The phase must apply exactly the approved Arcane Ward entry.';
  if(!play)return null;
