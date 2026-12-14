@@ -16125,10 +16125,12 @@ for(const branch of ['armor','move','two EN040 Moves'])test(`Owned Evasive Maneu
  }
 });
 
-for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${weapon} verifies the ordered, distinct second target`,async()=>{
+for(const weapon of ['EQ007','EQ019','EQ115'])for(const mode of ['legacy','accept','skip'])test(
+ mode==='legacy'?`Paid Arcane Missile with ${weapon} verifies the ordered, distinct second target`:
+  `H004-002 paid Arcane Missile with ${weapon} preserves its equipment effects on ${mode==='skip'?'Skip':'the chosen follow-up'}`,async()=>{
  const vampiric=weapon==='EQ007',bloodletter=weapon==='EQ019',sunhammer=weapon==='EQ115';
- const damage=sunhammer?2:1,secondHp=bloodletter?3:damage;
- const name='ARCMISSILEPROOF'+weapon,uid='actual-arcane-missile';
+ const damage=sunhammer?2:1,secondHp=bloodletter?3:damage,follow=mode!=='skip';
+ const name='ARCMISSILEPROOF'+weapon+mode.toUpperCase(),uid='actual-arcane-missile';
  const game=fixture('E031',{enemy:{hp:18},setup(g,enemy){
   g.partyHeroes=['Vaelis','Lyra'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H004-002',name:'Arcane Missile',uid,cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'}],discard:[],deck:[]}};
@@ -16153,13 +16155,19 @@ for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${w
   attack:{attackerId:'Vaelis',attackerKind:'hero',eventId:'missile-primary',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',equipmentCard1061:'H004-002',arcaneMissileCardUid1061:uid}},
   {enemyId:second.roomEnemyId3301,incoming:1,afterDamage:damage,beforeState:{...second.enemyState1074},attack:{attackerId:'Vaelis',attackerKind:'hero',eventId:'missile-follow',
    isAttack:false,weaponAttack:false,ranged:true,damageType:'Physical',arcaneMissileSecond1061:true}}];
- const claim={cardUid:uid,primaryEventId:'missile-primary',secondaryEventId:'missile-follow'};
- const payload={weaponAttack33621:{arcaneMissile1061:claim},enemyEvents1074:events,changes:[{enemyId:second.roomEnemyId3301,hpDelta:-damage,...(bloodletter?{}:{remove:true})}]};
+ const claim={cardUid:uid,primaryEventId:'missile-primary',...(mode==='legacy'?{}:{paid:true}),...(follow?{secondaryEventId:'missile-follow'}:{})};
+ const payload={weaponAttack33621:{arcaneMissile1061:claim},enemyEvents1074:follow?events:[events[0]],
+  changes:follow?[{enemyId:second.roomEnemyId3301,hpDelta:-damage,...(bloodletter?{}:{remove:true})}]:[]};
  const rpc=(player,id,changes={})=>player.rpc('COMBAT_COMMAND','',{id,...payload,...changes});
  assert.equal((await rpc(peer,'wrong-missile-owner')).type,'COMBAT_COMMAND_REJECTED');
- assert.equal((await rpc(owner,'reverse-missile',{enemyEvents1074:[...events].reverse()})).type,'COMBAT_COMMAND_REJECTED');
- assert.equal((await rpc(owner,'same-missile',{enemyEvents1074:[events[0],{...events[1],enemyId:primary.roomEnemyId3301}]})).type,'COMBAT_COMMAND_REJECTED');
- assert.match((await rpc(owner,'distant-missile',{enemyEvents1074:[events[0],{...events[1],enemyId:distant.roomEnemyId3301}]})).data.reason,/open connection/);
+ if(follow){
+  assert.equal((await rpc(owner,'reverse-missile',{enemyEvents1074:[...events].reverse()})).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await rpc(owner,'same-missile',{enemyEvents1074:[events[0],{...events[1],enemyId:primary.roomEnemyId3301}]})).type,'COMBAT_COMMAND_REJECTED');
+  assert.match((await rpc(owner,'distant-missile',{enemyEvents1074:[events[0],{...events[1],enemyId:distant.roomEnemyId3301}]})).data.reason,/open connection/);
+ }else{
+  const {paid,...unstamped}=claim;
+  assert.match((await rpc(owner,'unpaid-primary-only',{weaponAttack33621:{arcaneMissile1061:unstamped}})).data.reason,/exact held card/);
+ }
  const blockedFile=path.join(dir,name+'.json.tmp');
  fs.mkdirSync(blockedFile);
  try{assert.match((await rpc(owner,'actual-missile')).data.reason,sunhammer?/Sunhammer damage could not be saved/:/Arcane Missile could not be saved/)}
@@ -16170,29 +16178,31 @@ for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${w
  assert.equal(rolledBack.tiles['1,0'].enemies[1].hp,secondHp);assert.equal(W.buffs(rolledBack,'Vaelis','attack'),0);
  const accepted=await rpc(owner,'actual-missile');
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
- assert.deepEqual(accepted.data.arcaneMissile1061,{...claim,secondaryEnemyId:second.roomEnemyId3301,damage,killed:!bloodletter});
+ const killed=follow&&!bloodletter,drained=follow&&vampiric;
+ assert.deepEqual(accepted.data.arcaneMissile1061,follow?{...claim,secondaryEnemyId:second.roomEnemyId3301,damage,killed}:
+  {...claim,primaryEnemyId:primary.roomEnemyId3301,damage:0,killed:false});
  const after=(await peer.canonical()).data.game,body=after.heroRuntimeStates.Vaelis;
- assert.equal(body.hp,vampiric?6:5);assert.equal(body.actions,2);assert.equal(body.hand.filter(row=>row.uid===uid).length,0);
- assert.equal(body.discard.filter(row=>row.uid===uid).length,1);assert.equal(after.heroKills3259?.Vaelis||0,bloodletter?0:1);
+ assert.equal(body.hp,drained?6:5);assert.equal(body.actions,2);assert.equal(body.hand.filter(row=>row.uid===uid).length,0);
+ assert.equal(body.discard.filter(row=>row.uid===uid).length,1);assert.equal(after.heroKills3259?.Vaelis||0,Number(killed));
  assert.equal(body.playedSpellRound,1);assert.equal(after.enemyRules1074.runicSpellweaver1061.cardUid,uid);
- assert.equal(W.buffs(after,'Vaelis','attack'),vampiric?1:0);
- assert.equal(typeof after.enemyRules1074.receipts.lifeDrain1061?.Vaelis,vampiric?'string':'undefined');
- if(sunhammer)assert.deepEqual(after.enemyRules1074.receipts.radiantImpact1061.Vaelis,{round:1,eventId:'missile-follow'});
- assert.equal(after.tiles['1,0'].enemies.length,bloodletter?2:1);
+ assert.equal(W.buffs(after,'Vaelis','attack'),Number(drained));
+ assert.equal(typeof after.enemyRules1074.receipts.lifeDrain1061?.Vaelis,drained?'string':'undefined');
+ assert.deepEqual(after.enemyRules1074.receipts.radiantImpact1061?.Vaelis,sunhammer&&follow?{round:1,eventId:'missile-follow'}:undefined);
+ assert.equal(after.tiles['1,0'].enemies.length,killed?1:2);
  assert.equal(after.tiles['1,0'].enemies[0].hp,18);
  assert.deepEqual(after.tiles['1,0'].enemies[0].conditions,[]);
- if(bloodletter){
-  const wounded=after.tiles['1,0'].enemies[1];
-  assert.equal(wounded.hp,secondHp-1);
-  assert.deepEqual(wounded.conditions,['Bleeding']);
-  assert.equal(wounded.statusDurations33628.Bleeding.duration,'Until removed.');
+ if(!killed){
+  const target=after.tiles['1,0'].enemies[1],bleeding=bloodletter&&follow;
+  assert.equal(target.hp,secondHp-Number(bleeding));
+  assert.deepEqual(target.conditions,bleeding?['Bleeding']:sunhammer?['Guarded']:[]);
+  if(bleeding)assert.equal(target.statusDurations33628.Bleeding.duration,'Until removed.');
  }
  assert.equal(after.tiles['2,0'].enemies[0].hp,1);
  assert.equal((await rpc(owner,'actual-missile')).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.heroRuntimeStates.Vaelis.hp,vampiric?6:5);
- assert.equal(saved.heroKills3259?.Vaelis||0,bloodletter?0:1);
- if(bloodletter)assert.deepEqual(saved.tiles['1,0'].enemies[1].conditions,['Bleeding']);
+ assert.equal(saved.heroRuntimeStates.Vaelis.hp,drained?6:5);
+ assert.equal(saved.heroKills3259?.Vaelis||0,Number(killed));
+ assert.deepEqual(saved.tiles['1,0'].enemies,after.tiles['1,0'].enemies);
 });
 
 for(const weapon of ['EQ067','EQ061','EQ074'])for(const arcane of [false,true])test(
@@ -26462,6 +26472,186 @@ for(const lens of [false,true])test(
    assert.equal(initial.round,first.round);
   }
  }
+});
+
+for(const waiver of ['Time Stop','Master of Reality'])for(const follow of [true,false])test(
+ `H004-002 ${waiver} settles Arcane Missile with ${follow?'a different Enemy':'Skip'} at no additional Action cost`,async()=>{
+ const hero='Vaelis',timeStop=waiver==='Time Stop';
+ const missile={id:'H004-002',uid:'waiver-physical-missile',name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
+ const stop={id:'H004-020',uid:'waiver-physical-time-stop',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Time; Legendary Spell',category:'Signature'};
+ const draws=[{...missile,id:'H004-001',uid:'waiver-arcane-bolt',name:'Arcane Bolt'},
+  {...missile,id:'H004-004',uid:'waiver-arcane-surge',name:'Arcane Surge',cost:2,traits:'Arcane; Lightning; Spell'},
+  {...missile,id:'H004-003',uid:'waiver-frost-nova',name:'Frost Nova',cost:2,traits:'Arcane; Ice; Spell'}];
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:12,max:12,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
+  game.levels[hero]=timeStop?1:16;game.xp[hero]=timeStop?0:13500;
+  (game.heroRuntimeStates??={})[hero]={x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:timeStop?[stop,missile]:[missile],
+   deck:timeStop?draws:[],discard:[]};
+  game.equipped[hero]={Weapon:'EQ045',Accessory:[]};game.inventory[hero]=[];
+  game.tiles['0,0'].arcaneUntilRound=game.round;game.tiles['0,0'].enemies=[];
+  game.tiles['1,0'].enemies=[enemy,{id:'E002',name:'Goblin Archer',hp:1,maxHp:1,armor:0,conditions:[],enemyUid1074:'waiver-missile-second'}];
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const file=path.join(dir,name+'.json');
+ const actorState=game=>S.body(game,hero);
+ const build=(g,{card,claim={},secondary=false,id,incoming=3})=>{
+  const [primary,target]=g.tiles['1,0'].enemies,firstId=id+'-primary',secondId=id+'-secondary';
+  const events=[{enemyId:primary.roomEnemyId3301,incoming,afterDamage:incoming,beforeState:primary.enemyState1074||{},
+   attack:{eventId:firstId,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',
+    equipmentCard1061:card.id,arcaneMissileCardUid1061:card.uid,
+    ...(claim.runicTimeStop1061?{timeStopCardUid1061:card.uid}:{}),...(claim.runicRealityEcho1061?{runicEchoUid1061:card.uid}:{})}}];
+  if(secondary)events.push({enemyId:target.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:target.enemyState1074||{},
+   attack:{eventId:secondId,attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:true,damageType:'Physical',
+    arcaneMissileSecond1061:true}});
+  return {id,changes:events.map(hit=>({enemyId:hit.enemyId,hpDelta:-hit.afterDamage})),enemyEvents1074:events,
+   weaponAttack33621:{...claim,arcaneMissile1061:{cardUid:card.uid,primaryEventId:firstId,
+    ...(Object.keys(claim).length?{}:{paid:true}),...(secondary?{secondaryEventId:secondId}:{})}}};
+ };
+ const start=timeStop?'RUNIC_TIME_STOP_START_1061':'RUNIC_MASTER_REALITY_1061';
+ const started=await a.rpc('MECHANICS_COMMAND',start,timeStop?{cardUid:stop.uid}:{});
+ assert.equal(started.type,'MECHANICS_COMMAND_ACK',started.data.reason);
+ let opened=await read(),card,claim;
+ if(timeStop){
+  card=missile;
+  claim={runicTimeStop1061:{offerId:opened.runicTimeStopOffer1061.id,cardId:card.id,cardUid:card.uid}};
+  assert.equal(opened.timeStop32525.attackBonus[hero],true);
+ }else{
+  const original=await a.rpc('COMBAT_COMMAND','',build(opened,{card:missile,id:'reality-physical-original'}));
+  assert.equal(original.type,'COMBAT_COMMAND_ACK',original.data.reason);
+  opened=await read();
+  const [echo]=Object.values(opened.runicMasterReality1061.echoes);
+  assert.equal(echo.sourceUid,missile.uid);
+  card=actorState(opened).hand.find(row=>row.uid===echo.uid);
+  assert.equal(echo.used,false);
+  claim={runicRealityEcho1061:{cardUid:card.uid,cardId:card.id,sourceUid:missile.uid}};
+ }
+ const args=build(opened,{id:'waived-missile',card,claim,secondary:follow,incoming:timeStop?4:3});
+ assert.equal((await b.rpc('COMBAT_COMMAND','',{...args,hero})).type,'COMBAT_COMMAND_REJECTED');
+ const forged=copy(args);
+ if(timeStop)forged.weaponAttack33621.runicTimeStop1061.offerId='unbound-offer';
+ else forged.weaponAttack33621.runicRealityEcho1061.sourceUid='unbound-source';
+ assert.equal((await a.rpc('COMBAT_COMMAND','',forged)).type,'COMBAT_COMMAND_REJECTED');
+ if(follow){
+  const same=copy(args);
+  same.enemyEvents1074[1].enemyId=same.enemyEvents1074[0].enemyId;
+  assert.equal((await a.rpc('COMBAT_COMMAND','',same)).type,'COMBAT_COMMAND_REJECTED');
+ }
+ assert.deepEqual(actorState(await read()),actorState(opened));
+ fs.mkdirSync(file+'.tmp');
+ try {
+  assert.match((await a.rpc('COMBAT_COMMAND','',args)).data.reason,/Arcane Missile could not be saved/);
+  assert.deepEqual(actorState(await read()),actorState(opened));
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await a.rpc('COMBAT_COMMAND','',args);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.arcaneMissile1061.cardUid,card.uid);
+ const after=await read();
+ assert.equal(actorState(after).actions,actorState(opened).actions);
+ assert.deepEqual(actorState(after).hand,actorState(opened).hand.filter(row=>row.uid!==card.uid));
+ const discards=actorState(opened).discard.map(row=>row.uid);
+ assert.deepEqual(actorState(after).discard.map(row=>row.uid),timeStop?[...discards,missile.uid]:[missile.uid]);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,opened.tiles['1,0'].enemies[0].hp-(timeStop?4:3));
+ assert.equal(after.tiles['1,0'].enemies.length,follow?1:2);
+ assert.equal(after.heroKills3259?.[hero]??0,Number(follow));
+ if(timeStop){
+  assert.equal(after.runicTimeStopOffer1061,undefined);
+  assert.equal(after.campaign.runicTimeStopUse1061.cardUid,stop.uid);
+  assert.equal(after.timeStop32525.attackBonus[hero],false);
+ }else assert.equal(after.runicMasterReality1061.echoes[card.uid].used,true);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',args)).data.duplicate,true);
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(actorState(disk),actorState(after));
+ assert.deepEqual(disk.tiles['1,0'].enemies,after.tiles['1,0'].enemies);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ assert.deepEqual(actorState(restored),actorState(after));
+ assert.deepEqual(restored.tiles['1,0'].enemies,after.tiles['1,0'].enemies);
+ if(timeStop)assert.equal(restored.runicTimeStopOffer1061,undefined);
+ else assert.equal(restored.runicMasterReality1061.echoes[card.uid].used,true);
+ assert.equal((await resumed.rpc('COMBAT_COMMAND','',args)).data.duplicate,true);
+});
+
+for(const lens of [false,true])test(
+ `H004-002 hosted Parallel Casting settles one different Arcane Missile for 0 Actions ${lens?'with':'without'} Lens`,async()=>{
+ const hero='Vaelis',follow=!lens;
+ const stop={id:'H004-020',uid:'parallel-missile-opening',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Time; Legendary Spell',category:'Signature'};
+ const cards=['parallel-missile-discounted','parallel-missile-ordinary'].map(uid=>({
+  id:'H004-002',uid,name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack',
+ }));
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:18,max:18,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;game.levels[hero]=14;game.xp[hero]=10400;
+  (game.heroRuntimeStates??={})[hero]={x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[stop,...cards],deck:[],discard:[]};
+  game.equipped[hero]={Weapon:'EQ045',Accessory:lens?['EQ106']:[]};game.inventory[hero]=[];
+  game.tiles['0,0'].arcaneUntilRound=game.round;game.tiles['0,0'].enemies=[];
+  game.tiles['1,0'].enemies=[enemy,{id:'E002',name:'Goblin Archer',hp:5,maxHp:5,armor:0,conditions:[],enemyUid1074:'parallel-missile-target'}];
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const opened=await a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_START_1061',{cardUid:stop.uid});
+ assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
+ const timeStop=(await read()).runicTimeStopOffer1061;
+ const decline=await a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_DECLINE_1061',{offerId:timeStop.id});
+ assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+ const before=await read(),round=before.round,bonus=Number(lens);
+ const parallel={round,firstCardId:stop.id,firstCardUid:stop.uid,cardId:cards[0].id,cardUid:cards[0].uid};
+ assert.deepEqual(before.enemyRules1074.runicVaelisSpells1061.resolved,[{cardId:stop.id,cardUid:stop.uid}]);
+ const packet=(g,card,{id,discount,second=false,incoming})=>{
+  const [first,other]=g.tiles['1,0'].enemies,firstId=id+'-attack',secondId=id+'-extra';
+  const events=[{enemyId:first.roomEnemyId3301,incoming,afterDamage:incoming+bonus,beforeState:first.enemyState1074||{},
+   attack:{eventId:firstId,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',
+    equipmentCard1061:card.id,arcaneMissileCardUid1061:card.uid}}];
+  if(second)events.push({enemyId:other.roomEnemyId3301,incoming:1,afterDamage:1+bonus,beforeState:other.enemyState1074||{},
+   attack:{eventId:secondId,attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:true,
+    damageType:'Physical',arcaneMissileSecond1061:true}});
+  return {id,enemyEvents1074:events,changes:events.map(hit=>({enemyId:hit.enemyId,hpDelta:-hit.afterDamage})),
+   weaponAttack33621:{arcaneMissile1061:{cardUid:card.uid,primaryEventId:firstId,...(discount?{parallel:discount}:lens?{}:{paid:true}),
+    ...(second?{secondaryEventId:secondId}:{})}}};
+ };
+ const first=packet(before,cards[0],{id:'parallel-missile-first',discount:parallel,second:follow,incoming:4});
+ const submit=(args,client=a)=>client.rpc('COMBAT_COMMAND','',args);
+ assert.equal((await submit({...first,hero},b)).type,'COMBAT_COMMAND_REJECTED');
+ const forged=copy(first);
+ forged.weaponAttack33621.arcaneMissile1061.parallel.firstCardUid='unheld-first-spell';
+ assert.equal((await submit(forged)).type,'COMBAT_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try {
+  assert.match((await submit(first)).data.reason,/Arcane Missile could not be saved/);
+  const rolledBack=await read();
+  assert.deepEqual(rolledBack.tiles['1,0'].enemies,before.tiles['1,0'].enemies);
+  assert.deepEqual(S.body(rolledBack,hero),S.body(before,hero));
+  assert.deepEqual(rolledBack.enemyRules1074.runicVaelisSpells1061,before.enemyRules1074.runicVaelisSpells1061);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const discount=await submit(first);
+ assert.equal(discount.type,'COMBAT_COMMAND_ACK',discount.data.reason);
+ assert.deepEqual(discount.data.arcaneMissile1061.parallel,parallel);
+ const settled=await read();
+ assert.equal(S.body(settled,hero).actions,S.body(before,hero).actions);
+ assert.deepEqual(settled.enemyRules1074.runicVaelisSpells1061.parallel,parallel);
+ assert.deepEqual(settled.tiles['1,0'].enemies.map(enemy=>enemy.hp),[18-4-bonus,5-(follow?1+bonus:0)]);
+ assert.equal((await submit(first)).data.duplicate,true);
+ const reused=packet(settled,cards[1],{id:'parallel-missile-invalid-repeat',discount:{...parallel,cardUid:cards[1].uid},incoming:3});
+ assert.equal((await submit(reused)).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await submit(packet(settled,cards[1],{id:'parallel-missile-paid',incoming:3}));
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ const paidState=await read();
+ assert.equal(S.body(paidState,hero).actions,S.body(settled,hero).actions-1);
+ assert.deepEqual(S.body(paidState,hero).discard.map(row=>row.uid),S.body(before,hero).discard.map(row=>row.uid).concat(cards.map(row=>row.uid)));
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(persisted.enemyRules1074.runicVaelisSpells1061.parallel,parallel);
+ assert.deepEqual(persisted.tiles['1,0'].enemies,paidState.tiles['1,0'].enemies);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ assert.deepEqual(restored.enemyRules1074.runicVaelisSpells1061.parallel,parallel);
+ assert.deepEqual(S.body(restored,hero),S.body(paidState,hero));
+ assert.deepEqual(restored.tiles['1,0'].enemies,paidState.tiles['1,0'].enemies);
 });
 
 for(const scenario of ['equipped at source','carried at source','equipped at target'])test(`EQ106 paid Throwing Knife checks physical access and origin (${scenario})`,async()=>{
