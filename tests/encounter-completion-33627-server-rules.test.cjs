@@ -2630,6 +2630,8 @@ test('EN105 authentic World Event 024 leaves the physical Crown Whispers undrawn
 });
 
 const privateOmenCases=[
+ {id:'EN050',name:'Heartbeat in the Stone',quest:'Q027',event:'WE009',bands:[3],
+  site:{id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine','Industrial']}},
  {id:'EN105',name:'Crown Whispers',quest:'Q070',event:'WE024',site:crownWhispersSite,bands:[5]},
  {id:'EN060',name:'The Mountain Warns',quest:'Q030',event:'WE010',bands:[3,5],
   site:{id:'L107',name:'Forge-Shrine',terrain:'Ancient',traits:['Ironspine','Forge','Shrine']}},
@@ -2736,7 +2738,7 @@ for(const {id,name,quest,event,site,bands} of privateOmenCases)for(const severit
    assert.equal(statusRules.has(final,'Inspired'),true);
    assert.equal(statusRules.has(final.lyra,'Inspired'),true);
    assert.equal(statusRules.has(final.seraphine,'Inspired'),severity===3||id==='EN060');
-   assert.equal(final.seraphine.hp,id==='EN060'&&severity===5?10:11);
+   assert.equal(final.seraphine.hp,id==='EN050'||id==='EN060'&&severity===5?10:11);
    assert.deepEqual(final.encDiscard.map(card=>card.uid),['crown-whispers-copy']);
    assert.equal(resources.balances(final).lore,resources.balances(before).lore+1);
    assert.equal(final.actions,before.actions);
@@ -9759,6 +9761,99 @@ test('EN060 and EN075 authenticate finale Travel suppression and the actual spaw
   assert.equal(damage,row.enemyHp);
   for(const settled of [read(),(await peer.canonical()).data.game]){
    assert.deepEqual(settled.encDiscard.map(card=>card.uid),['held-omen']);
+   assert.equal(resources.balances(settled).lore,1);
+   assert.equal(world.find(settled,uid),null);
+  }
+ });
+});
+
+test('EN050 authentic Heartbeat Travel binds Lore to the actual Runic Sentry',{timeout:25000},async t=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/campaign34-3340.js'),'utf8');
+ const registry=source.split('\n').find(line=>line.startsWith('const C34_LOCATIONS='));
+ const locations=Object.fromEntries(JSON.parse(registry.slice(registry.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
+ const cases=[
+  {room:'HEARTBEAT-NEAREST',severity:5,instability:5,destination:'1,1'},
+  {room:'HEARTBEAT-FALLBACK',severity:6,instability:6,blocked:true,destination:'0,0'},
+  {room:'HEARTBEAT-HIGH',severity:7,instability:8,destination:'0,0',clearsInspired:true},
+ ];
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heartbeat-lore-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(directory,{recursive:true,force:true});});
+ const resources=require('../public/party-resources-v1058.js'),world=require('../public/enemy-world-v1074.js');
+ const html=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(html.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const baseAttack=Number(html.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const weapon=equipment.find(item=>item.id==='EQ008');
+ const tile=(id,edges,visible=true)=>({...locations[id],edges,revealed:visible,faceDown:!visible,visited:visible,enemies:[]});
+ for(const row of cases){
+  const game=fixture();
+  Object.assign(game.campaign,{currentQuest:'Q027',activeEvent:'WE009',questStatus:{Q027:'Available'},c3Instability:row.instability});
+  const card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN050');
+  assert.ok(card);
+  Object.assign(game,{actions:4,partyLore1058:0,conditions:['Guarded','Inspired'],activeEncounter320:null,
+   encDeck:[{...card,uid:'heartbeat-exact',fixedSeverity:row.severity}],encDiscard:[],tiles:{
+    '0,0':tile('L095',{N:1,E:1}),
+    '0,-1':tile('L098',{S:1},false),
+    '1,0':tile('L099',{W:1,S:row.blocked?{blocked:true}:1}),
+    '1,1':tile('L100',{N:1}),
+   }});
+  game.lyra.conditions=['Guarded','Inspired'];game.equipped.Aldric.Weapon=weapon.id;
+  game.roomAuthority3300={version:'3.36.21',turnProtocol:'room-turn-owner-v2',round:1,phase:'Hero Phase',
+   turnHero:'Aldric',started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},actions:{Aldric:4,Lyra:0},activationSeq:1};
+  fs.writeFileSync(path.join(directory,row.room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ }
+ child=await start(directory,port,{confirmListeningChild:true});
+ for(const row of cases)await t.test(`Severity ${row.severity} ${row.destination==='0,0'?'local bound Lore':'nearest legal Forge'}`,async()=>{
+  const file=path.join(directory,row.room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const actor=await connect(port,row.room,'Aldric'),peer=await connect(port,row.room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer]){
+   const start=client.send('JOIN',{});
+   await client.wait(start,packet=>packet.type==='ROOM_STATE');
+   await client.wait(start,packet=>packet.type==='REJOIN_CREDENTIAL');
+  }
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'heartbeat-draw',source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending;
+  assert.equal(pending.card.uid,'heartbeat-exact');assert.equal(pending.severity,row.severity);
+  const resolve=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'heartbeat-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{}});
+  assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+  const opened=read(),enemies=Object.entries(opened.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>({key,enemy})));
+  assert.equal(enemies.length,1);assert.equal(enemies[0].key,row.destination);
+  const {enemy}=enemies[0],uid=enemy.roomEnemyId3301,hp=row.instability>=6?18:17;
+  assert.equal(enemy.workbookId,'E055');assert.deepEqual([enemy.hp,enemy.max],[hp,hp]);
+  assert.equal(resources.balances(opened).lore,0);
+  assert.deepEqual(opened.encDiscard.map(card=>card.uid),['heartbeat-exact']);
+  assert.deepEqual(Object.values(opened.partyResourceSources1058.battles).flatMap(battle=>battle.remaining),[uid]);
+  for(const hero of [opened,opened.lyra]){
+   assert.equal(statusRules.has(hero,'Inspired'),!row.clearsInspired);
+   assert.equal(statusRules.has(hero,'Guarded'),true);
+  }
+  if(row.destination!=='0,0')return;
+  let damage=0;
+  for(let hit=0;hit<4;hit++){
+   const trial=structuredClone((await peer.canonical()).data.game),target=world.find(trial,uid)?.en;
+   if(!target||target.hp<=0)break;
+   const paid=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+   assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+   const incoming=baseAttack+weapon.attack-Math.max(0,target.armor-2);
+   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId:`heartbeat-hit-${hit}`};
+   const beforeState=structuredClone(target.enemyState1074||{}),result=world.damageEnemy(trial,target,incoming,attack);
+   const hitCommand={id:`auth-heartbeat-hit-${hit}`,sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId:uid,hpDelta:-result.damage,remove:result.defeated}],
+    enemyEvents1074:[{enemyId:uid,incoming,afterDamage:result.damage,beforeState,attack}]};
+   const accepted=await actor.rpc('COMBAT_COMMAND',null,hitCommand);
+   assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+   damage+=result.damage;
+   assert.equal(resources.balances(read()).lore,result.defeated?1:0);
+   if(result.defeated){
+    const repeat=await actor.rpc('COMBAT_COMMAND',null,hitCommand);
+    assert.equal(repeat.type,'COMBAT_COMMAND_ACK',repeat.data.reason);
+    assert.equal(resources.balances(read()).lore,1);
+   }
+  }
+  assert.equal(damage,hp);
+  for(const settled of [read(),(await peer.canonical()).data.game]){
+   assert.deepEqual(settled.encDiscard.map(card=>card.uid),['heartbeat-exact']);
    assert.equal(resources.balances(settled).lore,1);
    assert.equal(world.find(settled,uid),null);
   }

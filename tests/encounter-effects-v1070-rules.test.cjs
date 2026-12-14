@@ -49,6 +49,49 @@ for(const id of ['EN060','EN075'])for(const severity of [3,5])test(`${id} severi
  if(id==='EN075')assert.equal(S.has(accepted.game.heroRuntimeStates.Rowan,'Inspired'),true);
  assert.match(resolve(actor,{Rowan:'1:foreign'}).error,/no longer in its owner/);
 });
+function heartbeatMineFixture(instability){
+ const encounter=card('EN050'),game=fixture(encounter);
+ game.campaign=Object.assign(game.campaign,{currentQuest:'Q027',activeEvent:'WE009',c3Instability:instability});
+ game.tiles={
+  '0,0':{id:'L095',name:'Outer Mine',terrain:'Mine',edges:{N:1,E:1},revealed:true,visited:true,enemies:[]},
+  '0,-1':{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],edges:{S:1},revealed:false,enemies:[]},
+  '1,0':{id:'L099',name:'Old Ventworks',terrain:'Cavern',edges:{W:1,S:1},revealed:true,visited:true,enemies:[]},
+  '1,1':{id:'L100',name:'First Relay Vault',terrain:'Forge',traits:['Ancient'],edges:{N:1},revealed:true,visited:true,enemies:[]},
+ };
+ return {encounter,game};
+}
+test('EN050 Heartbeat draws only from Mine, Ancient or Forge terrain',()=>{
+ const encounter=card('EN050'),terrain=require('../public/merchant-terrain-rules-33627.js');
+ for(const location of [{terrain:'Mine'},{terrain:'Ancient'},{terrain:'Forge'},{terrain:'Urban',traits:['Forge']}])
+  assert.equal(terrain.eligibleEncounterIndex([encounter],location,'Travel'),0);
+ assert.equal(terrain.eligibleEncounterIndex([encounter],{terrain:'Cavern',traits:['Ventilation']},'Travel'),-1);
+});
+for(const [kind,pressure,severity,expected] of [
+ ['skips a nearer face-down site',5,5,'1,1'],
+ ['falls back when an edge is blocked',6,5,'0,0'],
+ ['falls back when a revealed candidate is sealed',6,5,'0,0'],
+ ['uses only its origin and clears Inspired at high Severity',8,7,'0,0'],
+])test(`EN050 Heartbeat ${kind}`,()=>{
+ const {encounter,game}=heartbeatMineFixture(pressure),before=structuredClone(game);
+ if(kind.includes('edge'))game.tiles['1,0'].edges.S={blocked:true};
+ if(kind.includes('sealed'))game.tiles['1,1'].sealed=true;
+ if(severity===7){game.conditions.push('Inspired');game.heroRuntimeStates.Rowan.conditions.push('Inspired');}
+ const starting=structuredClone(game),p=pending({...encounter,uid:'heartbeat-physical'},severity);
+ const result=play(game,p);
+ assert.ok(result.game,result.error);
+ assert.deepEqual(game,starting);
+ const hp=env.makeEnemy('E055').hp+Number(pressure>=6),enemy=result.game.tiles[expected].enemies[0];
+ assert.deepEqual(result.result.spawned.map(row=>row.tileKey),[expected]);
+ assert.deepEqual([enemy.workbookId,enemy.hp,enemy.max],['E055',hp,hp]);
+ assert.equal(R.balances(result.game).lore,R.balances(before).lore);
+ assert.deepEqual(result.game.encDiscard.map(card=>card.uid),['heartbeat-physical']);
+ if(severity===7){
+  assert.equal(S.has(result.game,'Inspired'),false);
+  assert.equal(S.has(result.game.heroRuntimeStates.Rowan,'Inspired'),false);
+ }
+ assert.match(E.resolve(result.game,p,{},env).error,/already resolved/);
+});
+
 test('EN036 four Sewer Stalker bands bind real enemies, check only the first phase, and award one physical Loot',()=>{
  const sewer=card('EN036'),merchant=require('../public/merchant-terrain-rules-33627.js');
  assert.equal(merchant.eligibleEncounterIndex([sewer],{terrain:'Underground'}),0);

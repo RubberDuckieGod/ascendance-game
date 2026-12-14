@@ -1061,6 +1061,7 @@ const wardenPatrolPrivateKey='wardenPatrolPrivate1061';
 const crownWhispersPrivateKey='crownWhispersPrivate1061';
 function omenDiscardAlternative(p){
  const id=p?.card?.id,n=band(p||{});
+ if(n===1&&id==='EN050')return 'Suffer 1 damage';
  if(n===1&&(id==='EN060'||id==='EN075'))return 'No effect';
  if(n!==2)return null;
  if(id==='EN060')return 'Suffer 1 damage';
@@ -1643,7 +1644,27 @@ function resolve(current,p,choices={},env={}){
   spawn('E008',1,tileKey);
   return true;
  });
- const nearestForge=()=>{const visited=new Map([[k,0]]),queue=[k];for(const key of queue){const [x,y]=key.split(',').map(Number);for(const [dx,dy,dir,back] of [[1,0,'E','W'],[-1,0,'W','E'],[0,1,'S','N'],[0,-1,'N','S']]){const q=(x+dx)+','+(y+dy),tile=g.tiles[q];if(tile&&!visited.has(q)&&g.tiles[key].edges?.[dir]&&tile.edges?.[back]){visited.set(q,visited.get(key)+1);queue.push(q)}}}const eligible=queue.filter(key=>/\b(?:Ancient|Forge)\b/i.test([g.tiles[key].name,g.tiles[key].terrain,g.tiles[key].type,...(g.tiles[key].traits||[])].join(' ')));if(!eligible.length)return k;const distance=visited.get(eligible[0]);return choose('nearest-forge','Choose a nearest legal Ancient/Forge Location',eligible.filter(key=>visited.get(key)===distance).map(key=>opt(key,g.tiles[key].name)))||k};
+ const nearestForge=()=>{
+  const world=enemyRules(),visited=new Set([k]),queue=[{key:k,distance:0}],nearest=[];
+  for(const current of queue){
+   if(nearest.length&&current.distance>nearest[0].distance)break;
+   const tile=g.tiles[current.key];
+   if(/\b(?:Ancient|Forge)\b/i.test([tile.name,tile.terrain,tile.type,...(tile.traits||[])].join(' ')))
+    nearest.push(current);
+   if(nearest.length)continue;
+   for(const {key:next} of world.edges(g,current.key)){
+    if(visited.has(next)||!world.openRevealedConnection(g,current.key,next))continue;
+    visited.add(next);
+    queue.push({key:next,distance:current.distance+1});
+   }
+  }
+  return choose('nearest-forge','Choose a nearest legal Ancient/Forge Location',nearest.map(({key})=>opt(key,g.tiles[key].name)))||k;
+ };
+ const spawnHeartbeatWarden=targetKey=>spawn('E055',1,targetKey,enemy=>{
+  if(perkTrack('c3Instability')<6)return;
+  enemy.hp+=1;
+  enemy.max+=1;
+ });
  const perkTrack=key=>Number(g.campaign?.[key]??2);
  const boon=()=>{if(n<2){const h=hero('boon-hero','Choose one Hero');status(h,n===0?'Guarded':'Inspired')}else for(const h of n===2?selected('boon-',2):all){const s=choose('boon-status-'+h,'Choose '+h+'’s Status',[opt('Guarded'),opt('Inspired')]);status(h,s)}};
 
@@ -2007,7 +2028,15 @@ function resolve(current,p,choices={},env={}){
     damageWithVanish(extracted&&perkTrack('c3Instability')>=6);
     break;
    }
-   case 'EN050':if(n===1){for(const h of all)if(!discard(h,'heartbeat-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2)spawn('E055',1,nearestForge());else if(n===3){all.forEach(h=>remove(h,'Inspired'));spawn('E055')}break;
+   case 'EN050':{
+    if(n===1)resolveOmenDiscards();
+    else if(n===2)spawnHeartbeatWarden(nearestForge());
+    else if(n===3){
+     all.forEach(h=>remove(h,'Inspired'));
+     spawnHeartbeatWarden(k);
+    }
+    break;
+   }
    case 'EN052':{
     const keys=[];
     if(n<3)keys.push(k);

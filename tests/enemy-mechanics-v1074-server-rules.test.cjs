@@ -3662,6 +3662,53 @@ for(const [hero,cardId,title,trait] of [
  assert.deepEqual(starterUsed(rejoined,hero,'EQ143'),receipt);
 });
 
+for(const [kind,worn,weapon,priorTempo] of [
+ ['worn melee',true,'EQ003',null],
+ ['carried',false,'EQ003',null],
+ ['worn ranged',true,'EQ056',null],
+ ['already used',true,'EQ003','earlier-melee-round'],
+])test(`EQ143 authentic Guardian’s Charge preserves the ${kind} Tempo gate`,async()=>{
+ const hero='Seraphine';
+ const card={id:'H006-016',uid:'H006-016-0',name:"Guardian's Charge",category:'Movement',
+  cost:2,speed:'Action',range:'Connected Location',traits:'Divine; Martial; Paladin'};
+ const {a,canonical,restored,attack,file}=await starterAttackRoom('GUARDIAN-TEMPO-'+(++roomSerial),(g,enemy)=>{
+  delete g.heroRuntimeStates;
+  Object.assign(g,{seraphine:{x:0,y:0,actions:3,hp:10,maxHp:10,conditions:[]},
+   seraphineHand:[card],seraphineDiscard:[],seraphineDeck:[],equipmentDecks:{Common:[]}});
+  g.equipped[hero]={Weapon:weapon,Accessory:worn?['EQ143']:[]};
+  if(!worn)g.inventory[hero].push({key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1});
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy];
+  S.heroStart(g,hero,{token:S.activationToken(g,hero)});
+  if(priorTempo)W.recordStarterAttackBonuses(g,hero,['EQ143'],priorTempo);
+ },hero);
+ const expected=kind==='worn melee',start=await canonical();
+ assert.deepEqual(W.starterAttackBonuses(start,hero,start.tiles['1,0'].enemies[0],{isAttack:true,melee:true}),[]);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const move=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0}]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ const ready=await canonical();
+ assert.deepEqual([S.position(ready,hero).x,S.body(ready,hero).actions], [1,1]);
+ assert.equal(S.equipmentLocationsMoved1061(ready,hero),1);
+ const A=require('../public/enemy-hero-attack-v1074.js'),trial=copy(ready),unbonused=copy(ready);
+ unbonused.equipped[hero].Accessory=[];
+ const before=ready.tiles['1,0'].enemies[0],target=trial.tiles['1,0'].enemies[0];
+ const value=A.resolve(trial,hero,{key:'1,0'},{enemy:target}).attackValue;
+ const plain=A.resolve(unbonused,hero,{key:'1,0'},{enemy:unbonused.tiles['1,0'].enemies[0]}).attackValue;
+ assert.equal(value,plain+Number(expected));
+ const damage=Math.max(1,value-W.effectiveEnemyArmor(ready,before));
+ const eventId=await attack('1,0',damage,card,true);
+ const receipt=priorTempo?{round:1,eventId:priorTempo}:expected?{round:1,eventId}:undefined;
+ for(const game of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(game.tiles['1,0'].enemies[0].hp,before.hp-damage);
+  assert.deepEqual(starterUsed(game,hero,'EQ143'),receipt);
+  assert.deepEqual([S.position(game,hero).x,S.body(game,hero).actions], [1,1]);
+  assert.equal(game.actions,0);
+ }
+});
+
 for(const spent of [false,true])test(`EQ143 Perfect Finale ${spent?'keeps its earlier Round use spent':'shares Tempo across all three targets, two paid-card Moves and rejoin'}`,async()=>{
  const hero='Lucien',Finale=require('../public/healing-summons-rules-33627.js');
  const card={id:'H015-020',uid:'physical-tempo-finale',name:'Perfect Finale',cost:3,speed:'Action',category:'Signature',
