@@ -547,8 +547,13 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const world=globalThis.ascEnemyWorld1074;
  const basicSource=forBasic||['BASIC','BASIC-EQ'].includes(c?.id);
  const starterMelee=basicSource?melee:world?.starterMeleeCard(c,q.t===curTile(h));
+ const cast=equipmentCardCast1085;
+ const flashingBlades=cast?.hero===h&&cast.card===c&&h==='Lucien'&&c.id==='H015-004';
+ const continuingFlashingBlades=flashingBlades&&cast.checkedSingleCombat;
+ if(flashingBlades)cast.checkedSingleCombat=true;
  const starterBonuses=(world?.starterAttackBonuses(G(),h,en,{isAttack:true,melee:starterMelee})||[]).filter(id=>
-  id!=='EQ143'||!typedEnemy||!globalThis.ascEnemyRuntime1074?.duelistTempoCard1061(h,c));
+  !(id==='EQ133'&&continuingFlashingBlades)&&
+  (id!=='EQ143'||!typedEnemy||!globalThis.ascEnemyRuntime1074?.duelistTempoCard1061(h,c)));
  const deferredCounter=globalThis.ascEnemyRuntime1074?.deferStarterCounter1061?.(h,en);
  if(deferredCounter&&starterBonuses.includes(deferredCounter))starterBonuses.splice(starterBonuses.indexOf(deferredCounter),1);
  if(starterBonuses.length){

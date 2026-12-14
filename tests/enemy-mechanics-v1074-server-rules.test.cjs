@@ -13512,6 +13512,61 @@ async function savedChargeRoom(card,setup){
  return {sponsor,lyra,seraphine,file};
 }
 
+for(const equippedToken of [true,false])test(`EQ143 authenticated Heroic Charge ${equippedToken?'spends the moved ally’s Tempo':'keeps a carried Token inactive'}`,async t=>{
+ const hero='Lucien',card=grantCard('H001-020','exact-tempo-charge');
+ const {a:sponsor,b:ally,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:24,max:24,armor:1},setup(game,enemy){
+  game.partyHeroes=['Aldric',hero];game.activeHero='Aldric';game.heroHand=[card];
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,maxHp:8,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  game.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+  game.inventory[hero]=[];
+  if(!equippedToken){
+   game.equipped[hero].Accessory=[];
+   game.inventory[hero].push({key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1});
+  }
+  game.tiles['0,0'].enemies=[];
+  game.tiles['1,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'other-charge-raider',name:'Other Raider'}];
+ }});
+ const grant=chargeGrant(card.uid,'tempo-charge');
+ const paid=await payCharge(sponsor,grant,[hero]);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const moved=await readCoordinated(ally);
+ assert.deepEqual(moved.heroDiscard.map(row=>row.uid),[card.uid]);
+ assert.equal(moved.actions,1);
+ assert.equal(S.body(moved,hero).actions,0);
+ assert.equal(W.key(S.position(moved,hero)),'1,0');
+ assert.equal(W.S.equipmentLocationsMoved1061(moved,hero),1);
+ assert.equal(starterUsed(moved,hero,'EQ143'),undefined);
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,'decline');
+ const owner=await rejoinCharge(ally);
+ await chooseCharge(owner,HeroicCharge.allyAttackAbility);
+ const ready=await readCoordinated(sponsor);
+ const target=ready.tiles['1,0'].enemies[0],attack={attackerId:hero,attackerKind:'hero',equipmentCard1061:'BASIC',grant};
+ assert.equal(ready.roomAuthority3300.turnHero,'Aldric');
+ assert.equal(HeroicCharge.current(ready).stage,'attack');
+ const plain=copy(ready);plain.equipped[hero].Accessory=[];
+ const gear=require('../public/enemy-hero-attack-v1074.js');
+ const ordinary=gear.resolve(plain,hero,{key:'1,0'},{enemy:one(plain)}).attackValue;
+ const quote=copy(ready);
+ const actual=gear.resolve(quote,hero,{key:'1,0'},{enemy:one(quote)}).attackValue;
+ assert.equal(actual,ordinary+Number(equippedToken),'The approved ally Attack after the same-turn Move includes exactly the equipped Token.');
+ const result=await hit(sponsor,Math.max(1,actual-target.armor),attack);
+ assert.equal(result.ack.type,'COMBAT_COMMAND_ACK',result.ack.data.reason);
+ const after=await readCoordinated(owner);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const expectedTempo=equippedToken?{round:ready.round,eventId:result.eventId}:undefined;
+ for(const state of [after,saved]){
+  assert.equal(state.actions,1);
+  assert.equal(S.body(state,hero).actions,0);
+  assert.equal(HeroicCharge.current(state),null);
+  assert.equal(state.tiles['1,0'].enemies[0].hp,24-result.event.afterDamage);
+  assert.equal(state.tiles['1,0'].enemies[1].hp,24);
+  assert.deepEqual(starterUsed(state,hero,'EQ143'),expectedTempo);
+  assert.equal(starterUsed(state,hero,'EQ133'),undefined);
+ }
+ t.diagnostic(JSON.stringify({equippedToken,grant,ordinary,actual,expectedTempo,health:after.tiles['1,0'].enemies.map(row=>row.hp)}));
+});
+
 for(const first of ['Coordinated Strike','Heroic Charge'])test(`LT147 Dragonfire Ember settles ${first} and shares its Round use across grants and trade`,{timeout:20000},async()=>{
  const coordinated=grantCard('H001-013','granted-ember-coordinated');
  const charge=grantCard('H001-020','granted-ember-charge');
@@ -31486,4 +31541,54 @@ for(const mode of ['accept','decline','inspired','barrier','distant','no-actions
  assert.equal(after.hp,before-lost);
  assert.deepEqual(S.body(after,hero).discard,spent?[card]:[]);
  assert.equal(after[rule.proofField],undefined);
+});
+
+test('EQ133 Flashing Blades keeps the grouped Attack separate from the next paid Basic in a saved room',async()=>{
+ const hero='Lucien',header='const EXTRA_CARDS=';
+ const row=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const card={...JSON.parse(row.slice(header.length,-1))[hero].find(card=>card.id==='H015-004'),uid:'physical-foil-flashing-blades'};
+ const {a,b,canonical,restored,attack,file}=await starterAttackRoom('FOIL-FLASHING-BLADES',(game,enemy)=>{
+  game.heroRuntimeStates[hero].hand=[card];
+  game.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'flashing-survivor'});
+  Object.assign(enemy,{hp:1,max:1});
+  game.tiles['1,0'].enemies=[{...copy(enemy),hp:35,max:35,enemyUid1074:'flashing-distant'}];
+ });
+ const opened=await canonical(),[first,second]=opened.tiles['0,0'].enemies;
+ assert.equal(opened.equipped[hero].Weapon,'EQ133');
+ assert.deepEqual(S.body(opened,hero).hand,[card]);
+ const enemyEvents1074=[first,second].map((enemy,index)=>({
+  enemyId:enemy.roomEnemyId3301,incoming:5,afterDamage:index===0?1:5,beforeState:enemy.enemyState1074,
+  attack:{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:false,melee:true,
+   equipmentCard1061:card.id,equipmentCardUid1061:card.uid,equipmentAttackId:'HA1074-'+(index+1),
+   eventId:'foil-flashing-'+index},
+ }));
+ const payload={id:'flashing-foil-group',enemyEvents1074,changes:[
+  {enemyId:first.roomEnemyId3301,hpDelta:-1,remove:true},{enemyId:second.roomEnemyId3301,hpDelta:-5},
+ ]};
+ assert.equal((await b.rpc('COMBAT_COMMAND','',payload)).type,'COMBAT_COMMAND_REJECTED');
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ const accepted=await a.rpc('COMBAT_COMMAND','',payload);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const group=await canonical();
+ assert.equal(W.find(group,first.roomEnemyId3301,false),null);
+ assert.equal(W.find(group,second.roomEnemyId3301,false).en.hp,30);
+ assert.equal(starterUsed(group,hero,'EQ133'),undefined);
+ assert.equal(starterUsed(group,hero,'EQ143'),undefined);
+ const at=a.send('REQUEST_RESOURCE_STATE',{});
+ const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+ const resources=copy(snapshot.resources),zones=resources.cards[hero];
+ assert.equal(zones.hand[0].uid,card.uid);
+ zones.discard.push(zones.hand.shift());
+ const discard=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+ assert.equal(discard.type,'RESOURCE_COMMAND_ACK',discard.data.reason);
+ const event=await attack('0,0',6);
+ for(const save of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(S.body(save,hero).actions,0);
+  assert.deepEqual(S.body(save,hero).discard.map(row=>row.uid),[card.uid]);
+  assert.equal(W.find(save,second.roomEnemyId3301,false).en.hp,24);
+  assert.equal(save.tiles['1,0'].enemies[0].hp,35);
+  assert.deepEqual(starterUsed(save,hero,'EQ133'),{round:1,eventId:event});
+  assert.equal(starterUsed(save,hero,'EQ143'),undefined);
+ }
 });
