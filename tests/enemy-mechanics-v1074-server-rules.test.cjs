@@ -28386,3 +28386,67 @@ test('EQ049 Chain Shot requires its own paid physical Bow hit, saves the named t
  assert.deepEqual(health(settled),[16,23,25]);
  assert.notEqual(receipt(settled),receipt(spent));
 });
+
+for(const prevented of [false,true])test(`EQ049 paid Quick Shot keeps the exact held card, paid Move and ${prevented?'prevented hit':'named Chain Shot'}`,async()=>{
+ const hero='Rowan',copyId='EQ049',targetTile='4,0',nearTile='3,0',uid='storm-quick-shot-paid';
+ const attackValue=require('../public/hero-reference-33628.js').get(hero).attack+5-1;
+ const card={id:'H005-002',uid,name:'Quick Shot',category:'Attack',speed:'Action',cost:1,
+  range:'Within 3 Connections',traits:'Martial; Bow; Ranger',keywords:'Ranged; Quick',
+  rules:'Make an Attack against one Enemy within 3 connections with -1 Attack. You may play this card before or after a Move during your turn.'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:25,max:25,armor:prevented?attackValue-1:0,
+  conditions:prevented?['Barrier']:[]},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,maxHp:8,actions:3,hand:[card],discard:[],deck:[],conditions:[]}};
+  g.equipped[hero]={Weapon:copyId,Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=1;
+  const second={...copy(en),name:'Named local Chain Shot target',conditions:[],enemyUid1074:'storm-quick-shot-local'};
+  g.tiles[nearTile]={...g.tiles['2,0'],edges:{W:1,E:1},
+   enemies:[{...copy(second),name:'Outside Chain Shot',enemyUid1074:'storm-quick-shot-outside'}]};
+  g.tiles[targetTile]={...g.tiles['2,0'],edges:{W:1},enemies:[en,second]};
+ }});
+ const read=async client=>(await (client||b).canonical()).data.game;
+ const changes=[{hero,to:{x:1,y:0}}];
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-move-payment'})).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('HERO_COMMAND','',{changes})).type,'HERO_COMMAND_ACK');
+ const before=await read(),[opening,other]=before.tiles[targetTile].enemies;
+ const primary=opening.roomEnemyId3301,secondary=other.roomEnemyId3301,distant=before.tiles[nearTile].enemies[0].roomEnemyId3301;
+ const amount=attackValue-opening.armor;
+ const packet=(game,{cardUid=uid,bow=copyId,selectedEnemyId=primary,chain=prevented?undefined:secondary,legacy=false}={})=>{
+  const proof={copyId:bow,cardUid};
+  return damagePacket(game,amount,{attackerId:hero,attackerKind:'hero',weaponAttack:true,ranged:true,melee:false,
+   weaponId:copyId,equipmentCard1061:card.id,equipmentCardUid1061:cardUid,quickShotCard1061:{cardUid,selectedEnemyId},
+   ...(legacy?{stormBowHunterShot1061:proof}:{stormBowCard1061:proof}),
+   ...(chain?{arcLightningTarget1061:chain}:{}),damageType:'Piercing'},primary);
+ };
+ const play=(id,hit,client=a)=>client.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal((await play('storm-quick-shot-unheld',packet(before,{cardUid:'other-copy'}))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await play('storm-quick-shot-wrong-weapon',packet(before,{bow:'other-bow'}))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await play('storm-quick-shot-wrong-selected-enemy',packet(before,{selectedEnemyId:secondary}))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await play('storm-quick-shot-wrong-legacy-proof',packet(before,{legacy:true}))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await play('storm-quick-shot-distant-chain',packet(before,{chain:distant}))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await play('storm-quick-shot-peer',packet(before),b)).type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(await read(),before);
+ const moveDistance=W.B.distance(W.context(before,opening),'1,0',targetTile);
+ assert.equal(moveDistance,3);
+ const hit=packet(before),file=path.join(dir,name+'.json');
+ assert.equal(hit.event.afterDamage,prevented?0:amount);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await play('storm-quick-shot-physical-card',hit)).data.reason,/could not be saved/);
+  assert.deepEqual(await read(),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await play('storm-quick-shot-physical-card',hit);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await play('storm-quick-shot-physical-card',hit)).data.duplicate,true);
+ const after=await read(),unit=S.body(after,hero);
+ assert.deepEqual([S.position(after,hero).x,unit.actions,unit.hand,unit.discard.map(row=>row.uid)],[1,1,[],[uid]]);
+ assert.deepEqual(after.tiles[targetTile].enemies.map(en=>en.hp),[prevented?25:25-amount,prevented?25:24]);
+ assert.equal(after.tiles[nearTile].enemies[0].hp,25);
+ const receipts=after.enemyRules1074.receipts;
+ assert.deepEqual(receipts.stormBowStatic1061[hero].hits,[{copyId,enemyId:primary}]);
+ assert.equal(!!receipts.stormBowChain1061?.[hero],!prevented);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(S.body(saved,hero).discard,unit.discard);
+ assert.deepEqual(saved.enemyRules1074.receipts.stormBowStatic1061,receipts.stormBowStatic1061);
+});

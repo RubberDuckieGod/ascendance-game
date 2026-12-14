@@ -1945,7 +1945,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  const rows=events.filter(event=>{
   const attack=event?.attack;
   if(!attack)return false;
-  if(attack.stormBowHunterShot1061!==undefined||localStrikeClaims1061.some(claim=>attack[claim]!==undefined))return true;
+  if(enemyWorld1074.stormBowCardProof1061(attack)!==undefined||localStrikeClaims1061.some(claim=>attack[claim]!==undefined))return true;
   const id=attack.equipmentCard1061;
   if(typeof id!=='string'||!Object.hasOwn(paidLocalStrikes1061,id))return false;
   const card=paidLocalStrikes1061[id];
@@ -1954,7 +1954,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  });
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
- const stormBowHunterShot=attack.stormBowHunterShot1061;
+ const stormBowCard=enemyWorld1074.stormBowCardProof1061(attack);
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
  const cost=card?.cost??1,followUp=card&&healingSummons33627.lyraStrikeFollowUp1061(cardId);
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
@@ -1968,8 +1968,8 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
     typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
  const held=heroCardZones3310(g,hero).hand.find(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost);
- if(!held||stormBowHunterShot!==undefined&&(!enemyWorld1074.stormBowHunterShotReady1061(g,attack)||
-    !isDeepStrictEqual(stormBowHunterShot,{copyId:enemyWorld1074.stormBowBasicCopy1061(g,hero),cardUid:uid})))return refuse;
+ if(!held||stormBowCard!==undefined&&(!enemyWorld1074.stormBowCardReady1061(g,attack)||
+    !isDeepStrictEqual(stormBowCard,{copyId:enemyWorld1074.stormBowBasicCopy1061(g,hero),cardUid:uid})))return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
  const lyra=hero==='Lyra',chosen=lyra||card.recurveBow?map.get(claim.selectedEnemyId):target;
  if(!target||!chosen||!card.connected&&!card.recurveBow&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
@@ -1979,7 +1979,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  let recurveBow;
  if(card.recurveBow){
   const equipped=goblinbaneOil1061.equippedWeaponAttack(g,hero,{tileKey:chosen.tileKey,card:held},{cardRange:'Within 3 Connections'});
-  if(stormBowHunterShot){
+  if(stormBowCard){
    if(equipped?.weaponId!=='EQ049')return refuse;
   }else{
    if(equipped?.weaponId!=='EQ048'||equipmentInstances1061.weaponEtchingDamage(g,hero,'EQ048'))return refuse;
@@ -2002,7 +2002,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
  return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
-  ...(recurveBow?{recurveBow}:{}),...(stormBowHunterShot?{stormBowHunterShot}:{}),
+  ...(recurveBow?{recurveBow}:{}),...(stormBowCard?{stormBowCard}:{}),
   ...(cardId==='H005-001'&&statusRules33627.has(chosen.enemy,'Marked')?{huntersShotDraw:true}:{}),
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
@@ -2908,7 +2908,7 @@ function acceptStormBowBasic1061(g,hero,target,attack,store){
 }
 function arcLightningAttackSource1061(g,attack,tileKey){
  const hero=attack.attackerId,id=attack.equipmentCard1061;
- if(attack.stormBowBasic1061!==undefined||attack.stormBowHunterShot1061!==undefined)return true;
+ if(attack.stormBowBasic1061!==undefined||enemyWorld1074.stormBowCardProof1061(attack)!==undefined)return true;
  if(statusRules33627.wearWeapon(g,hero,'EQ018'))return g.phase==='Hero Phase'&&attack.attackerKind==='hero';
  if(attack.isAttack!==true&&statusRules33627.wearWeapon(g,hero,'EQ070'))return true;
  if(!id||id==='BASIC'||id==='BASIC-EQ')
@@ -3183,7 +3183,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    if(name==='Burning'&&events.some(event=>event.enemyId===id&&event.attack?.flamingLongswordRolls1061?.zeal)){
     igniteZeal.add(id);continue;
    }
-   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&(event.attack?.stormBowBasic1061||event.attack?.stormBowHunterShot1061)&&event.attack.stormBowStaticRolls1061?.zeal)){
+   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&(event.attack?.stormBowBasic1061||enemyWorld1074.stormBowCardProof1061(event.attack))&&event.attack.stormBowStaticRolls1061?.zeal)){
     stormBowStaticZeal.add(id);continue;
    }
    if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.concussiveRolls1061?.zeal)){
@@ -3951,7 +3951,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    recordStormcleaverRoll1061:(enemyId,kind,roll)=>{(usedStormcleaverRolls[enemyId]??={})[kind]=roll}};
   const bloodletterDamage=(attack.attackerKind==null||attack.attackerKind==='hero')&&enemyWorld1074.bloodletterAxe(trial,attack.attackerId);
   const stormBowStaticRolls=attack.stormBowStaticRolls1061,usedStormBowStaticRolls={};
-  const stormBowAttack=attack.stormBowBasic1061||localStrike?.stormBowHunterShot&&localStrike.eventId===eventId;
+  const stormBowAttack=attack.stormBowBasic1061||localStrike?.stormBowCard&&localStrike.eventId===eventId;
   if(stormBowStaticRolls!==undefined&&(!stormBowAttack||!stormBowStaticRolls||typeof stormBowStaticRolls!=='object'||
      Array.isArray(stormBowStaticRolls)||Object.entries(stormBowStaticRolls).some(([kind,value])=>
       !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
@@ -15480,7 +15480,7 @@ wss.on('connection',ws=>{
    const explosiveBoltClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.explosiveBolt1061!==undefined);
    const arcLightningCombat=Array.isArray(cmd.enemyEvents1074)&&(
     cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined||
-     event?.attack?.stormBowBasic1061!==undefined||event?.attack?.stormBowHunterShot1061!==undefined||
+     event?.attack?.stormBowBasic1061!==undefined||enemyWorld1074.stormBowCardProof1061(event?.attack)!==undefined||
      statusRules33627.wearWeapon(g,event?.attack?.attackerId,'EQ018')||
      event?.attack?.damageType==='Lightning'&&enemyWorld1074.secondaryLightningAbility(g,event.attack))||
     cmd.enemyEvents1074.length>0&&party3300(g).some(wearer=>g.equipped?.[wearer]?.Armor==='EQ090'&&
@@ -15571,7 +15571,7 @@ wss.on('connection',ws=>{
      localStrike.lungingRubble?1:localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
     if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
-    if(localStrike.followUp||localStrike.recurveBow||localStrike.stormBowHunterShot||localStrike.cardId==='H002-006'||
+    if(localStrike.followUp||localStrike.recurveBow||localStrike.stormBowCard||localStrike.cardId==='H002-006'||
        localStrike.lungingRubble&&!localStrike.lungingRubble.moveOnly)
      statusRules33627.breakConcealment(unit);
     if(!localStrike.lungingRubble?.moveOnly&&!glaiveBackstab)combatInput[`divineBlessing_${hero}`]=0;
@@ -15933,7 +15933,7 @@ wss.on('connection',ws=>{
       const weapons=cmd.enemyEvents1074.map(event=>enemyWorld1074.secondaryLightningWeapon(g,event?.attack?.attackerId));
       const arcTarget=cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined);
       const bow=cmd.enemyEvents1074.some(event=>event?.attack?.stormBowBasic1061!==undefined||
-       event?.attack?.stormBowHunterShot1061!==undefined);
+       enemyWorld1074.stormBowCardProof1061(event?.attack)!==undefined);
       const ability=bow?'Chain Shot':weapons.includes('EQ018')?(arcTarget?'Chain Lightning':'Thunder Crash'):
        weapons.includes('EQ122')?'Static Focus':'Arc Lightning';
       rejectPerfectForm(`${ability} could not be saved. Try the same Attack.`);return;

@@ -18785,3 +18785,96 @@ for(const hosted of [false,true])test(
    contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penalty and names Chain Shot ${multi?'before a Move in room':'after a Move solo'}`,async({browser},info)=>{
+ const hero='Rowan',weapon='EQ049',card='H005-002',moveFirst=!multi;
+ const x=moveFirst?4:3,edge=x+1;
+ const primary='Quick Shot opening Enemy',secondary='Quick Shot local Enemy',distant='Quick Shot connected Enemy',outside='Beyond Quick Shot range';
+ const names=[primary,secondary,distant,outside],traffic={sent:[],received:[]};
+ const captureSocket=multi?page=>page.on('websocket',socket=>{
+  if(new URL(socket.url()).pathname!=='/ws')return;
+  const collect=(frame,destination,types)=>{
+   const payload=String(frame.payload);
+   if(!payload.startsWith('{'))return;
+   const packet=JSON.parse(payload);
+   if(types.includes(packet.type))destination.push(packet);
+  };
+  socket.on('framesent',frame=>collect(frame,traffic.sent,['COMBAT_COMMAND','TURN_COMMAND']));
+  socket.on('framereceived',frame=>collect(frame,traffic.received,['COMBAT_COMMAND_ACK']));
+ }):undefined;
+ const tiles=Object.fromEntries(Array.from({length:edge+1},(_,i)=>[`${i},0`,{
+  id:'L004',name:`Road ${i+1}`,edges:{W:i>0,E:i<edge},
+ }]));
+ const enemies=names.map((name,index)=>({id:'E001',key:`${index<2?x:index===2?x-1:edge},0`,patch:{name,hp:25,max:25,armor:0}}));
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{[hero]:3},equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[card]},tiles,enemies,
+ },multi,captureSocket);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,names})=>{
+  const unit=runtimeHeroState(hero),pieces=ascEnemyWorld1074.all(g,true);
+  const targets=names.map(name=>pieces.find(({en})=>en.name===name)?.en);
+  const bow=g.enemyRules1074?.receipts;
+  return {x:heroPos(hero).x,actions:unit.actions,hand:unit.hand.map(({uid})=>uid),discard:unit.discard.map(({uid})=>uid),
+   hp:targets.map(enemy=>enemy?.hp??0),identities:targets.map(enemy=>enemy&&ascEnemyWorld1074.arcLightningTargetId(g,enemy)),
+   chain:bow?.stormBowChain1061?.[hero]?.turn??null,static:bow?.stormBowStatic1061?.[hero]??null};
+ },{hero,names});
+ const move=()=>owner.locator('#board .tile[data-key="1,0"] .tname').click();
+ const play=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+ const choose=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+ const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
+ try{
+  const initial=await read(owner),[uid]=initial.hand;
+  expect(initial).toMatchObject({x:0,actions:3,hand:[expect.stringMatching(/^H005-002-/)],discard:[],
+   hp:[25,25,25,25],chain:null,static:null});
+  if(moveFirst){
+   await play.click();
+   await expect(choose.getByRole('button',{name:primary,exact:true})).toHaveCount(0);
+   await choose.getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(initial);
+   await move();
+   await expect.poll(()=>read(owner)).toMatchObject({x:1,actions:2});
+  }
+  const before=await read(owner),damage=await owner.evaluate(()=>heroAttackValueFor('Rowan')-1);
+  expect(damage).toBeGreaterThan(0);
+  const start={sent:traffic.sent.length,received:traffic.received.length};
+  await play.click();
+  await expect(choose.getByRole('button',{name:outside,exact:true})).toHaveCount(0);
+  await choose.getByRole('button',{name:primary,exact:true}).click();
+  await expect(chain.getByRole('button')).toHaveCount(1);
+  await expect(chain.getByRole('button',{name:secondary,exact:true})).toBeVisible();
+  const choice=await read(owner);
+  expect(choice.hp).toEqual([25-damage,25,25,25]);
+  if(peer)expect(await read(peer)).toEqual(before);
+  await chain.getByRole('button',{name:secondary,exact:true}).click();
+  const settled={x:before.x,actions:before.actions-1,hand:[],discard:[uid],hp:[25-damage,24,25,25],
+   chain:expect.any(String),static:{hits:[{copyId:weapon,enemyId:before.identities[0]}],previous:[]}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
+  let wire=[];
+  if(peer){
+   const receipts=()=>{
+    const sent=traffic.sent.slice(start.sent),received=traffic.received.slice(start.received);
+    return sent.filter(packet=>packet.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.stormBowCard1061?.cardUid===uid)
+     .map(event=>({proof:event.attack.stormBowCard1061,card:event.attack.quickShotCard1061,damage:event.incoming,
+      enemy:event.enemyId,secondary:event.attack.arcLightningTarget1061,
+      acks:received.filter(packet=>packet.data?.id===data.id).length,
+      separateSpends:sent.filter(packet=>packet.type==='TURN_COMMAND'&&Number(packet.data?.delta)<0).length})));
+   };
+   await expect.poll(receipts).toEqual([{proof:{cardUid:uid,copyId:weapon},
+    card:{cardUid:uid,selectedEnemyId:before.identities[0]},damage,enemy:before.identities[0],
+    secondary:before.identities[1],acks:1,separateSpends:0}]);
+   wire=receipts();
+  }
+  if(!moveFirst){
+   await move();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({...settled,x:1,actions:1});
+  }
+  const saved=await read(owner);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(saved);
+  expect(dialogs).toEqual([]);
+  await info.attach('eq049-quick-shot-native',{contentType:'application/json',body:JSON.stringify({moveFirst,initial,before,choice,saved,wire})});
+ }finally{await room.close()}
+});

@@ -1455,7 +1455,7 @@ test('EQ031 Phalanx grants exactly one Armor to each living colocated member of 
  assert.equal(enemy.hp,C.get('E011').hp);
 });
 
-test('EQ049 Hunter’s Shot and Basic Attacks share the same Chain Shot and Static Charge ledgers',()=>{
+for(const quick of [false,true])test(`EQ049 ${quick?'Quick Shot':'Hunter’s Shot'} and Basic Attacks share the same Chain Shot and Static Charge ledgers`,()=>{
  const hero='Rowan',copyId='EQ049',tile='0,0';
  const {g,enemy}=fixture('E001','Q003');
  g.partyHeroes=[hero];g.activeHero=hero;g.equipped={[hero]:{Weapon:'EQ049'}};
@@ -1469,10 +1469,13 @@ test('EQ049 Hunter’s Shot and Basic Attacks share the same Chain Shot and Stat
  };
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ049',damageType:'Piercing'};
  const basic={...frame,equipmentCard1061:'BASIC',stormBowBasic1061:{copyId,attackId:'basic'}};
- const shot={...frame,equipmentCard1061:'H005-001',equipmentCardUid1061:'held-hunters-shot',
-  stormBowHunterShot1061:{copyId,cardUid:'held-hunters-shot'}};
+ const cardUid=quick?'held-quick-shot':'held-hunters-shot',proof={copyId,cardUid};
+ const shot={...frame,equipmentCard1061:quick?'H005-002':'H005-001',equipmentCardUid1061:cardUid,
+  ...(quick?{stormBowCard1061:proof}:{stormBowHunterShot1061:proof})};
  start('opening-shot-turn');
- assert.equal(W.stormBowHunterShotReady1061(g,{...shot,equipmentCardUid1061:'wrong-copy'}),false);
+ assert.equal(W.stormBowCardReady1061(g,shot),true);
+ assert.equal(W.stormBowCardReady1061(g,{...shot,equipmentCardUid1061:'wrong-copy'}),false);
+ if(quick)assert.equal(W.stormBowCardReady1061(g,{...shot,stormBowHunterShot1061:proof}),false);
  const first=W.damageEnemy(g,enemy,3,{...shot,eventId:'opening-card'});
  assert.equal(first.stormBowStaticCharge1061,undefined);
  assert.equal(W.resolveArcLightning(g,tile,enemy,shot,first.damage,'other').damage,1);
