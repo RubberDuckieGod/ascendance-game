@@ -200,7 +200,7 @@ function arcaneMissileRoomPending1061(game=G()){
  return [arcaneMissileChoice1061,arcaneMissilePlay1061,arcaneMissileSettlement1061].some(play=>
   play?.game===game&&play.room===mpRoom);
 }
-const heldAreaCards1061={'H014-004':'graveBurst1061','H014-007':'corpseExplosion1061','H005-008':'rainOfArrows1061','H005-004':'longbowVolley1061','H005-020':'arrowStorm1061'};
+const heldAreaCards1061={'H014-004':'graveBurst1061','H014-007':'corpseExplosion1061','H005-008':'rainOfArrows1061','H005-004':'longbowVolley1061','H005-020':'arrowStorm1061','H011-006':'infernoOverload1061'};
 let heldAreaPlay1061=null,heldAreaPending1061=null,heldArea1061=null;
 function withCorpseExplosionArea1061(game,card,servant,resolve){
  return withHeldArea1061(game,card,servant.locationKey,resolve,{servantId:servant.id});
@@ -214,6 +214,20 @@ function withHeldArea1061(game,card,locationKey,resolve,extra={}){
  const prior=heldArea1061;
  heldArea1061={game,cardId:card.id,cardUid:card.uid,locationKey};
  try{return resolve()}finally{heldArea1061=prior}
+}
+function holdingInfernoOverload1061(card){
+ return card?.id==='H011-006'&&heldAreaPlay1061?.game===G()&&heldAreaPlay1061.cardUid===card.uid&&
+  typeof heldAreaPlay1061.claim?.overloadEnemyId==='string';
+}
+function playRoomInfernoOverload1061(hero,card,targets,overload,dispatch){
+ if(hero!=='Malachar'||card?.id!=='H011-006'||!overload.en.roomEnemyId3301)return false;
+ return playRoomHeldArea1061(hero,card,()=>{
+  heldAreaPlay1061.claim={cardUid:card.uid,overloadEnemyId:overload.en.roomEnemyId3301,
+   targets:targets.map(({en})=>en.roomEnemyId3301)};
+  const result=dispatch();
+  if(!result)delete heldAreaPlay1061.claim;
+  return result;
+ });
 }
 function reserveHeldAreaCombat1061(id){if(heldAreaPending1061)heldAreaPending1061.id=id}
 function playRoomHeldArea1061(hero,card,dispatch){
@@ -238,7 +252,7 @@ function playRoomHeldArea1061(hero,card,dispatch){
  const field=heldAreaCards1061[card.id];
  (game.pendingWeaponAttack33621??={})[field]=play.claim;
  heldAreaPending1061={game,id:null};
- const reason={'H014-007':'corpse-explosion','H014-004':'grave-burst','H005-008':'rain-of-arrows','H005-004':'longbow-volley','H005-020':'arrow-storm'}[card.id];
+ const reason={'H014-007':'corpse-explosion','H014-004':'grave-burst','H005-008':'rain-of-arrows','H005-004':'longbow-volley','H005-020':'arrow-storm','H011-006':'inferno-overload'}[card.id];
  if(window.ascCombat33621?.flush(reason))return true;
  heldAreaPending1061=null;
  delete game.pendingWeaponAttack33621[field];
@@ -654,6 +668,7 @@ function captureNamedLightning1061(capture,effect){
 }
 function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightning){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
+ if(event.infernoOverload1061===true)event.infernoOverloadBasis1061=Number(opts.deepQuiverDamage1061?.withoutBonus)-2;
  const wargHunterAttackId=wargHunterFrames.get(heroAttack);
  if(event.stormBowBasic1061&&!W.stormBowBasicReady1061(gg,event))delete event.stormBowBasic1061;
  if(event.isAttack&&!event.equipmentRider1061&&W.wargHunterAttackBlocked(gg,event.attackerId,wargHunterAttackId)){
@@ -798,7 +813,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   }
  }
  const baseAmount=amount;
- delete event.deepQuiverDamage1061;
+ if(event.infernoOverload1061!==true)delete event.deepQuiverDamage1061;
  delete event.weaponAttackDamage1061;
  const piercing=W.encounterPiercingMath(W.encounterPiercingPlan(gg,event.attackerId,en,event),baseAmount,weaponBasis);
  if(piercing)event.encounterPiercing1061=piercing;
@@ -1310,7 +1325,16 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  }
  if(Object.keys(stormcleaverRolls).length)event.stormcleaverRolls1061=stormcleaverRolls;
  if(Object.keys(stormBowStaticRolls).length)event.stormBowStaticRolls1061=stormBowStaticRolls;
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(rawAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){
+  const incoming=event.infernoOverload1061?
+   Math.max(W.malacharFireAttackMinimum1061(event.equipmentCard1061),event.infernoOverloadBasis1061):num(rawAmount);
+  (gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming,attack:event,
+   beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});
+  for(const [h,hp] of Object.entries(heroHpBefore)){
+   const delta=num(S.body(gg,h)?.hp)-hp;
+   if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta});
+  }
+ }
  // The Health change can flush Combat while the card is still finishing its local play.
  if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{
   if(G()===gg&&online())mpScheduleState();
@@ -5382,6 +5406,11 @@ function wrapAttack(name,identify){
    }
    if(name==='lyraAttackEnemy'&&info.source?.roomStrike&&paidLocalStrikeClaims1061[info.card?.id]&&selectedEnemy.roomEnemyId3301)
     frame.paidLyraLocalCard1061={cardId:info.card.id,cardUid:info.card.uid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
+   if(holdingInfernoOverload1061(info.card)){
+    frame.infernoTarget1061=selectedEnemy.roomEnemyId3301;
+    frame.equipmentCardUid1061=cardUid;
+    if(frame.infernoTarget1061===heldAreaPlay1061.claim.overloadEnemyId)frame.infernoOverload1061=true;
+   }
    const area=heldArea1061;
    if(area?.game===G()&&area.cardId===printedId&&area.cardUid===cardUid&&W.find(G(),selectedEnemy)?.key===area.locationKey){
     if(['H005-004','H005-008','H005-020'].includes(printedId)&&info.hero==='Rowan'){
@@ -7512,7 +7541,8 @@ Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBa
  handlesStormBowChainShot1061:hero=>[basicWandCapture1061,basicWandPending1061].some(
   capture=>capture?.game===G()&&capture.hero===hero&&!!(capture.followUp.stormBowBasic1061||capture.followUp.stormBowCard1061)),
  finishNamedLightning1061,hasNamedLightningDefeat1061,withCorpseExplosionArea1061,withHeldArea1061,reserveHeldAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
-Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrostNova1061});
+Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrostNova1061,
+ playRoomInfernoOverload1061,holdingInfernoOverload1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;

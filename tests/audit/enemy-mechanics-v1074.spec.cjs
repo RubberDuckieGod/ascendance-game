@@ -6172,10 +6172,23 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
    };
   });
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Inferno/}).click();
+  await owner.getByRole('dialog',{name:'Inferno: Arcane Overload',exact:true})
+   .getByRole('button',{name:'Cast without Overload',exact:true}).click();
   const cast={actions:2,round:opening.round,ready:false,discard:[opening.hand[0]],
    hp:{[immune]:9,[adjacent]:14,[distant]:20},receipt:{cardUid:opening.hand[0],round:opening.round}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hp[lethal]).toBeUndefined();
+  if(peer){
+   const id=await owner.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message).find(message=>
+    message.type==='COMBAT_COMMAND'&&message.data.enemyEvents1074?.some(event=>
+     event.attack?.equipmentCard1061==='H011-006'))?.data.id);
+   expect(id).toBeTruthy();
+   await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id),id);
+   const canonicalOwner=await canonical(owner);
+   expect(canonicalOwner.heroRuntimeStates[hero].hand.map(card=>card.uid)).toEqual([opening.hand[1]]);
+   expect(canonicalOwner.heroRuntimeStates[hero].actions).toBe(2);
+  }
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
   await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',adjacent);
   const final={...cast,actions:1,discard:opening.hand,hp:{[immune]:9,[adjacent]:9,[distant]:20}};
@@ -12735,14 +12748,20 @@ for(const choose of [false,true])test(`EQ083 Overcharged Casting ${choose?'saves
  }finally{await room.close()}
 });
 
-for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(`EQ083 Volatile Magic settles after the next paid ranged Spell Attack${absorbed?' even at zero damage':heatSink?' and keeps Reinforced when Heat Sink prevents the loss':''}`,async({browser})=>{
+for(const {title,armor='EQ083',heatSink=false,highArmor=false,protectedTarget=false} of [
+ {title:'EQ083 Volatile Magic settles after the next paid ranged Spell Attack'},
+ {title:'EQ083 Volatile Magic settles after the next paid ranged Spell Attack even at zero damage',highArmor:true,protectedTarget:true},
+ {title:'EQ083 Volatile Magic settles after the next paid ranged Spell Attack and keeps Reinforced when Heat Sink prevents the loss',heatSink:true},
+ {title:'H011-015 hosted Volatile Magic recoils once when Fire Bolt deals 1 after high Armor',armor:null,highArmor:true},
+ {title:'H011-015 hosted Volatile Magic recoils once when Protected prevents Fire Bolt after high Armor',armor:null,highArmor:true,protectedTarget:true},
+])test(title,async({browser},info)=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
   party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:3},
   heroes:{Malachar:{hp:5,key:'0,0',conditions:heatSink?['Burning']:[]},Lyra:{key:'3,0'}},
-  equipped:{Malachar:{Armor:'EQ083',Accessory:heatSink?['EQ140']:[]}},
+  equipped:{Malachar:{Armor:armor,Accessory:heatSink?['EQ140']:[]}},
   cards:{Malachar:['H011-015','H011-001']},deckCards:{Malachar:['H011-002','H011-003','H011-004']},
-  enemies:[{id:'E001',key:'1,0',patch:{hp:30,move:0,armor:absorbed?99:0}}],
+  enemies:[{id:'E001',key:'1,0',patch:{hp:30,move:0,armor:highArmor?99:0,conditions:protectedTarget?['Protected']:[]}}],
  },true);
  const [host,owner]=room.pages;
  try{
@@ -12755,8 +12774,21 @@ for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(
   await play('Volatile Magic','H011-015');
   expect(disk().heroRuntimeStates.Malachar.armorDefense1061).toBeUndefined();
   expect(disk().reinforcedVolatile1061?.activation).toContain(':Malachar:');
-  if(absorbed)await reload(room,1);
+  if(protectedTarget)await reload(room,1);
   expect(await owner.evaluate(()=>heroCurrentHp('Malachar'))).toBe(5);
+  const before=await canonical(host),target=before.tiles['1,0'].enemies[0],armed=before.heroRuntimeStates.Malachar;
+  const opening={enemyId:target.roomEnemyId3301,enemyHp:target.hp,armor:target.armor,conditions:target.conditions??[],
+   hp:armed.hp,actions:armed.actions,supportUid:armed.discard.find(card=>card.id==='H011-015')?.uid,
+   fireBoltUid:armed.hand.find(card=>card.id==='H011-001')?.uid};
+  if(highArmor){
+   expect(opening).toMatchObject({enemyId:expect.any(String),enemyHp:30,armor:99,hp:5,actions:2,
+    supportUid:expect.any(String),fireBoltUid:expect.any(String)});
+   const defense=await owner.evaluate(game=>{
+    const enemy=game.tiles['1,0'].enemies[0],world=ascEnemyWorld1074;
+    return {armor:world.effectiveEnemyArmor(game,enemy),protected:world.S.has(enemy,'Protected')};
+   },before);
+   expect(defense).toEqual({armor:99,protected:protectedTarget});
+  }
   await play('Fire Bolt','H011-001');
   const local=await owner.evaluate(()=>({
    volatileAfter:runtimeHeroState('Malachar').volatileAfter,hp:heroCurrentHp('Malachar'),
@@ -12765,14 +12797,42 @@ for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(
     attack:message.data.weaponAttack33621,events:message.data.enemyEvents1074,reason:message.data.reason,
    })),
   }));
+  const hits=local.combat.flatMap(command=>command.events||[]).filter(event=>event.attack?.equipmentCard1061==='H011-001');
+  expect(hits).toHaveLength(1);
+  const [hit]=hits;
+  if(highArmor){
+   expect(hit).toMatchObject({enemyId:opening.enemyId,incoming:1,afterDamage:protectedTarget?0:1,
+    attack:{attackerId:'Malachar',equipmentCard1061:'H011-001',damageType:'Fire'}});
+  }else expect(hit.afterDamage).toBeGreaterThan(0);
+  const hp=armor?5:4;
+  await expect.poll(()=>disk().reinforcedVolatile1061).toBeUndefined();
+  await expect.poll(()=>disk().heroRuntimeStates.Malachar.hp).toBe(hp);
   const after=await canonical(host);
-  const hit=local.combat.flatMap(command=>command.events||[]).find(event=>event.attack?.equipmentCard1061==='H011-001');
-  expect(hit?.afterDamage).toBeDefined();
-  if(absorbed)expect(hit.afterDamage).toBe(0);else expect(hit.afterDamage).toBeGreaterThan(0);
-  expect(after.tiles['1,0'].enemies[0].hp).toBe(30-hit.afterDamage);
-  expect(after.heroRuntimeStates.Malachar.hp).toBe(5);
-  expect(after.heroRuntimeStates.Malachar.armorDefense1061?.rounds.EQ083).toBe(heatSink?undefined:3);
+  const enemy=after.tiles['1,0'].enemies[0],unit=after.heroRuntimeStates.Malachar;
+  expect(enemy.hp).toBe(30-hit.afterDamage);
+  expect(unit.hp).toBe(hp);
+  expect(unit.armorDefense1061?.rounds.EQ083).toBe(armor&&!heatSink?3:undefined);
   expect(after.reinforcedVolatile1061).toBeUndefined();
+  if(highArmor)expect(enemy.conditions??[]).toEqual([]);
+  if(!armor){
+   const outcome=game=>{
+    const foe=game.tiles['1,0'].enemies[0],caster=game.heroRuntimeStates.Malachar;
+    return {enemyId:foe.roomEnemyId3301,enemyHp:foe.hp,armor:foe.armor,conditions:foe.conditions??[],
+     hp:caster.hp,actions:caster.actions,discard:caster.discard.map(card=>card.uid),
+     armed:!!caster.volatileMagic1061,recoilPending:!!game.reinforcedVolatile1061};
+   };
+   const expected={enemyId:opening.enemyId,enemyHp:opening.enemyHp-hit.afterDamage,armor:99,conditions:[],
+    hp:opening.hp-1,actions:opening.actions-1,discard:[opening.supportUid,opening.fireBoltUid],
+    armed:false,recoilPending:false};
+   expect(outcome(after)).toEqual(expected);
+   await expect.poll(()=>outcome(disk())).toEqual(expected);
+   const saved=outcome(disk());
+   await reload(room,1,{claimTurn:false});
+   const restored=outcome(await canonical(host));
+   expect(restored).toEqual(expected);
+   await info.attach('h011-015-high-armor-fire-bolt-recoil',{body:JSON.stringify({protectedTarget,opening,hit,saved,restored}),
+    contentType:'application/json'});
+  }
   if(heatSink){
    await owner.evaluate(()=>ascRoomTurn33618.end());
    await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
@@ -23823,6 +23883,69 @@ for(const hp of [2,1])test(`H006-003 solo Q007 Smite Evil follows Fire Bomb when
  }finally{await room.close()}
 });
 
+for(const accept of [true,false])test(`H004-011 hosted Q007 Hero start Fire offers Vaelis the named Temporal Stasis ${accept?'acceptance':'decline'}`,async({browser},info)=>{
+ const hero='Vaelis',victim='Lyra',reserve='Seraphine',cardId='H004-011',enemyKey='0,0',fireKey='1,0',sourceUid='fixture-E014-0';
+ const room=await setup(browser,{quest:'Q007',round:3,party:[hero,victim,reserve],actor:hero,threeClients:true,
+  heroes:{[hero]:{key:'2,0'},[victim]:{key:fireKey,hp:2,maxHp:8},[reserve]:{key:enemyKey}},
+  cards:{[hero]:[cardId],[victim]:['H002-003'],[reserve]:[]},deckCards:{[victim]:['H002-001','H002-004']},
+  turnActions:{[hero]:3},questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},
+  tiles:{[enemyKey]:{id:'L047',name:'Merchant Caravan',terrain:'Road',edges:{E:true},revealed:true,revealResolved:true},
+   [fireKey]:{id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:true,E:true},revealed:true,revealResolved:true},
+   '2,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},revealed:true,revealResolved:true}},
+  enemies:[{id:'E014',key:enemyKey}],
+  enemyPieces:[{id:'q007-hosted-stasis-fire-bomb',key:fireKey,kind:'Fire',sourceId:'E014',sourceUid,
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'}]},true);
+ const [caster,lyra]=room.pages,errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,victim,sourceUid,cardId}){
+  const W=ascEnemyWorld1074,S=W.S,actor=S.body(game,hero),target=S.body(game,victim);
+  const uid=zone=>zone.map(card=>card.uid),stasis=target[ascTemporalStasis1061.field]??null;
+  const firestarter=W.find(game,sourceUid).en;
+  return {casterTurn:actor.statusActivation33627?.start??null,heroActions:actor.actions,heroHand:uid(actor.hand.filter(card=>card.id===cardId)),heroDiscard:uid(actor.discard.filter(card=>card.id===cardId)),
+   hp:target.hp,position:W.key(S.position(game,victim)),stasis,actions:target.actions,hand:uid(game.lyraHand),deck:uid(game.lyraDeck),
+   targetReceipt:firestarter.heroDamageRecipients1061??null,enemyId:firestarter.roomEnemyId3301,
+   turn:game.roomAuthority3300.turnHero,round:game.round,started:!!game.roomAuthority3300.started[victim],
+   passed:!!game.passedHeroes32521?.[victim]};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,victim,sourceUid,cardId});
+ const file=path.join(server.dir,room.code+'.json');
+ const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const chooser=caster.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+ try{
+  await caster.evaluate(()=>ascRoomTurn33618.end());
+  await lyra.waitForFunction(owner=>!ascRoomTurn33618.state()?.turnHero&&ascRoomTurn33618.state()?.passed?.[owner],hero);
+  await expect.poll(()=>read(caster)).toMatchObject({turn:null});
+  const before=await read(caster);
+  expect(before).toMatchObject({hp:2,position:fireKey,stasis:null,heroHand:[expect.any(String)],heroDiscard:[],turn:null,
+   round:3,started:false,passed:false,deck:[expect.any(String),expect.any(String)],targetReceipt:null});
+  expect(before.heroActions).toBeGreaterThanOrEqual(2);
+  await lyra.evaluate(()=>ascRoomTurn33618.claim());
+  await expect(chooser).toContainText('Fire Bomb would defeat Lyra Nightshade.');
+  await expect(lyra.getByRole('dialog',{name:'Temporal Stasis',exact:true})).toHaveCount(0);
+  expect(await read(caster,disk().game)).toEqual(before);
+  const held=disk().temporalStasisHeroClaim1061;
+  expect(held.plan.fire).toMatchObject({sourceUid,roomEnemyId:before.enemyId,key:fireKey});
+  if(accept){
+   await reload(room,0,{claimTurn:false});
+   await expect(chooser).toBeVisible();
+   expect(disk().temporalStasisHeroClaim1061.requestId).toBe(held.requestId);
+  }
+  await chooser.getByRole('button',{name:accept?'Play Temporal Stasis (2 Actions)':'Decline Reaction',exact:true}).click();
+  const expected={...before,hp:accept?1:0,position:accept?'9999,9999':fireKey,stasis:accept?
+   {from:fireKey,scope:expect.any(String),draw:false,cardUid:before.heroHand[0],casterTurn:before.casterTurn}:null,
+   heroActions:accept?before.heroActions-2:before.heroActions,heroHand:accept?[]:before.heroHand,
+   heroDiscard:accept?before.heroHand:[],started:true,passed:true,targetReceipt:{round:before.round,heroes:[victim]}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await expect.poll(()=>read(caster,disk().game)).toEqual(expected);
+  expect(disk().temporalStasisHeroClaim1061).toBeUndefined();
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(lyra)).toEqual(expected);
+  expect(errors).toEqual([]);
+  await info.attach('temporal-stasis-hosted-hero-claim',{body:JSON.stringify({accept,before,fire:held.plan.fire,after:await read(lyra)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Seraphine fresh lobby and old solo save preserve the printed deck and pending Search',async({browser},info)=>{
  const missing=['H006-005-1','H006-013-1'];
  const zones=['seraphineDeck','seraphineHand','seraphineDiscard'];
@@ -24003,5 +24126,134 @@ test('H006-003 hosted Q007 Smite Evil sees the same Fire Bomb source after live 
   expect(errors).toEqual([]);
   await info.attach('smite-evil-hosted-fire-claim',{body:JSON.stringify({before,live,ready,base,damage,attack,after:await read(seraphine)}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+function infernoBaseView(game=g){
+ const hero='Malachar',W=ascEnemyWorld1074,body=game.heroRuntimeStates[hero];
+ const copies=cards=>cards.filter(card=>card.id==='H011-006').map(card=>card.uid);
+ const targets=Object.fromEntries(W.all(game).filter(({en})=>en.name.startsWith('Inferno base:')).map(({key,en})=>
+  [en.name,{key,uid:en.roomEnemyId3301||en.enemyUid1074,hp:en.hp,armor:W.effectiveEnemyArmor(game,en)}]));
+ return {actions:body.actions,health:body.hp,overloadRound:body.overloadRound??null,round:game.round,
+  weapon:game.equipped[hero].Weapon,kindled:W.kindledFocusReceipt(game,hero),hand:copies(body.hand),discard:copies(body.discard),
+  overloadReceipt:game.enemyRules1074?.receipts?.infernoOverload1061??null,targets};
+}
+for(const [hosted,overloaded] of [[false,false],[true,false],[true,true]])test(
+ `H011-006 Inferno ${hosted?'hosted':'solo'} ${overloaded?'overloads exactly one named Enemy':'pays one copy across every connected Enemy'} without Ember Wand`,
+ async({browser},info)=>{
+ const hero='Malachar',cardId='H011-006',origin='0,0';
+ const sites=[
+  {key:origin,name:'Inferno base: local Raider',armor:0,affected:true},
+  {key:origin,name:'Inferno base: local second Raider',armor:1,affected:true},
+  {key:'-1,0',name:'Inferno base: west Raider',armor:99,affected:true},
+  {key:'1,0',name:'Inferno base: east Raider',armor:2,affected:true},
+  {key:'1,0',name:'Inferno base: hidden Raider',armor:0,affected:false,hidden:true},
+  {key:'0,1',name:'Inferno base: no reciprocal connection',armor:0,affected:false},
+  {key:'2,0',name:'Inferno base: two connections away',armor:0,affected:false},
+ ];
+ // Keep another Hero ready so a solo reload can inspect the paid checkpoint in the same Round.
+ const room=await setup(browser,{party:[hero,'Aldric'],cards:{[hero]:[cardId]},turnActions:{[hero]:3,Aldric:3},
+  tiles:{[origin]:{edges:{W:true,E:true,S:false}},'0,1':{id:'L003',name:'Unconnected clearing',edges:{N:true}}},
+  enemies:sites.map(({key,name,armor,hidden})=>({id:'E001',key,patch:{name,armor,hp:20,max:20,conditions:hidden?['Hidden']:[]}}))},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(infernoBaseView);
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ try{
+  const before=await read(owner),base=await owner.evaluate(hero=>extraAttack(hero),hero);
+  expect(before).toMatchObject({actions:3,weapon:null,kindled:null,hand:[expect.any(String)],discard:[]});
+  expect(Object.keys(before.targets)).toHaveLength(sites.length);
+  for(const site of sites)expect(before.targets[site.name]).toMatchObject({key:site.key,hp:20,armor:site.armor});
+  const links=await owner.evaluate(origin=>ascEnemyWorld1074.edges(g,origin).filter(edge=>
+   ascEnemyWorld1074.openRevealedConnection(g,origin,edge.key)).map(edge=>edge.key).sort(),origin);
+  expect(links).toEqual(['-1,0','1,0']);
+  await owner.evaluate(hero=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.infernoBaseHits=[];
+   world.damageEnemy=function(game,enemy,incoming,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId===hero&&attack.equipmentCard1061==='H011-006')
+     enemyAudit1074.infernoBaseHits.push({name:enemy.name,uid:enemy.roomEnemyId3301||enemy.enemyUid1074,
+      incoming,damage:result.damage,kindled:attack.kindledFocus1061??null});
+    return result;
+   };
+  },hero);
+
+  const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Inferno · 3',exact:true});
+  const overload=owner.getByRole('dialog',{name:'Inferno: Arcane Overload',exact:true});
+  await button.click();
+  await expect(overload.getByRole('button',{name:'Cast without Overload',exact:true})).toBeVisible();
+  for(const site of sites){
+   const option=overload.getByRole('button',{name:`Overload against ${site.name}`,exact:false});
+   await expect(option).toHaveCount(Number(site.affected));
+  }
+  expect(await read(owner)).toEqual(before);
+  if(overloaded){
+   await overload.getByRole('button',{name:'Keep Card',exact:true}).click();
+   await expect(overload).toBeHidden();
+   expect(await read(owner)).toEqual(before);
+   await button.click();
+  }
+  const chosenName=overloaded?'Inferno base: east Raider':null;
+  const selected=chosenName?`Overload against ${chosenName}`:'Cast without Overload';
+  await overload.getByRole('button',{name:selected,exact:!overloaded}).click();
+  const paidHits=sites.filter(site=>site.affected).map(site=>{
+   const damage=Math.max(1,base+2+Number(site.name===chosenName)*2-site.armor);
+   return {name:site.name,uid:before.targets[site.name].uid,incoming:damage,damage,kindled:null};
+  });
+  const expected={...before,actions:0,health:before.health-Number(overloaded),
+   overloadRound:overloaded?before.round:before.overloadRound,hand:[],discard:before.hand,
+   targets:structuredClone(before.targets)};
+  for(const hit of paidHits)expected.targets[hit.name].hp-=hit.damage;
+  let wire=null,disk=null,ack=null;
+  if(peer){
+   const submitted=()=>owner.evaluate(cardId=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND'&&message.data.enemyEvents1074?.some(event=>
+     event.attack?.equipmentCard1061===cardId)).map(message=>message.data),cardId);
+   await expect.poll(submitted).toHaveLength(1);
+   [wire]=await submitted();
+   expect(wire.enemyEvents1074).toHaveLength(paidHits.length);
+   for(const event of wire.enemyEvents1074){
+    const hit=paidHits.find(hit=>hit.uid===event.enemyId),selectedHit=overloaded&&hit?.name===chosenName;
+    expect(hit).toBeTruthy();
+    const armor=before.targets[hit.name].armor,baseAfterArmor=base+2-armor;
+    expect(event).toMatchObject({afterDamage:hit.damage,
+     attack:{attackerId:hero,equipmentCard1061:cardId,damageType:'Fire'}});
+    expect(event.incoming).toBe(Math.max(1,baseAfterArmor));
+    if(selectedHit)expect(event.attack).toMatchObject({infernoOverloadBasis1061:baseAfterArmor,
+     deepQuiverDamage1061:{minimum:1,armor,withoutBonus:baseAfterArmor+2}});
+    else expect(event.attack.deepQuiverDamage1061).toBeUndefined();
+    expect(event.attack.kindledFocus1061).toBeUndefined();
+    if(overloaded)expect(event.attack).toMatchObject({equipmentCardUid1061:before.hand[0],infernoTarget1061:hit.uid});
+    expect(event.attack.infernoOverload1061).toBe(selectedHit||undefined);
+   }
+   await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id),wire.id);
+   ack=await owner.evaluate(id=>enemyAudit1074.packets.find(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id).data,wire.id);
+   if(overloaded){
+    const overloadEnemyId=before.targets[chosenName].uid;
+    expect(wire.weaponAttack33621?.infernoOverload1061).toEqual({
+     cardUid:before.hand[0],overloadEnemyId,targets:wire.enemyEvents1074.map(event=>event.attack.infernoTarget1061)});
+    expected.overloadReceipt={cardUid:before.hand[0],overloadEnemyId,commandId:wire.id,round:before.round,actions:3,backlash:1};
+    expect(ack.infernoOverload1061).toEqual(expected.overloadReceipt);
+    const duplicatePayment=await owner.evaluate(hero=>enemyAudit1074.commands.map(entry=>entry.message).filter(message=>
+     message.type==='TURN_COMMAND'&&message.data?.delta===-3||
+     message.type==='HERO_COMMAND'&&message.data?.changes?.some(change=>change.hero===hero&&change.hpDelta===-1)),hero);
+    expect(duplicatePayment).toEqual([]);
+   }else expect(ack.infernoOverload1061).toBeUndefined();
+   expect(await peer.evaluate(infernoBaseView,await canonical(peer))).toEqual(expected);
+   const file=path.join(server.dir,room.code+'.json');
+   await expect.poll(async()=>owner.evaluate(infernoBaseView,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+   disk=await owner.evaluate(infernoBaseView,JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const hits=await owner.evaluate(()=>enemyAudit1074.infernoBaseHits);
+  expect(hits.sort((a,b)=>a.name.localeCompare(b.name))).toEqual(paidHits.sort((a,b)=>a.name.localeCompare(b.name)));
+  expect(dialogs).toEqual([]);
+  await reload(room,peer?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await info.attach('h011-006-base-inferno-connected-area',{contentType:'application/json',
+   body:JSON.stringify({hosted,base,links,before,chosenName,hits,wire,ack,disk,restored:await read(peer??owner),dialogs})});
  }finally{await room.close()}
 });
