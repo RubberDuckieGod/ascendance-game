@@ -836,10 +836,10 @@ async function playChosenCard(card,h,choices){
   if(!target)return {cancelled:true};
   return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid});
  }
- if(card.id==='H016-018'){
-  const targets=R.spiritSnareTargets(g,h);
-  if(!targets.length){const error='Spirit Snare needs a visible Enemy within two legal connections.';log(error);return {error}}
-  const target=await choose(targets,'Spirit Snare: choose an Enemy',row=>row.enemy.name+' at '+g.tiles[row.locationKey].name,true);
+ if(['H016-018','H013-009'].includes(card.id)){
+  const name=R.CARDS[card.id].name,targets=R.spiritSnareTargets(g,h);
+  if(!targets.length){const error=`${name} needs a visible Enemy within two legal connections.`;log(error);return {error}}
+  const target=await choose(targets,`${name}: choose an Enemy`,row=>row.enemy.name+' at '+g.tiles[row.locationKey].name,true);
   if(!target)return {cancelled:true};
   return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.id});
  }
@@ -1084,6 +1084,7 @@ function install(){
  };
  const playBefore=window.playExtraCard;window.playExtraCard=function(card){
   if(card?.id==='H007-011')return playAnimalSpeech1061(card);
+  if(card?.id==='H013-009'&&!R.curseOfFrailtyTyped1061(g))return playBefore.apply(this,arguments);
   if(R.CARDS[card?.id])return play(card);
   return playBefore.apply(this,arguments);
  };

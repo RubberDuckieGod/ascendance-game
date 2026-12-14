@@ -271,7 +271,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -2832,4 +2832,86 @@ for(const variant of ['paid','discount','blocked'])test(`H005-013 Rowan Scout Ah
   for(const observed of [saved(),await canonical(actor),await canonical(r.b)])assert.deepEqual(state(observed),expected);
   t.diagnostic(JSON.stringify({variant,before,held:expectedHeld,placed:expected,replay:replay.data.duplicate}));
  }finally{resumed?.close();await r.close()}
+});
+
+
+function veyraTotemFixture(game){
+ game.partyHeroes=['Veyra','Aldric'];game.activeHero='Veyra';game.levels.Veyra=1;
+ game.equipped.Veyra={Weapon:'EQ123',Armor:'EQ135',Accessory:['EQ141']};game.inventory.Veyra=[];
+ const card={id:'H013-009',name:'Curse of Frailty',cost:1,category:'Support',speed:'Action'};
+ game.heroRuntimeStates.Veyra={hp:8,maxHp:8,x:0,y:0,actions:3,conditions:[],discard:[],
+  hand:['physical-curse-one','physical-curse-two'].map(uid=>({...card,uid})),
+  deck:[{id:'H013-001',uid:'veyra-opening-one'},{id:'H013-002',uid:'veyra-opening-two'}]};
+ Object.assign(game.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']});
+ game.tiles['0,0'].enemies=['Veiled Target','Marked Raider','Unmarked Raider'].map((name,index)=>({
+  id:'E001',name,hp:15,maxHp:15,armor:1,conditions:index===0?['Hidden']:[],
+ }));
+}
+
+test('EQ141 Veyra authenticated Curse and paid Hexwood Attack stack Malefic Hex, Spirit Mark and Hex Focus once',{timeout:20000},async t=>{
+ const W=require('../public/enemy-world-v1074.js'),r=await room({veyraTotem:true}),{a,b}=r,save=path.join(r.dir,r.name+'.json');
+ const read=async client=>(await client.canonical()).data.game,stored=()=>JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+ const view=g=>({ap:g.heroRuntimeStates.Veyra.actions,discard:uids(g.heroRuntimeStates.Veyra.discard),
+  marks:g.enemyRules1074?.receipts?.spiritMark1061?.Veyra,hex:g.enemyRules1074?.receipts?.maleficHex1061,focus:g.enemyRules1074?.receipts?.hexFocus1061?.Veyra,
+  enemies:g.tiles['0,0'].enemies.map(en=>({id:en.roomEnemyId3301,hp:en.hp,conditions:en.conditions||[]}))});
+ let rejoined;
+ try{
+  const started=view(await read(a)),[concealed,marked,other]=started.enemies,uid='physical-curse-two';
+  const spell={cardId:'H013-009',cardUid:uid,enemyId:marked.id};
+  const play=(client,args,id)=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,...args});
+  assert.equal((await play(b,spell,'nonowner-curse')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await play(a,{...spell,enemyId:concealed.id},'hidden-curse')).data.reason,/visible Enemy/);
+  assert.match((await play(a,{...spell,cardUid:'veyra-opening-one'},'unowned-curse')).data.reason,/actual Curse/);
+  fs.mkdirSync(save+'.tmp');
+  try{assert.match((await play(a,spell,'scoped-curse')).data.reason,/could not be saved/i)}finally{fs.rmdirSync(save+'.tmp')}
+  assert.deepEqual(view(stored()),started);
+  const curse=await play(a,spell,'scoped-curse');
+  assert.equal(curse.type,'MECHANICS_COMMAND_ACK',curse.data.reason);
+  assert.equal(curse.data.result.applied,true);assert.equal(curse.data.result.cost,1);
+  const armed={...started,ap:started.ap-1,discard:[uid],marks:{round:1,enemyId:marked.id,used:false},
+   hex:{round:1,enemyId:marked.id,bonus:2,used:false},enemies:[concealed,{...marked,conditions:['Weakened']},other]};
+  assert.deepEqual(view(await read(b)),armed);assert.deepEqual(view(stored()),armed);
+  const packet=async(client,id,enemyId,{withMark=false,claim}={})=>{
+   const game=await read(client),enemy=game.tiles['0,0'].enemies.find(figure=>figure.roomEnemyId3301===enemyId);
+   const attack={eventId:id,attackerId:'Veyra',attackerKind:'hero',weaponAttack:true,isAttack:true,weaponId:'EQ123',equipmentCard1061:'BASIC',
+    ranged:false,melee:true,damageType:'Shadow'};
+   const raw=2,full=withMark?6:raw;
+   if(withMark){
+    attack.spiritMark1061=claim||{round:1,enemyId,totemBonus:1,maleficBonus:2,math:{minimum:1,withoutBonus:raw}};
+    attack.hexFocus1061={round:1,minimum:1,withoutBonus:5};
+   }
+   return client.rpc('COMBAT_COMMAND','',{id,changes:[],sourceHash1074:W.C.source.sha256,
+    enemyEvents1074:[{enemyId,incoming:raw,afterDamage:full,beforeState:enemy.enemyState1074||{},attack}]});
+  };
+  const pay=async(client,reason)=>{const accepted=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason});
+   assert.equal(accepted.type,'TURN_COMMAND_ACK',accepted.data.reason);};
+  assert.match((await packet(a,'unpaid-veyra-basic',marked.id,{withMark:true})).data.reason,/current owner’s paid Attack/);
+  await pay(a,'basic-attack-payment');
+  const failed=await packet(a,'wrong-spirit-target',other.id,{withMark:true,claim:{round:1,enemyId:marked.id,totemBonus:1,maleficBonus:2,
+   math:{minimum:1,withoutBonus:2}}});
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  const freeOfMark=await packet(a,'unmarked-veyra-basic',other.id);
+  assert.equal(freeOfMark.type,'COMBAT_COMMAND_ACK',freeOfMark.data.reason);
+  const retained={...armed,ap:armed.ap-1,enemies:[...armed.enemies.slice(0,2),{...other,hp:other.hp-2}]};
+  assert.deepEqual(view(await read(b)),retained);
+  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');a.close();await closed;
+  rejoined=await client(r.p,r.name,'Veyra');
+  await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  assert.deepEqual(view(await read(rejoined)),retained);
+  if((await rejoined.turn()).turnHero!=='Veyra')assert.equal((await rejoined.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  await pay(rejoined,'spirit-mark-attack-payment');
+  fs.mkdirSync(save+'.tmp');
+  try{assert.match((await packet(rejoined,'scope-boosted-attack',marked.id,{withMark:true})).data.reason,/could not be saved/i)}
+  finally{fs.rmdirSync(save+'.tmp')}
+  const prepaid={...retained,ap:0};
+  assert.deepEqual(view(stored()),prepaid);assert.deepEqual(view(await read(b)),prepaid);
+  const accepted=await packet(rejoined,'scope-boosted-attack',marked.id,{withMark:true});
+  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+  const settled={...prepaid,marks:{...prepaid.marks,used:true},hex:{...prepaid.hex,used:true},
+   focus:{round:1,eventId:'scope-boosted-attack'},enemies:[concealed,{...prepaid.enemies[1],hp:marked.hp-6},prepaid.enemies[2]]};
+  const replay=await packet(rejoined,'scope-boosted-attack',marked.id,{withMark:true});
+  assert.equal(replay.data.duplicate,true);
+  for(const saved of [stored(),await read(b),await read(rejoined)])assert.deepEqual(view(saved),settled);
+  t.diagnostic(JSON.stringify({started,armed,retained,prepaid,settled}));
+ }finally{rejoined?.close();await r.close()}
 });

@@ -3284,3 +3284,91 @@ test('WE005 Curfew waits for enemy-producing Urban Travel, then persists one bou
  assert.equal(E.valewatchCurfewReady(next,travel(crossbows,2,1)),true);
  assert.deepEqual(E.resolve(next,travel(crossbows,2,1),{},env).game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E034','E033']);
 });
+
+for(const [severity,roster,payout] of [
+ [2,['E001'],15],[4,['E001','E001'],15],[6,['E001','E001','E003'],15],[7,['E006','E001','E001'],20],
+])test(`EN001 normal Travel Severity ${severity} holds the physical Roadblock and pays only for its defeated roster`,()=>{
+ const roadblock={...card('EN001'),uid:'roadblock-copy'};
+ const prior={...card('EN001'),uid:'another-roadblock-copy'};
+ const p={...pending(roadblock,severity),source:'Travel'},g=fixture(roadblock);
+ const t=g.tiles['0,0'];
+ Object.assign(t,{id:'L003',terrain:'Forest',revealed:true});
+ g.campaign.activeEvent='WE001';
+ g.gold=37;
+ g.encDiscard=[prior];
+ t.enemies=[{...env.makeEnemy('E006'),roomEnemyId3301:'unrelated-elite'}];
+ const opened=E.resolve(g,p,{},env);
+ assert.equal(opened.error,undefined);
+ const game=JSON.parse(JSON.stringify(opened.game));
+ const [battle]=Object.values(game[E.beastRewardKey]);
+ const bound=game.tiles['0,0'].enemies.filter(enemy=>battle.enemyIds.includes(enemy.roomEnemyId3301));
+ assert.deepEqual(bound.map(enemy=>enemy.workbookId),roster);
+ assert.deepEqual(battle.eliteEnemyIds,bound.filter(enemy=>enemy.difficulty==='Elite').map(enemy=>enemy.roomEnemyId3301));
+ assert.equal(battle.card.uid,roadblock.uid);
+ assert.deepEqual(game.encDiscard.map(card=>card.uid),[prior.uid]);
+ assert.equal(game.gold,37);
+
+ E.recordEncounterDefeats(game,[{enemyId:'unrelated-elite',hpBefore:4,hpAfter:0}],{confirmedRoadblock:true});
+ assert.deepEqual(battle.defeatedIds,[]);
+ assert.deepEqual(E.settleBeastRewards(game),[]);
+ const defeat=enemy=>{
+  const hit={enemyId:enemy.roomEnemyId3301,hpBefore:enemy.hp,hpAfter:0};
+  E.recordEncounterDefeats(game,[hit,hit],{confirmedRoadblock:true});
+  enemy.hp=0;
+ };
+ for(const enemy of bound.slice(0,-1)){
+  defeat(enemy);
+  assert.deepEqual(E.settleBeastRewards(game),[]);
+ }
+ const fled=structuredClone(game);
+ fled.tiles['0,0'].enemies=fled.tiles['0,0'].enemies.filter(enemy=>enemy.roomEnemyId3301!==bound.at(-1).roomEnemyId3301);
+ assert.equal(E.settleBeastRewards(fled)[0].gold,undefined);
+ assert.equal(fled.gold,37);
+ assert.deepEqual(fled.encDiscard.map(card=>card.uid),[prior.uid,roadblock.uid]);
+
+ defeat(bound.at(-1));
+ const [award]=E.settleBeastRewards(game);
+ assert.deepEqual(award,{id:battle.id,hero:'Aldric',cardId:'EN001',name:roadblock.name,choice:'gold',gold:payout,lootIds:[]});
+ assert.equal(game.gold,37+payout);
+ assert.deepEqual(game.encDiscard.map(card=>card.uid),[prior.uid,roadblock.uid]);
+ assert.deepEqual(battle.defeatedIds,battle.enemyIds);
+ assert.deepEqual(E.settleBeastRewards(game),[]);
+ assert.match(E.resolve(game,p,{},env).error,/already resolved/);
+});
+
+test('EN001 ordinary scope retains the Site restriction, supported body adjustments and separate Goblin Signal Flags flow',()=>{
+ const roadblock=card('EN001'),p={...pending(roadblock,7),source:'First Visit'},g=fixture(roadblock),tile=g.tiles['0,0'];
+ Object.assign(tile,{id:'L003',terrain:'Forest',revealed:true});
+ g.campaign.activeEvent='WE001';
+ for(const hero of ['lyra','seraphine'])g[hero]={x:0,y:0,hp:9};
+ for(const [party,roster] of [
+  [['Aldric'],['E006','E001']],
+  [['Aldric','Rowan','Lyra'],['E006','E001','E001','E001']],
+  [['Aldric','Rowan','Lyra','Seraphine'],['E006','E001','E001','E001','E001']],
+ ]){
+  g.partyHeroes=party;
+  const result=E.resolve(g,p,{},env);
+  assert.deepEqual(result.game?.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),roster,result.error);
+  assert.equal(E.supports({...p,severity:5},g),false);
+ }
+ for(const source of [
+  {...p,source:'Search Card'},
+  {...p,goblinSignalSearch1061:{key:'paid-signal'}},
+  {...p,card:{...roadblock,goblinSignalLocal1061:{key:'paid-signal'}}},
+ ])assert.equal(E.supports(source,g),false);
+ for(const event of ['WE002','WE003','WE004']){
+  g.campaign.activeEvent=event;
+  assert.equal(E.supports(p,g),false);
+ }
+ assert.equal(D.suppressesOrdinaryTravel(g,'First Visit'),true);
+ g.campaign.activeEvent='WE001';
+ g.partyHeroes=['Aldric','Rowan'];
+ tile.terrain='Cave';
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ assert.equal(merchant.eligibleEncounterIndex([roadblock],tile,'First Visit'),-1);
+ assert.equal(merchant.eligibleEncounterIndex([roadblock],tile,'Search Card'),0);
+ assert.match(E.resolve(g,p,{},env).error,/revealed Road, Forest, or Plains/);
+ tile.terrain='Forest';
+ tile.revealed=false;
+ assert.match(E.resolve(g,p,{},env).error,/revealed Road, Forest, or Plains/);
+});

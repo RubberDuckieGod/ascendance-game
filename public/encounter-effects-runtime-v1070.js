@@ -606,7 +606,7 @@ function install(){
    if(scoutPaid)window.ascHotfix1067.ledger(g,g.goldLedger1067,{source:'Encounter reward',hero:scoutPaid.hero,cardId:scoutPaid.cardId,detail:scoutPaid.name});
    const prior=g.goldLedger1067;
    const award=R.settleBeastRewards(g).find(result=>result.gold>0);
-   if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});
+   if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:award.name||'Beastmaster Hunt'});
    for(const row of searchGold?.settle(g)||[])recordSearchGold(row,g.goldLedger1067);
   }
   const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();roomWolfPackLossUI();scoutPatrolUI();undertowControl();ownerHazardUI();followCrossing();return result;

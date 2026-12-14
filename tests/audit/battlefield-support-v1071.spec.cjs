@@ -15,6 +15,7 @@ function fixture(kind){
  const totemTrial=['totem','totemBounds','totemChoices','grandTotem'].includes(kind);
  const party=kind==='ashaSupport'?['Asha','Aldric','Rowan']:kind==='stand'?['Aldric','Mira']:
   totemTrial||kind==='inspector'||['ashaWalkSnare','eq141SpiritMark'].includes(kind)?['Asha','Aldric']:
+  ['veyraTotem','veyraCurseDuration'].includes(kind)?['Veyra','Aldric']:
   kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
@@ -59,6 +60,27 @@ function fixture(kind){
   const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:prior.uid});
   if(placed.error)throw Error(placed.error);
   Object.assign(asha,{x:0,hp:5,actions:3});Object.assign(rowan,{x:2,hp:4});g.hp=7;
+ }
+ if(kind==='veyraCurseDuration'){
+  const veyra=runtimeHeroState('Veyra'),cards=[...veyra.hand,...veyra.deck,...veyra.discard];
+  const curses=cards.filter(card=>card.id==='H013-009');
+  if(curses.length!==2||curses[0].uid===curses[1].uid)throw Error('Missing the two printed Curse of Frailty copies.');
+  veyra.hand=curses;veyra.deck=cards.filter(card=>card.id!=='H013-009');veyra.discard=[];
+  g.heroHand=[];g.heroDeck=[];g.heroDiscard=[];
+  const foe=(name,conditions=[])=>({...encounterEnemy320('E003'),name,hp:18,max:18,attack:0,move:0,range:0,conditions});
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['2,0'].enemies=[foe('Cursed Spearman'),foe('Hidden Spearman',['Hidden'])];
+  g.tiles['3,0']={...structuredClone(tile),id:'L009',name:'Rocky Pass',edges:{W:true},enemies:[foe('Far Spearman')]};
+  g.tiles['0,0'].edges.N={open:true,blocked:true};
+  g.tiles['0,-1']={...structuredClone(tile),id:'L007',name:'Blocked Campsite',edges:{S:true},enemies:[foe('Blocked Spearman')]};
+ }
+ if(kind==='veyraTotem'){
+  const veyra=runtimeHeroState('Veyra'),cards=[...veyra.hand,...veyra.deck,...veyra.discard];
+  const curses=cards.filter(card=>card.id==='H013-009');
+  if(curses.length!==2||curses[0].uid===curses[1].uid||g.equipped.Veyra?.Weapon!=='EQ123'||!g.equipped.Veyra.Accessory?.includes('EQ141'))
+   throw Error('Veyra started without her physical Curse of Frailty pair, Hexwood Wand, or Carved Totem.');
+  veyra.hand=curses;veyra.deck=cards.filter(card=>card.id!=='H013-009');veyra.discard=[];
+  tile.enemies=['Marked Raider','Unmarked Raider'].map(name=>({...encounterEnemy320('E001'),name,hp:15,max:15,armor:1,conditions:[]}));
  }
  if(kind==='eq141SpiritMark'){
   const asha=runtimeHeroState('Asha'),cards=[...asha.hand,...asha.deck,...asha.discard];
@@ -1144,6 +1166,162 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ141 paid 
   }
   expect(errors).toEqual([]);
   await info.attach('eq141-spirit-mark-paid-basic',{body:JSON.stringify({mode:multi?'hosted':'solo',before,rooted,retained,settled,ordinary,next,roomReceipts,errors}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ141 Veyra Curse and paid Hexwood Attack combine three earned bonuses once`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const outgoing=[];
+ const observeOwner=multi?page=>page.on('websocket',socket=>socket.on('framesent',frame=>{
+  const payload=String(frame.payload);if(payload.startsWith('{'))outgoing.push(JSON.parse(payload));
+ })):undefined;
+ const room=await setup(browser,'veyraTotem',multi,observeOwner),[actor,peer]=room.pages;
+ const view=(game=g)=>{
+  const veyra=game.heroRuntimeStates.Veyra,receipts=game.enemyRules1074?.receipts;
+  return {actions:veyra.actions,weapon:game.equipped.Veyra.Weapon,accessories:game.equipped.Veyra.Accessory,
+   oneCopiedCard:veyra.hand.filter(card=>card.id==='H013-009').map(card=>card.uid),
+   discard:veyra.discard.filter(card=>card.id==='H013-009').map(card=>card.uid),
+   spirit:receipts?.spiritMark1061?.Veyra??null,hex:receipts?.maleficHex1061??null,focus:receipts?.hexFocus1061?.Veyra?.round??null,
+   enemies:Object.fromEntries(game.tiles['0,0'].enemies.map(enemy=>[enemy.name,{
+    id:enemy.roomEnemyId3301||enemy.enemyUid1074||null,hp:enemy.hp,conditions:enemy.conditions||[],
+   }]))};
+ };
+ const read=page=>page.evaluate(view);
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);};
+ const errors=[];
+ actor.on('pageerror',error=>errors.push(error.message));
+ const choose=actor.getByRole('dialog',{name:'Curse of Frailty: choose an Enemy',exact:true});
+ const attacks=actor.getByRole('dialog',{name:'Choose attack target',exact:true});
+ const card=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Curse of Frailty · 1',exact:true});
+ const basic=async name=>{await actor.locator('#attack').click();await attacks.getByRole('button',{name,exact:true}).click()};
+ const marked='Marked Raider',other='Unmarked Raider';
+ try{
+  await actor.evaluate(()=>ascEnemyWorld1074.all(g));
+  const before=await read(actor),[kept,played]=before.oneCopiedCard,enemyId=before.enemies[marked].id;
+  expect(before).toMatchObject({actions:3,weapon:'EQ123',accessories:expect.arrayContaining(['EQ141']),
+   oneCopiedCard:[expect.stringMatching(/^H013-009/),expect.stringMatching(/^H013-009/)],discard:[],spirit:null,hex:null,focus:null});
+  expect(kept).not.toBe(played);
+  await card.nth(1).click();
+  await expect(choose.getByRole('button',{name:/^Unmarked Raider at /})).toBeVisible();
+  await choose.getByRole('button',{name:/^Marked Raider at /}).click();
+  const cast=structuredClone(before);
+  cast.actions=2;cast.oneCopiedCard=[kept];cast.discard=[played];cast.enemies[marked].conditions=['Weakened'];
+  cast.spirit={round:3,enemyId,used:false};cast.hex={round:3,enemyId,bonus:2,used:false};
+  await check(cast);
+  const ordinary=await actor.evaluate(name=>{
+   const site=g.tiles['0,0'],target=site.enemies.find(enemy=>enemy.name===name);
+   return {heroBase:ascHeroStats33628.get('Veyra',g.levels.Veyra).attack,weapon:equipmentAttack('Veyra'),
+    location:site.id,locationBonus:locationRangedAttackModifier(site,site,'Veyra',true).mod,armor:effArmor(target)};
+  },other);
+  expect(ordinary).toEqual({heroBase:2,weapon:2,location:'L003',locationBonus:1,armor:1});
+  const openingBasis=ordinary.heroBase+ordinary.weapon+ordinary.locationBonus-ordinary.armor;
+  const markedDamage=openingBasis+1+2+1;
+  await basic(other);
+  const retained=structuredClone(cast);
+  retained.actions=1;retained.enemies[other].hp-=openingBasis;
+  await check(retained);
+  if(peer){
+   peer.removeAllListeners('dialog');await open(peer);
+   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');if(!mpConnected())mpConnect()},room.code);
+   await peer.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await check(retained);
+  await basic(marked);
+  const settled=structuredClone(retained);
+  settled.actions=0;settled.enemies[marked].hp-=markedDamage;settled.spirit.used=true;settled.hex.used=true;settled.focus=3;
+  await check(settled);
+  let wire;
+  if(peer){
+   expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(settled);
+   const receipts=outgoing.filter(row=>row.type==='COMBAT_COMMAND').flatMap(row=>row.data.enemyEvents1074||[]);
+   const attack=receipts.find(row=>row.enemyId===enemyId&&row.attack?.spiritMark1061);
+   const payment=outgoing.find(row=>row.type==='TURN_COMMAND'&&row.data.reason==='spirit-mark-attack-payment');
+   expect(payment?.data.delta).toBe(-1);
+   const plain=receipts.find(row=>row.enemyId===before.enemies[other].id&&row.attack?.weaponId==='EQ123');
+   expect(plain).toMatchObject({incoming:openingBasis,afterDamage:openingBasis});
+   expect(plain.attack.spiritMark1061).toBeUndefined();
+   expect(plain.attack.hexFocus1061).toBeUndefined();
+   expect(attack).toMatchObject({enemyId,incoming:openingBasis,afterDamage:markedDamage,attack:{weaponId:'EQ123',damageType:'Shadow',
+    spiritMark1061:{round:3,enemyId,totemBonus:1,maleficBonus:2,math:{withoutBonus:openingBasis,minimum:1}},
+    hexFocus1061:{round:3,withoutBonus:openingBasis+1+2,minimum:1}}});
+   wire={payment:payment.data,plain,attack};
+  }
+  expect(errors).toEqual([]);
+  await info.attach('veyra-carved-totem-paid-hexwood',{body:JSON.stringify({mode:multi?'hosted':'solo',before,cast,retained,settled,ordinary,openingBasis,markedDamage,wire,errors}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H013-009 Curse of Frailty pays one physical copy at two connections and expires at the target’s next activation`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,'veyraCurseDuration',multi),[owner,peer]=room.pages;
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Curse of Frailty · 1',exact:true});
+ const choose=owner.getByRole('dialog',{name:'Curse of Frailty: choose an Enemy',exact:true});
+ const view=(game=g)=>{
+  const veyra=game.heroRuntimeStates.Veyra;
+  return {actions:veyra.actions,hand:veyra.hand.filter(card=>card.id==='H013-009').map(card=>card.uid),
+   discard:veyra.discard.filter(card=>card.id==='H013-009').map(card=>card.uid),round:game.round,phase:game.phase,
+   statuses:Object.values(game.tiles).flatMap(tile=>tile.enemies).map(enemy=>({name:enemy.name,conditions:enemy.conditions||[],
+    curse:enemy.statusDurations33628?.Weakened?.sources?.map(({source,round,duration})=>({source,round,duration}))??null}))};
+ };
+ const read=page=>page.evaluate(view);
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);};
+ try{
+  const before=await read(owner),[kept,played]=before.hand;
+  expect(before.hand).toEqual([expect.stringMatching(/^H013-009/),expect.stringMatching(/^H013-009/)]);
+  expect(kept).not.toBe(played);
+  await card.nth(1).click();
+  await expect(choose.getByRole('button',{name:/^Cursed Spearman at /})).toBeVisible();
+  await expect(choose.getByRole('button',{name:/^(Hidden|Far|Blocked) Spearman at /})).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Curse of Frailty: choose an Enemy',exact:true})).toHaveCount(0);
+  await choose.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await card.nth(1).click();
+  await choose.getByRole('button',{name:/^Cursed Spearman at /}).click();
+  const paid=structuredClone(before);
+  paid.actions--;paid.hand=[kept];paid.discard=[played];
+  paid.statuses=paid.statuses.map(row=>row.name!=='Cursed Spearman'?row:{...row,conditions:['Weakened'],
+   curse:[{source:'H013-009',round:3,duration:'Until the end of its next activation.'}]});
+  await check(paid);
+  let paidReceipt;
+  if(peer){
+   paidReceipt=await owner.evaluate(()=>supportPackets.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+    packet.data?.result?.cardId==='H013-009')?.data.result);
+   expect(paidReceipt).toMatchObject({cardUid:played,cost:1,locationKey:'2,0',distance:2,applied:true});
+   expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(paid);
+   peer.removeAllListeners('dialog');await open(peer);
+   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');if(!mpConnected())mpConnect()},room.code);
+   await peer.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await check(paid);
+  for(const page of room.pages)await page.evaluate(()=>{
+   window.veyraCurseActivation=[];
+   for(const stage of ['enemyStart','enemyEnd']){
+    const apply=ascStatus33627[stage];
+    ascStatus33627[stage]=function(enemy){
+     if(enemy.name!=='Cursed Spearman')return apply.apply(this,arguments);
+     const has=()=>ascStatusRules33627.has(enemy,'Weakened'),before=has(),result=apply.apply(this,arguments);
+     veyraCurseActivation.push({stage,before,after:has()});
+     return result;
+    };
+   }
+  });
+  if(peer){
+   expect(await owner.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Veyra===true);
+   await finish(peer,'Aldric');
+  }else await owner.evaluate(()=>endTurn());
+  for(const page of room.pages)await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
+  const activation=(await Promise.all(room.pages.map(page=>page.evaluate(()=>veyraCurseActivation)))).flat();
+  expect(activation).toEqual([{stage:'enemyStart',before:true,after:true},{stage:'enemyEnd',before:true,after:false}]);
+  const after=await read(owner);
+  expect(after.statuses.find(row=>row.name==='Cursed Spearman')).toMatchObject({conditions:[],curse:null});
+  if(peer)expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game).statuses
+   .find(row=>row.name==='Cursed Spearman')).toMatchObject({conditions:[],curse:null});
+  await info.attach('veyra-curse-owned-printed-duration',{body:JSON.stringify({mode:multi?'hosted':'solo',before,paid,paidReceipt,activation,after}),
    contentType:'application/json'});
  }finally{await room.close()}
 });

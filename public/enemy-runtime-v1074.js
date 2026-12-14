@@ -728,8 +728,9 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const spiritBasis=weaponBasis??event.vanguardAttackBasis1061;
  const spiritMark=(!roomBound||hostedGuidance)&&W.spiritMarkQuote(gg,en,event,amount,spiritBasis);
  if(spiritMark){
-  amount+=W.roundAttackBonusDamage(amount,spiritMark.math);
-  const shift=basis=>({...basis,withoutBonus:basis.withoutBonus+1});
+  const bonus=W.spiritMarkAttackBonus(spiritMark);
+  amount+=W.roundAttackBonusDamage(amount,spiritMark.math,0,bonus);
+  const shift=basis=>({...basis,withoutBonus:basis.withoutBonus+bonus});
   if(weaponBasis)weaponBasis=shift(weaponBasis);
   if(quiverDamage)quiverDamage=shift(quiverDamage);
   if(event.vanguardAttackBasis1061)event.vanguardAttackBasis1061=shift(event.vanguardAttackBasis1061);
