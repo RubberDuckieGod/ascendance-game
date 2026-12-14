@@ -18790,7 +18790,8 @@ for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penal
  const hero='Rowan',weapon='EQ049',card='H005-002',moveFirst=!multi;
  const x=moveFirst?4:3,edge=x+1;
  const primary='Quick Shot opening Enemy',secondary='Quick Shot local Enemy',distant='Quick Shot connected Enemy',outside='Beyond Quick Shot range';
- const names=[primary,secondary,distant,outside],traffic={sent:[],received:[]};
+ const decoy='Quick Shot near Enemy';
+ const names=[primary,secondary,distant,outside,decoy],traffic={sent:[],received:[]};
  const captureSocket=multi?page=>page.on('websocket',socket=>{
   if(new URL(socket.url()).pathname!=='/ws')return;
   const collect=(frame,destination,types)=>{
@@ -18805,7 +18806,7 @@ for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penal
  const tiles=Object.fromEntries(Array.from({length:edge+1},(_,i)=>[`${i},0`,{
   id:'L004',name:`Road ${i+1}`,edges:{W:i>0,E:i<edge},
  }]));
- const enemies=names.map((name,index)=>({id:'E001',key:`${index<2?x:index===2?x-1:edge},0`,patch:{name,hp:25,max:25,armor:0}}));
+ const enemies=names.map((name,index)=>({id:'E001',key:`${[x,x,x-1,edge,x-2][index]},0`,patch:{name,hp:25,max:25,armor:0}}));
  const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,
   turnActions:{[hero]:3},equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[card]},tiles,enemies,
  },multi,captureSocket);
@@ -18827,9 +18828,11 @@ for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penal
  try{
   const initial=await read(owner),[uid]=initial.hand;
   expect(initial).toMatchObject({x:0,actions:3,hand:[expect.stringMatching(/^H005-002-/)],discard:[],
-   hp:[25,25,25,25],chain:null,static:null});
+   hp:[25,25,25,25,25],chain:null,static:null});
   if(moveFirst){
    await play.click();
+   await expect(choose.getByRole('button',{name:distant,exact:true})).toBeVisible();
+   await expect(choose.getByRole('button',{name:decoy,exact:true})).toBeVisible();
    await expect(choose.getByRole('button',{name:primary,exact:true})).toHaveCount(0);
    await choose.getByRole('button',{name:'Cancel',exact:true}).click();
    expect(await read(owner)).toEqual(initial);
@@ -18845,10 +18848,10 @@ for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penal
   await expect(chain.getByRole('button')).toHaveCount(1);
   await expect(chain.getByRole('button',{name:secondary,exact:true})).toBeVisible();
   const choice=await read(owner);
-  expect(choice.hp).toEqual([25-damage,25,25,25]);
+  expect(choice.hp).toEqual([25-damage,25,25,25,25]);
   if(peer)expect(await read(peer)).toEqual(before);
   await chain.getByRole('button',{name:secondary,exact:true}).click();
-  const settled={x:before.x,actions:before.actions-1,hand:[],discard:[uid],hp:[25-damage,24,25,25],
+  const settled={x:before.x,actions:before.actions-1,hand:[],discard:[uid],hp:[25-damage,24,25,25,25],
    chain:expect.any(String),static:{hits:[{copyId:weapon,enemyId:before.identities[0]}],previous:[]}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
   let wire=[];
