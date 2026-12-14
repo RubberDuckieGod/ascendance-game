@@ -410,3 +410,128 @@ test('H015-009 direct Dashing Assault can return after its committed Attack with
  assert.deepEqual([moved.tileKey,moved.cost],['0,0',0]);
  assert.deepEqual(custody(g),[0,0,0,[],[dashUid]]);
 });
+
+const wallHero='Lyra',wallId='H002-017',wallUid='physical-wall-runner';
+function wallRunnerFixture({occupied=false,actions=2}={}){
+ const g=fixture(wallHero,'H015-011',{actions});
+ g.lyra={hp:8,maxHp:8,x:0,y:0,actions,conditions:[],stealth:false};
+ g.lyraHand=[{id:wallId,uid:wallUid,name:'Wall Runner',category:'Movement',speed:'Action',cost:2}];
+ g.lyraDiscard=[];g.lyraDeck=[];
+ Object.assign(g.tiles['0,0'],{id:'L002',name:'Dense Woods',terrain:'Forest',edges:{N:true,E:true},
+  traits:['Forest','Difficult Terrain'],enemies:[]});
+ Object.assign(g.tiles['1,0'],{id:'L004',name:'River Crossing',terrain:'Forest',visited:true,
+  traits:['Forest','Difficult Terrain'],enemies:occupied?[{id:'E001',hp:5,conditions:['Hidden']}]:[]});
+ Object.assign(g.tiles['2,0'],{id:'L001',name:'Forest Path',terrain:'Forest',visited:false});
+ g.tiles['3,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},visited:true,enemies:[]};
+ g.tiles['2,0'].edges.E=true;
+ return g;
+}
+const wallRunner=(g,args={})=>rules.playCard(g,wallHero,{cardId:wallId,cardUid:wallUid,tileKey:'1,0',...args},
+ {commandId:'paid-wall-runner'});
+const wallNext=(g,q,tileKey)=>rules.resolveChoice(g,wallHero,{choiceId:q.id,tileKey},{commandId:'wall-runner-next'});
+const wallCustody=g=>[g.lyra.actions,g.lyra.x,g.lyraHand.map(row=>row.uid),g.lyraDiscard.map(row=>row.uid),status.has(g.lyra,'Stealth')];
+
+test('H002-017 direct Wall Runner waives printed Difficult Terrain on both paid connected hops',()=>{
+ const g=wallRunnerFixture();
+ assert.deepEqual(rules.moveCardDestinations(g,wallHero,wallId,wallUid).map(row=>[row.key,row.cost]),[['1,0',0]]);
+ const first=wallRunner(g);
+ assert.equal(first.error,undefined,first.error);
+ assert.deepEqual([first.cost,first.tileKey,first.cardUid],[2,'1,0',wallUid]);
+ assert.deepEqual(wallCustody(g),[0,1,[],[wallUid],false]);
+ const [q]=rules.passiveChoices(g,wallHero);
+ assert.equal(q.type,'wallRunnerSecond1061');
+ assert.equal(rules.moveCardSettlementPending1061(g,wallHero),true);
+ const saved=structuredClone(g);
+ assert.deepEqual(rules.secondMoveCardDestinations1061(saved,wallHero,q).map(m=>[m.key,m.cost]),[['0,0',0],['2,0',0]]);
+ assert.match(wallNext(saved,q,'3,0').error,/legal connected/);
+ const stop=structuredClone(saved);
+ assert.equal(wallNext(stop,q,null).stealth,true);
+ assert.deepEqual(wallCustody(stop),[0,1,[],[wallUid],true]);
+ const more=wallNext(saved,q,'2,0');
+ assert.deepEqual([more.cost,more.tileKey,more.entryReceipt.wallRunnerCardUid1061],[0,'2,0',wallUid]);
+ assert.deepEqual(wallCustody(saved),[0,2,[],[wallUid],false]);
+ const finishing=rules.passiveChoices(saved,wallHero)[0];
+ assert.equal(finishing.completeAfterEntry,true);
+ assert.match(wallNext(saved,finishing,null).error,/current Location/);
+ assert.equal(rules.completeEntry(saved,wallHero,{tileKey:'2,0',entryId:more.entryReceipt.id}).completed,true);
+ assert.deepEqual(rules.secondMoveCardDestinations1061(saved,wallHero,finishing),[]);
+ assert.match(wallNext(saved,finishing,'3,0').error,/legal connected/);
+ assert.equal(wallNext(saved,finishing,null).stealth,true);
+ assert.deepEqual(wallCustody(saved),[0,2,[],[wallUid],true]);
+ assert.equal(rules.moveCardSettlementPending1061(saved,wallHero),false);
+ assert.match(wallNext(saved,finishing,null).error,/current/);
+});
+
+test('H002-017 direct Wall Runner gains Stealth only after its final entry effects leave no Enemy',()=>{
+ const occupied=wallRunnerFixture({occupied:true});
+ assert.equal(wallRunner(occupied).cost,2);
+ const [q]=rules.passiveChoices(occupied,wallHero);
+ assert.equal(rules.secondMoveCardDestinations1061(occupied,wallHero,q).length,0);
+ assert.equal(wallNext(occupied,q,null).stealth,false);
+ assert.deepEqual(wallCustody(occupied),[0,1,[],[wallUid],false]);
+ const g=wallRunnerFixture();
+ assert.equal(wallRunner(g).cost,2);
+ const [started]=rules.passiveChoices(g,wallHero),moved=wallNext(g,started,'2,0');
+ // A mandatory arrival can place an Enemy while the card waits for its entry receipt.
+ g.tiles['2,0'].enemies=[{id:'E001',hp:6,conditions:[]}];
+ assert.equal(rules.completeEntry(g,wallHero,{tileKey:'2,0',entryId:moved.entryReceipt.id},{authoritativeFirstVisit:true}).completed,true);
+ assert.equal(wallNext(g,started,null).stealth,false);
+ assert.deepEqual(wallCustody(g),[0,2,[],[wallUid],false]);
+});
+
+test('H002-017 direct Wall Runner keeps its physical card when the first crossing cannot be paid or made',()=>{
+ const g=wallRunnerFixture({actions:1}),from=g.tiles['0,0'],dest=g.tiles['1,0'];
+ assert.match(wallRunner(g).error,/full movement costs/);
+ g.lyra.actions=2;g.lyra.conditions=['Rooted'];
+ assert.match(wallRunner(g).error,/legal connected/);
+ g.lyra.conditions=[];from.enemies=[{id:'E001',hp:5}];
+ assert.match(wallRunner(g).error,/legal connected/);
+ from.enemies=[];from.edges.E={open:true,blocked:true};
+ assert.match(wallRunner(g).error,/legal connected/);
+ from.edges.E=true;dest.revealed=false;
+ assert.match(wallRunner(g).error,/legal connected/);
+ dest.revealed=true;
+ assert.match(wallRunner(g,{cardUid:'wrong-wall-runner'}).error,/actual Wall Runner/);
+ assert.deepEqual(wallCustody(g),[2,0,[wallUid],[],false]);
+});
+
+test('H002-017 direct Wall Runner respects Marsh Crossing’s once-per-turn Difficult Terrain waiver',()=>{
+ const g=wallRunnerFixture(),turn=status.activationToken(g,wallHero);
+ Object.assign(g.tiles['0,0'],{id:'L038',name:'Marsh Crossing',terrain:'Marsh'});
+ const used=structuredClone(g);used.lyra.firstVisitTerrainIgnore1063=turn;
+ assert.match(wallRunner(used).error,/full movement costs/);
+ assert.deepEqual(wallCustody(used),[2,0,[wallUid],[],false]);
+ used.lyra.actions=3;
+ assert.equal(wallRunner(used).cost,3);
+ assert.equal(wallRunner(g).cost,2);
+ assert.equal(g.lyra.firstVisitTerrainIgnore1063,turn);
+});
+
+
+test('H002-017 direct choosing to pay for Marsh terrain leaves the once-per-turn waiver available',()=>{
+ const g=wallRunnerFixture({actions:4}),marsh=g.tiles['0,0'],turn=status.activationToken(g,wallHero);
+ Object.assign(marsh,{id:'L038',name:'Marsh Crossing',terrain:'Marsh'});
+ g.lyra.conditions=['Surefooted'];
+ const options=game=>rules.moveCardDestinations(game,wallHero,wallId,wallUid)
+  .filter(row=>row.key==='1,0').map(row=>[row.wallRunnerTerrain1061,row.cost]);
+ assert.deepEqual(options(g),[['ignore',0],['pay',1]]);
+ const waived=structuredClone(g);
+ assert.equal(wallRunner(waived,{wallRunnerTerrain1061:'ignore'}).cost,2);
+ assert.equal(waived.lyra.firstVisitTerrainIgnore1063,turn);
+ const insufficient=structuredClone(g);insufficient.lyra.actions=2;
+ assert.match(wallRunner(insufficient,{wallRunnerTerrain1061:'pay'}).error,/full movement costs/);
+ assert.deepEqual(wallCustody(insufficient).slice(0,4),[2,0,[wallUid],[]]);
+ const cap=structuredClone(g);cap.lyra.firstVisitTerrainIgnore1063=turn;
+ assert.match(wallRunner(cap,{wallRunnerTerrain1061:'ignore'}).error,/full movement costs/);
+ assert.equal(wallRunner(g,{wallRunnerTerrain1061:'pay'}).cost,3);
+ assert.equal(g.lyra.actions,1);
+ assert.equal(g.lyra.firstVisitTerrainIgnore1063,undefined);
+ const [resume]=rules.passiveChoices(g,wallHero);
+ assert.ok(wallNext(g,resume,'0,0').moved.includes(wallHero));
+ const [finish]=rules.passiveChoices(g,wallHero);
+ assert.equal(wallNext(g,finish,null).stealth,true);
+ const terrain=require('../public/merchant-terrain-rules-33627.js');
+ assert.equal(terrain.terrainFree(g,wallHero,marsh,false),true);
+ assert.equal(g.lyra.firstVisitTerrainIgnore1063,undefined);
+ assert.equal(terrain.terrainFree(waived,wallHero,marsh,false),false);
+});

@@ -418,10 +418,27 @@ function localExtra(h,source,encounter=R.encounter(g)){
   }finally{if(localExtraChoice===entry)localExtraChoice=null}
  })();
 }
+const nightstalkerRotCloud1061=new WeakMap();
 function localPendingExtra(h){
  if(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;
- const pending=S(h).pendingNight;if(!pending)return;
- return localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
+ const game=G(),state=S(h),pending=state.pendingNight;
+ if(!pending)return;
+ const cloud=nightstalkerRotCloud1061.get(state);
+ if(!cloud)return localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
+ if(localExtraChoice?.game===game)return {waitingForDamageReaction:true};
+ const entry={game},scope=mechanicChoiceScope(h);
+ localExtraChoice=entry;
+ return cloud.then(settled=>{
+  if(localExtraChoice!==entry||G()!==game||boundRoom()||state.pendingNight!==pending||mechanicChoiceScope(h)!==scope)
+   return {cancelled:true};
+  localExtraChoice=null;
+  nightstalkerRotCloud1061.delete(state);
+  if(!settled||heroDefeated(h)||window.ascStatusRules33627.offBoard(R.body(game,h))){
+   delete state.pendingNight;
+   return {cancelled:true};
+  }
+  return localPendingExtra(h);
+ }).finally(()=>{if(localExtraChoice===entry)localExtraChoice=null;});
 }
 function attackMods(h,c,q,{preserveConcealment=false,sharedAttackValue=false}={}){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
@@ -464,7 +481,11 @@ function afterAttack(h,c,q,damage,dead,attackEncounter){
   if(s.stance==='Storm'&&/lightning|storm|thunder/i.test([c?.traits,c?.rules].join(' '))){const other=(q.t.enemies||[]).find(en=>en!==q.en&&en.hp>0);if(other){other.hp=Math.max(0,other.hp-1);log(`Worldheart Storm: ${other.name} suffers 1 Lightning chain damage.`);if(!other.hp){q.t.enemies=q.t.enemies.filter(en=>en!==other);recordKill32521?.(h,other,'Worldheart Storm')}}}
  }
  const nightEncounter=attackEncounter??enc;
- if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${nightEncounter}`])s.pendingNight=nightEncounter;
+ if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${nightEncounter}`]){
+  s.pendingNight=nightEncounter;
+  const cloud=window.ascEnemyRuntime1074?.waitForNightstalkerRotCloud1061(g,q.en);
+  if(cloud)nightstalkerRotCloud1061.set(s,cloud);
+ }
 }
 function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
 async function rapidFire(h=controlledHero()){

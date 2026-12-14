@@ -10,6 +10,8 @@ const MOVE_CARDS={
  [dashingAssaultCard1061]:{hero:'Lucien',name:'Dashing Assault',cost:2,ordinaryMove:true,attackOnEntry:true,entryMarker:'dashingAssaultCardUid1061'},
  'H001-015':{hero:'Aldric',name:'Tactical Advance',cost:1,benefit:'armor'},
  'H002-015':{hero:'Lyra',name:'Shadowstep',cost:1,benefit:'stealth'},
+ 'H002-017':{hero:'Lyra',name:'Wall Runner',cost:2,ordinaryMove:true,ignoreDifficulty:true,secondStep:'wallRunnerSecond1061',
+  entryMarker:'wallRunnerCardUid1061',stealthOnEmptyEnd:true},
  'H011-013':{hero:'Malachar',name:'Blink',cost:1,ordinaryMove:true,ignoreEngagement:true,arcane:true},
  'H013-013':{hero:'Veyra',name:'Shadow Step',cost:1,ordinaryMove:true,ignoreEngagement:true,arcane:true},
  'H015-011':{hero:'Lucien',name:'Fancy Footwork',cost:1,ordinaryMove:true,ignoreEngagement:true},
@@ -20,7 +22,7 @@ const MOVE_CARDS={
  'H014-010':{hero:'Mordren',name:'Grave March',cost:1,servant:true},
  'H016-013':{hero:'Asha',name:'Spirit Walk',cost:1,ordinaryMove:true,drawAtTotem:true},
  'H009-015':{hero:'Kael',name:'Wind Step',cost:1,ignoreEngagement:true,secondStep:'windStepSecond1061'},
- 'H009-016':{hero:'Kael',name:'Wall Run',cost:1,ignoreDifficulty:true,nextAttackBonus:1},
+ 'H009-016':{hero:'Kael',name:'Wall Run',cost:1,ignoreDifficulty:true,wallRunAttack:true},
 };
 const isMoveCard=id=>typeof id==='string'&&Object.hasOwn(MOVE_CARDS,id);
 const secondMoveCardIds1061=Object.fromEntries(Object.entries(MOVE_CARDS)
@@ -2200,7 +2202,7 @@ function perfectFinaleReceipt(g,h){
  return receipt&&receipt.scope===perfectFinaleScope(g)&&receipt.round===g.round&&receipt.token===rocketToken(g,h)?receipt:null;
 }
 function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false,ordinaryMove=false,arrowsMove=true,
- caveInMove=false,partnerClearsRubble=false,ignoreEngagement=false,ignoreDifficulty=false}={}){
+ caveInMove=false,partnerClearsRubble=false,ignoreEngagement=false,ignoreDifficulty=false,allowSureFooting=true}={}){
  const footwork=typeof damagedEnemyId==='string';
  if(!alive(g,h)||moveError(g,h,footwork||ignoreEngagement))return [];
  const W=enemyRules1074(),b=body(g,h),from=key(position(g,h)),origin=g.tiles?.[from];
@@ -2215,7 +2217,7 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false
  const edges=new Set(W.edges(g,from).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
  const difficult=!ignoreDifficulty&&(caveInMove||partnerClearsRubble?M.separateDifficultDeparture(origin):
   origin.id==='L038'||(origin.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared;
- const sureFooting=difficult&&M.terrainFree(g,h,origin,false);
+ const sureFooting=difficult&&allowSureFooting&&M.terrainFree(g,h,origin,false);
  const available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-cardCost;
  const moveAction=freeAbilityMove||ordinaryMove;
  return neighbors(g,h).flatMap(row=>{
@@ -2381,13 +2383,26 @@ function moveCardDestinations(g,h,id,cardUid){
 }
 function moveCardRoute1061(g,h,spec,cost){
  const ordinaryMove=!!(spec.servant||spec.ordinaryMove),ignoreEngagement=spec.ignoreEngagement===true;
- const moves=perfectFinaleMoves(g,h,cost,{
-  freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:true,ignoreDifficulty:spec.ignoreDifficulty===true,
- });
- if(!ignoreEngagement&&h!=='Kael'&&!spec.endElsewhere&&!spec.warpath&&!spec.attackOnEntry)return moves;
+ const from=key(position(g,h)),unit=body(g,h);
+ const marshTurn=spec.stealthOnEmptyEnd&&g.tiles?.[from]?.id==='L038'?
+  String(unit?.statusActivation33627?.start||enemyRules1074().S.activationToken(g,h)):null;
+ const ignoreDifficulty=spec.ignoreDifficulty===true&&(!marshTurn||unit?.firstVisitTerrainIgnore1063!==marshTurn);
+ const options={freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:true,ignoreDifficulty};
+ const moves=perfectFinaleMoves(g,h,cost,options);
+ if(!ignoreEngagement&&h!=='Kael'&&!spec.endElsewhere&&!spec.warpath&&!spec.attackOnEntry&&!spec.stealthOnEmptyEnd)return moves;
  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
- const from=key(position(g,h));
- return moves.filter(move=>!locations.q027RelayConnectionBlocked(g,from,move.key));
+ const legal=moves.filter(move=>!locations.q027RelayConnectionBlocked(g,from,move.key));
+ if(!marshTurn||!ignoreDifficulty||unit.difficultPrepared)return legal;
+ const paid=perfectFinaleMoves(g,h,cost,{...options,ignoreDifficulty:false,allowSureFooting:false})
+  .filter(move=>legal.some(option=>option.key===move.key));
+ return [
+  ...legal.map(move=>({...move,wallRunnerTerrain1061:'ignore',marshTerrainIgnore1063:marshTurn})),
+  ...paid.map(move=>({...move,wallRunnerTerrain1061:'pay'})),
+ ];
+}
+function selectedMoveCardDestination1061(moves,args){
+ return moves.find(move=>move.key===args.tileKey&&
+  (args.wallRunnerTerrain1061===undefined||move.wallRunnerTerrain1061===args.wallRunnerTerrain1061));
 }
 function moveCardBenefitPlan(g,h,args){
  const spec=MOVE_CARDS[args.cardId],turn=g.roomAuthority3300,z=zones(g,h);
@@ -2402,7 +2417,7 @@ function moveCardBenefitPlan(g,h,args){
     spec.attackOnEntry&&card.category!=='Attack')
   return {error:`Choose the actual ${spec.name} card in your hand.`};
  const payment=moveCardPayment1061(g,h,spec,card.uid);
- const move=moveCardDestinations(g,h,args.cardId,card.uid).find(row=>row.key===args.tileKey);
+ const move=selectedMoveCardDestination1061(moveCardDestinations(g,h,args.cardId,card.uid),args);
  if(!move)return {error:'Choose a legal connected revealed Location and pay its full movement costs.'};
  if(spec.ignoreEngagement||spec.secondStep||spec.warpath||spec.attackOnEntry||h==='Kael'){
   const fog=args.entryChoices?.[h]?.fog;
@@ -2435,10 +2450,10 @@ function playMoveCardBenefit(g,h,args,context){
   const prior=warpathReceipt1061(g,h);
   g[warpathField1061]={scope:battleRoarScope1061(g),cardUids:[...new Set([...(prior?.cardUids||[]),card.uid])]};
  }
- if(spec.nextAttackBonus&&alive(g,h))b.nextAttackBonus=(Number(b.nextAttackBonus)||0)+spec.nextAttackBonus;
+ if(spec.wallRunAttack&&alive(g,h))S.armWallRunAttack1061(g,h,card.uid);
  if(spec.attackOnEntry&&alive(g,h))queueChoice(g,h,{type:dashingAssaultAttack1061,owner:h,label:spec.name,key:`${card.id}:${card.uid}`,
   cardUid:card.uid,tileKey:move.key,start,turn:S.activationToken(g,h)});
- if(spec.secondStep&&alive(g,h)&&secondMoveCardRoute1061(g,h,spec,start).length)
+ if(spec.secondStep&&alive(g,h)&&(spec.stealthOnEmptyEnd||secondMoveCardRoute1061(g,h,spec,start).length))
   queueChoice(g,h,{type:spec.secondStep,owner:h,label:spec.name,key:`${card.id}:${card.uid}`,
    cardUid:card.uid,tileKey:move.key,turn:S.activationToken(g,h),...(start?{start}:{})});
  if((spec.servant||spec.drawAtTotem||spec.ignoreEngagement||spec.secondStep||spec.entryMarker||h==='Kael')&&moved.entryReceipt){
@@ -2470,7 +2485,8 @@ function moveCardSettlementPending1061(g,h){
  const current=key(position(g,h)),entry=g.healingEntries33627?.[h],q=passiveChoices(g,h)[0];
  const currentEntry=entry?.actor===h&&entry.round===g.round&&entry.tileKey===current;
  const currentChoice=q?.actor===h&&q.round===g.round&&q.tileKey===current&&q.turn===enemyRules1074().S.activationToken(g,h);
- return (body(g,h).discard||[]).some(card=>{
+ const z=zones(g,h);
+ return (z.owner[z.discard]||[]).some(card=>{
   const spec=MOVE_CARDS[card?.id];
   if(spec?.hero!==h||!spec.entryMarker)return false;
   return currentEntry&&entry[spec.entryMarker]===card.uid||currentChoice&&q.cardUid===card.uid&&
@@ -2554,20 +2570,32 @@ function resolveDashingAssault1061(g,h,q,args,context,done){
 function secondMoveCardRoute1061(g,h,spec,start){
  return moveCardRoute1061(g,h,spec,0).filter(move=>move.key!==start);
 }
-function secondMoveCardDestinations1061(g,h,q){
+function activeSecondMoveCard1061(g,h,q){
  const id=secondMoveCardIds1061[q?.type],spec=MOVE_CARDS[id],S=enemyRules1074().S;
+ const z=zones(g,h);
  if(spec?.hero!==h||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
     (g.roomAuthority3300?.turnHero??g.activeHero)!==h||g.healingEntries33627?.[h]||
     q.turn!==S.activationToken(g,h)||q.tileKey!==key(position(g,h))||
     spec.endElsewhere&&!g.tiles?.[q.start]||
-    !body(g,h)?.discard?.some(card=>card.uid===q.cardUid&&card.id===id))return [];
- return secondMoveCardRoute1061(g,h,spec,q.start);
+    !z.owner?.[z.discard]?.some(card=>card.uid===q.cardUid&&card.id===id))return null;
+ return spec;
+}
+function secondMoveCardDestinations1061(g,h,q){
+ const spec=activeSecondMoveCard1061(g,h,q);
+ return spec&&!q.completeAfterEntry?secondMoveCardRoute1061(g,h,spec,q.start):[];
 }
 function resolveSecondMoveCard1061(g,h,q,args,context,done){
  const spec=MOVE_CARDS[secondMoveCardIds1061[q.type]];
  if(g.healingEntries33627?.[h])return {error:`Resolve the current Location before continuing ${spec.name}.`};
- if(args.tileKey===null)return done({declined:true,cost:0});
- const move=secondMoveCardDestinations1061(g,h,q).find(row=>row.key===args.tileKey);
+ if(args.tileKey===null){
+  if(!spec.stealthOnEmptyEnd)return done({declined:true,cost:0});
+  if(!activeSecondMoveCard1061(g,h,q)||!alive(g,h)||g.passedHeroes32521?.[h])
+   return {error:'Finish Wall Runner during Lyra’s active turn at her current Location.'};
+  const tile=g.tiles[q.tileKey];
+  const stealth=!!tile&&!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)&&grant(g,h,'Stealth',context);
+  return done({declined:!q.completeAfterEntry,cost:0,stealth});
+ }
+ const move=selectedMoveCardDestination1061(secondMoveCardDestinations1061(g,h,q),args);
  if(!move)return {error:`Choose a legal connected revealed Location for ${spec.name}.`};
  const result=advanceAbilityMove(g,h,move.key,args,context,spec.name,move);
  if(result.error)return result;
@@ -2577,6 +2605,11 @@ function resolveSecondMoveCard1061(g,h,q,args,context,done){
   markCardMoveEntry1061(g,h,spec,result.entryReceipt,q.cardUid);
  }
  body(g,h).movedRound=g.round;
+ if(spec.stealthOnEmptyEnd&&alive(g,h)){
+  // Finish only after the second entry and its First Visit effects are settled.
+  q.tileKey=move.key;q.completeAfterEntry=true;
+  return {...result,pendingChoices:true};
+ }
  return done(result);
 }
 function resolveMoveCardBenefit(g,h,q,args,context,done){
@@ -2606,6 +2639,7 @@ function payGrantedMove1061(g,h,fromKey,move){
  const W=enemyRules1074(),b=body(g,h);
  const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
  if(move.sureFooting)M.terrainFree(g,h,g.tiles[fromKey]);
+ if(move.marshTerrainIgnore1063)b.firstVisitTerrainIgnore1063=move.marshTerrainIgnore1063;
  if(move.moveActions){
   const tower=typeof module==='object'&&module.exports?require('./tower-shield-1061.js'):globalThis.ascTowerShield1061;
   tower.record(g,h);

@@ -281,6 +281,13 @@ async function processEntry(receipt,{skewerActivationToken}={}){
   else if(!triggered&&!pEnc)await globalThis.ascMechanics33621.command('CARD_ENTRY_COMPLETE',{tileKey:receipt.tileKey,entryId:receipt.id},receipt.actor);
  }finally{entryInFlight.delete(receipt.id)}
 }
+function moveCardDestinationLabel1061(move){
+ const name=move.t.name||move.key;
+ const terrain=move.wallRunnerTerrain1061==='ignore'?' · Ignore Difficult Terrain':
+  move.wallRunnerTerrain1061==='pay'?' · Pay for Difficult Terrain':'';
+ const cost=move.cost?` · ${move.cost} extra Action${move.cost===1?'':'s'}`:'';
+ return name+terrain+cost;
+}
 async function resolvePassives(h){
  if(passiveInFlight.has(h))return false;
  passiveInFlight.add(h);
@@ -329,9 +336,9 @@ async function resolveOwnedPassives(h){
    }else if(followUpMove(q)){
     const destinations=R.isSecondMoveCardChoice1061(q)?R.secondMoveCardDestinations1061(g,h,q):
      type==='attackMoveCard1061'?R.attackMoveCardDestinations1061(g,h,q.cardId):R.lyraStrikeMoves1061(g);
-    const move=await choose(destinations,`${q.label}: choose a connected revealed Location`,
-     row=>row.t.name+(row.cost?` · ${row.cost} extra Action${row.cost===1?'':'s'}`:''),true,'Stay here');
+    const move=await choose(destinations,`${q.label}: choose a connected revealed Location`,moveCardDestinationLabel1061,true,'Stay here');
     args.tileKey=move?.key??null;
+    if(move?.wallRunnerTerrain1061)args.wallRunnerTerrain1061=move.wallRunnerTerrain1061;
     if(move){args.entryChoices=await cardMoveEntryChoices(h,move.key,choices);if(!args.entryChoices)return false}
    }else if(q.type==='drawDiscard'||q.type==='draw'){
     const draw=q.type==='drawDiscard'?'Draw 1 card, then discard 1 card':'Draw 1 card';
@@ -865,7 +872,7 @@ async function playChosenCard(card,h,choices){
   const destinations=R.moveCardDestinations(g,h,card.id,card.uid);
   if(!destinations.length){const error=`${moveCard.name} needs a legal connected revealed Location and enough Actions to Move.`;log(error);return {error}}
   const chosen=await choose(destinations,`${moveCard.name}: choose a connected revealed Location (Cancel keeps the card)`,
-   move=>move.t.name+(move.cost?` · ${move.cost} extra Action${move.cost===1?'':'s'}`:''),true);
+   moveCardDestinationLabel1061,true);
   if(!chosen)return {cancelled:true};
   if(moveCard.servant){
    const servants=R.graveMarchServants(g);
@@ -876,7 +883,9 @@ async function playChosenCard(card,h,choices){
     args.pieceId=follower.id;
    }
   }
-  args.tileKey=chosen.key;args.entryChoices=await cardMoveEntryChoices(h,chosen.key,choices);
+  args.tileKey=chosen.key;
+  if(chosen.wallRunnerTerrain1061)args.wallRunnerTerrain1061=chosen.wallRunnerTerrain1061;
+  args.entryChoices=await cardMoveEntryChoices(h,chosen.key,choices);
   if(!args.entryChoices)return {cancelled:true};
   return settleCardMove('PLAY_HEAL_SUMMON',args,h,choices);
  }

@@ -317,7 +317,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.dashingAssault)setupDashingAssault1061(game);if(options.warpath)setupWarpath1061(game,options.warpath);if(options.dancingFootwork)setupDancingFootwork1061(game,options.dancingFootwork);if(options.miraShot)miraShotFixture(game);if(options.mechanicalTrap)mechanicalTrapFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.wallRunner)setupWallRunner1061(game,options.wallRunner);if(options.dashingAssault)setupDashingAssault1061(game);if(options.warpath)setupWarpath1061(game,options.warpath);if(options.dancingFootwork)setupDancingFootwork1061(game,options.dancingFootwork);if(options.miraShot)miraShotFixture(game);if(options.mechanicalTrap)mechanicalTrapFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -4012,5 +4012,91 @@ for(const returnHome of [false,true])test(
   const settled={...struck,x:returnHome?0:1,choice:null};
   assert.deepEqual(view(await read(r.b)),settled);assert.deepEqual(view(await read(resumed)),settled);assert.deepEqual(disk(),settled);
   console.log(JSON.stringify({cardId,cardUid,before,moved,struck,settled,returnHome,rollbacks:3}));
+ }finally{resumed?.close();await r.close()}
+});
+
+function setupWallRunner1061(game,mode){
+ const origin=game.tiles['0,0'],cistern=game.tiles['1,0'];
+ game.activeHero='Lyra';game.partyHeroes=['Lyra','Aldric'];game.levels.Lyra=1;game.inventory.Lyra=[];game.equipped.Lyra={Accessory:[]};
+ game.lyra={x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[],stealth:false};
+ game.lyraHand=[{id:'H002-017',name:'Wall Runner',uid:'exact-wall-runner',cost:2,category:'Movement',speed:'Action'}];
+ game.lyraDeck=[{id:'H002-001',name:'Quick Strike',uid:'opening-quick-strike',cost:1,category:'Attack',speed:'Action'}];
+ game.lyraDiscard=[];
+ Object.assign(game.campaign,{currentQuest:'Q017',activeEvent:'WE006',questStatus:{Q017:'Available'}});
+ Object.assign(origin,{id:'L076',name:'Sewer Junction',terrain:'Underground',traits:['Underground','Sewer','Difficult Terrain'],
+  edges:{N:true,E:true,S:true,W:true},visited:true,firstVisitUsed:true,firstVisitTriggered:true});
+ Object.assign(cistern,{id:'L077',name:'Flooded Cistern',terrain:'Underground',traits:['Underground','Water','Difficult Terrain'],
+  edges:{N:true,E:true,W:true},visited:true,firstVisitUsed:true,firstVisitTriggered:true,
+  enemies:mode==='occupied'?[{id:'E039',name:'Sewer Stalker',hp:5,maxHp:5,conditions:['Hidden']}]:[]});
+ game.tiles['2,0']={...clone(cistern),id:'L078',name:'Smuggler Tunnel',traits:['Underground','Tunnel'],enemies:[]};
+}
+
+for(const mode of ['continue','occupied'])test(`H002-017 hosted Q017 Wall Runner preserves paid custody and ${mode==='continue'?'both Difficult Terrain hops':'enemy-denied Stealth'}`,
+ {timeout:30000},async()=>{
+ const actor='Lyra',cardId='H002-017',cardUid='exact-wall-runner',S=require('../public/status-rules-33627.js');
+ const r=await room({wallRunner:mode}),file=path.join(r.dir,r.name+'.json'),read=async peer=>(await peer.canonical()).data.game;
+ const view=g=>({x:g.lyra.x,actions:g.lyra.actions,hand:uids(g.lyraHand),discard:uids(g.lyraDiscard),stealth:S.has(g.lyra,'Stealth'),
+  siteHp:g.tiles['1,0'].enemies[0]?.hp??null,choice:g.healingPassiveChoices33627?.[actor]?.[0]??null,
+  terrain:['0,0','1,0'].map(k=>g.tiles[k].traits.includes('Difficult Terrain'))});
+ const disk=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const play=(peer,id,extra={})=>peer.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid,tileKey:'1,0',...extra});
+ let resumed;
+ async function failedSave(call){
+  fs.mkdirSync(file+'.tmp');try{assert.match((await call()).data.reason,/movement card could not be saved/)}
+  finally{fs.rmdirSync(file+'.tmp')}
+ }
+ try{
+  const before=view(await read(r.a));
+  assert.deepEqual(before,{x:0,actions:3,hand:[cardUid,'opening-quick-strike'],discard:[],stealth:false,
+   siteHp:mode==='occupied'?5:null,choice:null,terrain:[true,true]});
+  assert.equal((await play(r.b,'foreign-wall-runner')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await play(r.a,'foreign-wall-runner-copy',{cardUid:'not-held'})).data.reason,/actual Wall Runner/);
+  assert.match((await play(r.a,'nonadjacent-wall-runner',{tileKey:'2,0'})).data.reason,/legal connected/);
+  await failedSave(()=>play(r.a,'wall-runner-move'));
+  assert.deepEqual(view(await read(r.b)),before);assert.deepEqual(disk(),before);
+  const first=await play(r.a,'wall-runner-move');
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.deepEqual([first.data.result.cardUid,first.data.result.cost],[cardUid,2]);
+  assert.equal((await play(r.a,'wall-runner-move')).data.duplicate,true);
+  const moved=view(await read(r.b)),q=moved.choice;
+  assert.equal(q.type,'wallRunnerSecond1061');
+  assert.deepEqual(moved,{...before,x:1,actions:1,hand:['opening-quick-strike'],discard:[cardUid],choice:q});
+  assert.deepEqual(disk(),moved);
+  const turn=await r.a.turn(),token=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(r.p,r.name,actor);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(view(await read(resumed)),moved);
+  const afterRejoin=await resumed.turn();
+  assert.deepEqual([afterRejoin.turnHero,afterRejoin.activationSeq,afterRejoin.pendingByHero[actor]],[actor,turn.activationSeq,true]);
+  const next=(who,id,tileKey)=>who.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{id,choiceId:q.id,tileKey});
+  assert.equal((await next(r.b,'foreign-wall-runner-step','2,0')).type,'MECHANICS_COMMAND_REJECTED');
+  let end;
+  if(mode==='occupied'){
+   assert.match((await next(resumed,'leave-engagement','2,0')).data.reason,/legal connected/);
+   const stop=await next(resumed,'finish-wall-runner',null);
+   assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);
+   assert.equal(stop.data.result.stealth,false);
+   end={...moved,choice:null};
+  }else{
+   await failedSave(()=>next(resumed,'wall-runner-second','2,0'));
+   assert.deepEqual(view(await read(r.b)),moved);assert.deepEqual(disk(),moved);
+   const second=await next(resumed,'wall-runner-second','2,0');
+   assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+   assert.equal(second.data.result.cost,0);
+   assert.equal((await next(resumed,'wall-runner-second','2,0')).data.duplicate,true);
+   const waiting={...moved,x:2,choice:{...q,tileKey:'2,0',completeAfterEntry:true}};
+   assert.deepEqual(view(await read(r.b)),waiting);assert.deepEqual(disk(),waiting);
+   assert.match((await next(resumed,'third-wall-runner-move','1,0')).data.reason,/legal connected/);
+   await failedSave(()=>next(resumed,'finish-wall-runner',null));
+   assert.deepEqual(view(await read(r.b)),waiting);assert.deepEqual(disk(),waiting);
+   const finish=await next(resumed,'finish-wall-runner',null);
+   assert.equal(finish.type,'MECHANICS_COMMAND_ACK',finish.data.reason);
+   assert.equal(finish.data.result.stealth,true);
+   end={...waiting,choice:null,stealth:true};
+  }
+  assert.equal((await next(resumed,'finish-wall-runner',null)).data.duplicate,true);
+  assert.deepEqual(view(await read(r.b)),end);assert.deepEqual(view(await read(resumed)),end);assert.deepEqual(disk(),end);
+  console.log(JSON.stringify({cardId,cardUid,mode,before,moved,end,activation:turn.activationSeq}));
  }finally{resumed?.close();await r.close()}
 });
