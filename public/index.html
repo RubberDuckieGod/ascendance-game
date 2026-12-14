@@ -13461,7 +13461,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     weaponAttack33621:{...weaponAttack33621,lungingStrikeRubble1061:claim},enemyEvents1074,sourceHash1074});
    return true;
  }
- function flushCombat3301(reason='state-send',shieldCharge=null){
+ function flushCombat3301(reason='state-send',shieldCharge=null,dispatch,rapidFireShot){
    if(legacyAttackFollowUpHeld1061(mpRole)&&!legacyAttackFollowUp1061.releasing&&
       (!shieldCharge||shieldCharge!==shieldChargeAttack3301))return false;
    const submittingHunt=reason==='masters-hunt-1061'&&
@@ -13469,7 +13469,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(window.ascEnemyRuntime1074?.runicCardCombatPending?.({submittingHunt})||
       window.ascEnemyRuntime1074?.flameWaveAreaResolving1061())return false;
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
-   const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
+   const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length&&!rapidFireShot)return false;
    if(shieldCharge&&!enemyEvents1074.some(event=>shieldCharge.push?
       event.kind==='forcedMove'&&event.shieldChargeCardUid1061===shieldCharge.cardUid&&event.eventId===shieldCharge.eventId:
       event.attack?.shieldChargeCardUid1061===shieldCharge.cardUid&&event.attack.eventId===shieldCharge.eventId))return false;
@@ -13517,6 +13517,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.titanBasic1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'titan-basic-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.weaponId==='EQ056'&&event.attack.owlbearBasic1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'equipment-basic-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.lavaAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'volcanic-burst-attack-payment');
      else if(!weaponAttack33621?.mastersHunt1061&&enemyEvents1074.some(event=>
@@ -13578,6 +13580,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        event.attack?.attackMoveCard1061||event.attack?.judgmentAttack1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId,!!bowStrike);
      if(shieldCharge)shieldCharge.id=data.id;
+     if(rapidFireShot)data.rapidFireShot1061=rapidFireShot;
+     dispatch?.(data.id);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot

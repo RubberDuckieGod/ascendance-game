@@ -488,29 +488,68 @@ function afterAttack(h,c,q,damage,dead,attackEncounter){
  }
 }
 function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
+let rapidFireInFlight=false;
+function settleRapidFireShot(reason,shot){
+ return new Promise(resolve=>{
+  const sent=window.ascCombat33621?.flush(reason,null,id=>{
+   const timer=setTimeout(()=>{
+    requests.delete(id);
+    resolve({error:'The room did not confirm the Rapid Fire shot. Reconnect to read the saved result.'});
+   },8000);
+   requests.set(id,receipt=>{clearTimeout(timer);resolve(receipt);});
+  },shot);
+  if(!sent)resolve({error:'The Rapid Fire shot could not be submitted. Review the current room state.'});
+ });
+}
 async function rapidFire(h=controlledHero()){
- if(!canAct(h)||!eq(h,'EQ055'))return fail('Equip Repeating Crossbow and start your turn.');const s=S(h);
- if((s.rapidUses||0)>=3)return fail('Reload before using Rapid Fire again.');if(heroActionCount(h)<1)return fail('Rapid Fire needs 1 Action.');
- const pick=title=>window.chooseClickableAttackTarget(h,title);
- let first=await pick('Rapid Fire — first target');
- if(!first||!canAct(h)||!eq(h,'EQ055')||heroActionCount(h)<1||(S(h).rapidUses||0)>=3)return {cancelled:true};
- const hosted=remote(),targetId=first.en.roomEnemyId3301;
- if(hosted){
-  const result=await command('RAPID_FIRE',{},h);
-  if(result.error)return result;
- }else{
-  spendHeroActions(h,1);
-  s.rapidUses=(s.rapidUses||0)+1;
- }
+ if(!canAct(h)||!eq(h,'EQ055'))return fail('Equip Repeating Crossbow and start your turn.');
+ if(rapidFireInFlight)return {cancelled:true};
+ const hosted=remote(),state=S(h),pending=hosted&&state.rapidPendingId;
+ let volley=pending&&state.rapidVolley1061,first,finish=false;
+ if(pending&&volley?.id!==pending)return fail('Finish the pending Rapid Fire action.');
+ rapidFireInFlight=true;
  try{
-  const fire=target=>window.equipmentGrantedAttack33621(h,target,'Rapid Fire',-1);
-  if(hosted)first=enemiesInWeaponRange(h).find(target=>target.en.roomEnemyId3301===targetId)??await pick('Rapid Fire — first target');
-  if(first)fire(first);
-  const second=await pick('Rapid Fire — second target');
-  if(second)fire(second);
-  render();mpScheduleState();return {shots:2};
+  const pick=title=>window.chooseClickableAttackTarget(h,title);
+  if(!volley){
+   if((state.rapidUses||0)>=3)return fail('Reload before using Rapid Fire again.');
+   if(heroActionCount(h)<1)return fail('Rapid Fire needs 1 Action.');
+   first=await pick('Rapid Fire — first target');
+   if(!first||!canAct(h)||!eq(h,'EQ055')||heroActionCount(h)<1||(S(h).rapidUses||0)>=3)return {cancelled:true};
+   if(hosted){
+    const result=await command('RAPID_FIRE',{rapidFirstTarget1061:first.en.roomEnemyId3301},h);
+    if(result.error)return result;
+    volley=S(h).rapidVolley1061;
+    if(!volley)return fail('The room did not confirm the paid Rapid Fire volley.');
+   }else{
+    spendHeroActions(h,1);
+    state.rapidUses=(state.rapidUses||0)+1;
+   }
+  }
+  let shots=volley?.shots||0;
+  const fire=async(target,reason)=>{
+   window.equipmentGrantedAttack33621(h,target,'Rapid Fire',-1);
+   return hosted?settleRapidFireShot(reason,{id:volley.id,index:shots,targetId:target.en.roomEnemyId3301}):{};
+  };
+  if(shots===0){
+   if(hosted)first=enemiesInWeaponRange(h).find(target=>target.en.roomEnemyId3301===volley.firstTarget);
+   if(!first)return fail('The first Rapid Fire target is no longer available.');
+   const opening=await fire(first,'rapid-fire-first-shot');
+   if(opening.error)return fail(opening.error);
+   shots++;
+  }
+  if(shots===1){
+   const second=await pick('Rapid Fire — second target');
+   if(second){
+    const shot=await fire(second,'rapid-fire-finished');
+    if(shot.error)return fail(shot.error);
+    shots++;
+   }
+  }
+  finish=true;
+  render();mpScheduleState();return {shots};
  }finally{
-  if(hosted){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}
+  try{if(hosted&&finish)await command('FINISH_RAPID',{},h);}
+  finally{rapidFireInFlight=false;}
  }
 }
 function craftPlan(recipe,h){return R.craftPlan(recipe,heroInventory(h),lootById,owned(h,'LT159'))}
@@ -809,7 +848,7 @@ function renderCardTwinStrike1061(h,add,panel){
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  renderFirstForgeMasterCraft1061();
- const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
+ const h=controlledHero(),add=(label,fn,allowPending=false,allowRapid=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&!allowRapid);b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
  const forge=window.ascFirstForgeMasterCraft1061,swift=forge?.swiftTurn(g,h);
  if(swift)for(const move of forge.moves(g,h)){
   add(`Swift Craft → ${move.name} · ${actionCostLabel(move.cost)}`,async()=>{
@@ -874,7 +913,14 @@ function renderControls(){
  if(R.restriction(R.tile(g,h)))add('Unlock · 1 Action',()=>command('UNLOCK'));
  if(R.tile(g,h)?.interaction&&!R.tile(g,h).interactionResolved33621&&!R.restriction(R.tile(g,h)))add('Interact · 1 Action',()=>command('INTERACT'));
  if(owned(h,'LT026')&&R.restriction(R.tile(g,h)))add('Use Lockpick Set',()=>command('LOCKPICK',{},h));
- if(S(h).rapidPendingId)add('Finish Rapid Fire',()=>command('FINISH_RAPID'));
+ if(S(h).rapidPendingId){
+  const volley=S(h).rapidVolley1061;
+  if(volley?.shots===0){
+   const target=enemiesInWeaponRange(h).find(row=>row.en.roomEnemyId3301===volley.firstTarget);
+   if(target)add(`Retry Rapid Fire → ${target.en.name}`,()=>window.rapidFire33621(h),false,true);
+  }else if(volley?.shots===1)add('Resume Rapid Fire',()=>window.rapidFire33621(h),false,true);
+  add('Finish Rapid Fire',()=>command('FINISH_RAPID'),false,true);
+ }
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
  const crossbow=window.ascEnemyHeroAttack1074;
  const reloadableCrossbow=crossbow?.reloadableCrossbow(g,h);

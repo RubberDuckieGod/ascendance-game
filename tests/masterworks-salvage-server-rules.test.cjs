@@ -308,6 +308,7 @@ for(const {donor,material,rarity,wearer='Aldric',slot} of [
  {donor:'EQ030',material:'LT039',rarity:'Uncommon',slot:'Weapon'},
  {donor:'EQ040',material:'LT064',rarity:'Epic'},
  {donor:'EQ041',material:'LT039',rarity:'Epic'},
+ {donor:'EQ055',material:'LT039',rarity:'Rare',slot:'Weapon'},
  {donor:'EQ102',material:'LT064',rarity:'Rare'},
  {donor:'EQ106',material:'LT061',rarity:'Rare'},
  {donor:'EQ096',material:'LT069',rarity:'Rare'},
@@ -325,6 +326,11 @@ for(const {donor,material,rarity,wearer='Aldric',slot} of [
   let host;
   try{
    const port=await reservePort(),{game}=fixture(),file=path.join(dir,`${room}.json`);
+   if(donor==='EQ055'){
+    const finished={quest:'Q027',day:4,outcome:'Completed',event:'WE009'};
+    Object.assign(game.campaign,{questStatus:{Q027:'Completed'},history:[finished],lastQuestOutcome:finished,activeEvent:'WE009',currentQuest:'Q027'});
+    Object.assign(game.tiles['0,0'],{id:'L089',name:'High Forge',terrain:'Urban',traits:['Urban','Forge','Mountain'],revealed:true,visited:true});
+   }
    if(wearer!=='Aldric'){
     const opening=require('../public/quest-transition-rules-33626.js').starting(wearer);
     assert.ok(Object.values(opening.equipment).flat().includes(donor));

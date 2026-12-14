@@ -2595,6 +2595,11 @@ function ascendantStrikePlan(g,hero,enemy){
 }
 function encounterPiercingPlan(g,hero,target,attack,{object=false}={}){
  const weapon=g.equipped?.[hero]?.Weapon,rule=encounterPiercingWeapons[weapon],unit=body(g,hero);
+ if(weapon==='EQ056'&&!object&&target&&attack.isAttack===true&&attack.weaponAttack===true&&attack.weaponId===weapon&&
+    attack.owlbearBasic1061===true&&attack.attackerKind==='hero'&&!attack.grant&&!attack.equipmentRider1061){
+  const activation=S.heartseekerActivation1061(g,hero);
+  return activation?{weapon,activation,armor:effectiveEnemyArmor(g,target,attack)}:null;
+ }
  if(!rule||!target||object&&weapon!=='EQ128'||!party(g).includes(hero)||!(num(unit?.hp)>0)||
     !S.wearWeapon(g,hero,weapon)||attack.isAttack!==true||attack.equipmentRider1061||
     attack.attackerKind&&attack.attackerKind!=='hero')return null;
@@ -2616,7 +2621,7 @@ function encounterPiercingMath(plan,incoming,math){
  const {armor:remainingArmor,withoutBonus,minimum}=math||{};
  if(!Number.isSafeInteger(remainingArmor)||remainingArmor<0||remainingArmor>plan.armor||
     !Number.isSafeInteger(withoutBonus)||![0,1].includes(minimum)||Math.max(minimum,withoutBonus)!==incoming)return null;
- const ignored=plan.weapon==='EQ012'?remainingArmor:Number(remainingArmor===plan.armor&&remainingArmor>0);
+ const ignored=plan.weapon==='EQ012'?remainingArmor:plan.weapon==='EQ056'?Math.min(2,remainingArmor):Number(remainingArmor===plan.armor&&remainingArmor>0);
  return {...plan,remainingArmor,withoutBonus,minimum,ignored};
 }
 // Trusted attacks that calculate their own Armor use this before their damage floor.
@@ -2636,6 +2641,10 @@ function rememberEncounterPiercing(g,hero,plan,eventId){
  return true;
 }
 function recordEncounterPiercing(g,hero,plan,eventId,ignored,options){
+ if(plan?.weapon==='EQ056'){
+  if(S.takeHeartseeker1061(g,hero))log(options,`Heartseeker: ${hero} ignores ${ignored||0} Armor on this Attack.`);
+  return;
+ }
  if(!rememberEncounterPiercing(g,hero,plan,eventId))return;
  const name=encounterPiercingWeapons[plan.weapon].name;
  log(options,plan.weapon==='EQ012'?'Blade of Ascendance — Ascendant Strike: this Attack ignores all Armor and Resistance.':ignored?`${name}: ${hero} ignores 1 Armor on this Attack.`:`${name}: ${hero} spends the first qualifying Attack this Encounter.`);

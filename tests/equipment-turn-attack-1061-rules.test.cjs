@@ -347,3 +347,36 @@ test('EQ125 Guiding Light follows the same Enemy and another Hero, expires by Ro
  assert.equal(W.damageEnemy(direct,burned,1,{...attack('Aldric'),isAttack:false,damageType:'Fire'}).damage,1);
  assert.deepEqual(W.guidingLightTarget(direct,'Lyra',burned,attack('Lyra')),marked);
 });
+
+test('EQ056 Heartseeker uses one paid Basic across exact Armor and renews only on a new unmoved Hero activation',()=>{
+ const game=fixture('EQ056'),hero='Aldric';
+ const enemy={...structuredClone(W.C.get('E059')),enemyId:'E059',conditions:[]};
+ game.tiles['1,0'].enemies=[enemy];
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponId:'EQ056',weaponAttack:true,
+  owlbearBasic1061:true,ranged:true,melee:false,damageType:'Piercing',eventId:'heartseeker-physical-basic'};
+ const plan=(options=attack)=>W.encounterPiercingPlan(game,hero,enemy,options);
+ S.heroStart(game,hero,{token:'first-activation'});
+ const first=plan();assert.deepEqual(first,{weapon:'EQ056',activation:'first-activation',armor:3});
+ assert.equal(W.encounterPiercingMath(first,1,{remainingArmor:3,withoutBonus:-1,minimum:1}),null);
+ const exact=W.encounterPiercingMath(first,8,{armor:3,withoutBonus:8,minimum:1});
+ assert.equal(exact.ignored,2);
+ assert.equal(W.encounterPiercingMath(first,1,{armor:1,withoutBonus:1,minimum:1}).ignored,1);
+ assert.equal(plan({...attack,weaponId:'EQ048'}),null);
+ assert.equal(plan({...attack,owlbearBasic1061:false}),null);
+ assert.equal(plan({...attack,grant:{id:'outsider'}}),null);
+ assert.equal(plan({...attack,equipmentRider1061:true}),null);
+ game.conditions=['Disarmed'];assert.equal(plan(),null);game.conditions=[];
+ assert.deepEqual(plan(),first,'repeated previews do not spend Heartseeker');
+ assert.equal(W.damageEnemy(game,enemy,5,{...attack,encounterPiercing1061:exact}).damage,5);
+ assert.equal(plan(),null);
+ assert.equal(S.heartseekerActivation1061(JSON.parse(JSON.stringify(game)),hero),null);
+ const stale=structuredClone(game);delete stale.statusActivation33627.heartseekerUsed1061;
+ S.preserveHeartseeker1061(game,stale);
+ assert.equal(S.heartseekerActivation1061(stale,hero),null);
+ S.heroEnd(game,hero,{token:'first-activation'});assert.equal(plan(),null);
+ S.heroStart(game,hero,{token:'same-round-extra'});
+ assert.equal(game.round,2);assert.equal(plan()?.activation,'same-round-extra');
+ game.hero.x=1;assert.equal(W.heroMoved(game,hero,'0,0',{forced:true}),true);
+ assert.equal(plan()?.activation,'same-round-extra');
+ game.hero.x=0;assert.equal(W.heroMoved(game,hero,'1,0'),true);assert.equal(plan(),null);
+});

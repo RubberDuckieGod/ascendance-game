@@ -41,9 +41,6 @@
   function has(h,id){try{return typeof heroHasEquipped==='function'&&heroHasEquipped(h,id)}catch(_){return false}}
   function roundUsed(key){const s=S();return !!s&&s.roundUsed[key]===Number(g.round||0)}
   function useRound(key){const s=S();if(s)s.roundUsed[key]=Number(g.round||0)}
-  function movedThisTurn(h){const s=S();return !!s&&s.movedRound[h]===Number(g.round||0)}
-  function markMoved(h){const s=S();if(s)s.movedRound[h]=Number(g.round||0)}
-  function pos(h){try{return heroPos(h)}catch(_){return null}}
   function arcaneHere(h){return !!globalThis.extraArcaneHere?.(h)}
   function cardUsesWeapon(card){if(!card)return false;const cat=String(card.category||''),rules=String(card.rules||'');return /^Attack$/i.test(cat)||/\bmake (?:a|an|one|up to|two|three)?\s*Attack/i.test(rules)||/\bAttack with\b/i.test(rules)}
 
@@ -57,9 +54,8 @@
         c.notes.push(...dragonsteel.notes);
       }
     }
-    if(has(h,'EQ056')&&!movedThisTurn(h)){
-      if(!roundUsed(h+':EQ056:Heartseeker')){c.ignore+=2;c.notes.push('Heartseeker: ignore 2 Armor');useRound(h+':EQ056:Heartseeker')}
-    }
+    const heartseeker=!opt.basic&&window.ascStatusRules33627?.takeHeartseeker1061(g,h)||0;
+    if(heartseeker){c.ignore+=heartseeker;c.notes.push(`Heartseeker: ignore ${heartseeker} Armor`)}
     const checkedChannel=opt.card?.speed==='Action'&&opt.card?.uid&&g.phase==='Hero Phase'&&window.ascEnemyRuntime1074;
     if(!checkedChannel&&has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
       const b=arcaneHere(h)?2:1;c.bonus+=b;c.notes.push(`Channel +${b}${b===2?' (Arcane Location)':''}`);useRound(h+':EQ116:Channel');
@@ -76,14 +72,6 @@
     if(ctx?.notes?.length)log(`EQUIPMENT — ${label}: ${ctx.notes.join(' · ')}.`);
   }
 
-  // Movement tracking for Deadeye / Heartseeker.
-  if(typeof window.enterHeroLocation==='function'){
-    const old=window.enterHeroLocation;window.enterHeroLocation=function(h,x,y){const b=pos(h);const r=old.apply(this,arguments);const a=pos(h);if(b&&a&&(b.x!==a.x||b.y!==a.y))markMoved(h);return r};
-  }
-  if(typeof window.moveSeraphine==='function'){
-    const old=window.moveSeraphine;window.moveSeraphine=function(){const b=pos('Seraphine');const r=old.apply(this,arguments);const a=pos('Seraphine');if(b&&a&&(b.x!==a.x||b.y!==a.y))markMoved('Seraphine');return r};
-  }
-
   // Mark Hero Card resolution for the three legacy controllers.
   function wrapPlay(name,h){const old=window[name];if(typeof old!=='function')return;window[name]=function(card){const prev=window.__eqHeroCard33613;window.__eqHeroCard33613={hero:h,card};try{return old.apply(this,arguments)}finally{window.__eqHeroCard33613=prev}}}
   wrapPlay('playHandCard','Aldric');wrapPlay('playLyraCard','Lyra');wrapPlay('playSeraphineCard','Seraphine');
@@ -94,7 +82,7 @@
       const h=controlledHero();let q=null,before=null,ctx=null;
       const oc=window.chooseWeaponTarget,oa=window.activeAttackValue,oe=window.effArmor;
       if(typeof oc==='function')window.chooseWeaponTarget=function(){q=oc.apply(this,arguments);if(q?.en){before=q.en.hp;// The ordinary Basic calculator already includes Cinder Edge.
-        ctx=prepare(h,q.en,{isHeroCard:false,cinderAlreadyQuoted:typeof window.equipmentBasicAttackMods33612==='function'});}return q};
+        ctx=prepare(h,q.en,{basic:true,isHeroCard:false,cinderAlreadyQuoted:typeof window.equipmentBasicAttackMods33612==='function'});}return q};
       if(typeof oa==='function')window.activeAttackValue=function(){return oa.apply(this,arguments)+(ctx?.bonus||0)};
       if(typeof oe==='function')window.effArmor=function(en){return Math.max(0,oe.apply(this,arguments)-((q&&en===q.en)?(ctx?.ignore||0):0))};
       try{return old.apply(this,arguments)}finally{window.chooseWeaponTarget=oc;window.activeAttackValue=oa;window.effArmor=oe;if(q?.en&&before!=null)post(h,q.en,before,ctx,'Basic Attack')}

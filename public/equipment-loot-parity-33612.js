@@ -497,7 +497,7 @@ function dragonsteelAttack(hero,enemy){
 }
 
 function baseExtraAttackMods(h,c,q,forBasic=false){
- let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let moved=s.moveRound===G().round,melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
+ let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
  if(forBasic&&typeof globalThis.equipmentAttackContext321==='function'){let x=globalThis.equipmentAttackContext321(h,en)||{};bonus+=Number(x.bonus||0);ignore=Math.max(ignore,Number(x.ignore||0));post+=Number(x.post||0)}
  const statusRules=globalThis.ascStatusRules33627,attackId=globalThis.ascEnemyRuntime1074?.equipmentAttackId?.();
  if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
@@ -519,7 +519,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const deadeye=statusRules?.deadeye(G(),h)||0;
  if(deadeye){bonus+=deadeye;notes.push('Deadeye +2')}
  const equipmentSource=globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.();
- if(eq(h,'EQ056')&&!moved&&markOnce(h,'eq056ignore','round'))ignore=Math.max(ignore,2);
+ if(eq(h,'EQ056')&&(!forBasic||!globalThis.ascEnemyRuntime1074?.handles(en)))
+  ignore=Math.max(ignore,statusRules?.takeHeartseeker1061(G(),h)||0);
  if(eq(h,'EQ060'))ignore=99
  const firebolt=eq(h,'EQ062')&&(forBasic||c?.id==='BASIC-EQ'||c?.category==='Attack'&&
   /\b(?:make|suffers?) (?:a |one |1 )?basic Attack\b/i.test(c.rules||''));
