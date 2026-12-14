@@ -488,6 +488,17 @@
   if(id==='E124'&&receipt(p,'SunfallBrand',round(c)))remove(p,c,'SunfallBrand',target,['Guarded','Inspired']);
   return p;
  }
+ function veilStepBeforeAttack(c,target){
+  const p=plan(c),from=c.enemy.key;
+  if(eid(c.enemy)!=='E045'||p.state.specialStepUsed||num(p.state.attackCount)>0||!target||
+     !here(c,allHeroes(c)).length||c.blockers?.some(piece=>piece.key===from&&piece.hp>0)||
+     actionPlan(c,target).attacks.length)return p;
+  const reachable=heroes(c).filter(hero=>Number.isFinite(distance(c,from,hero.key)));
+  if(reachable.length===1&&reachable[0].id===target.id&&neighbors(c,from).includes(String(target.key))){
+   moveEnemy(p,c,'VeilStep',c.enemy,target.key,{ignoreEngagement:true,ignoreTerrain:true,specialStep:true,preAttackVeilStep:true});
+  }
+  return p;
+ }
  function afterAttack(c,target){
   const p=plan(c),id=eid(c.enemy),damageDone=num(c.attack?.damage??c.attack?.afterDamage),local=here(c,heroes(c)).filter(h=>h.id!==target?.id);
   p.state.attackCount=num(p.state.attackCount)+1;
@@ -831,7 +842,7 @@
   'E042 EtherealDrift:movement ColdTouch:afterDamage\n'+
   'E043 RaiseTheFallen:activationStart BoneWard:activationStart\n'+
   'E044 HollowChallenge:activationStart,attackMods TombGuard:defense\n'+
-  'E045 VeilStep:movement,unitMoved,afterAttack UnmakeCourage:afterDamage\n'+
+  'E045 VeilStep:veilStepBeforeAttack,movement,unitMoved,afterAttack UnmakeCourage:afterDamage\n'+
   'E046 VoiceOfTheCrown:attackMods CommandKneel:actionPlan\n'+
   'E047 ChooseTheVictim:phaseStart,attackMods SmokeAndMirrors:receivedDamage ExecutionersOpening:attackMods\n'+
   'E048 FirstMask:armor RitualPulse:activationStart ShatterFaith:actionPlan\n'+
@@ -922,5 +933,5 @@
   {id:'E036',clause:'HiddenBlade',decision:'First qualifying Attack is once per encounter because the printed clause supplies no shorter reset.'},
   {id:'timing',clause:'Unqualified active clauses',decision:'Active clauses without a printed timing execute once at activation start; an Attack is replaced only when the clause says instead, or expressly provides its alternative multiattack.'}
  ]);
- return Object.freeze({VERSION,source,contracts,interpretations,phaseStart,activationStart,actionPlan,attackMods,afterDamage,afterAttack,armor,attackPenalty,defense,redirectTarget,receivedDamage,movement,forcedMoveAllowed,objectiveDamage,objectiveAfterDamage,heroRecovery,heroEntry,heroActivationStart,unitMoved,statusApplication,afterApply,statusRemoved,enemyDefeat,heroDefeat,activationEnd,phaseEnd,encounterEnd,extraActivations,heroArmor,entryCost,pacifyAllowed,pieceEvent,pieceAction});
+ return Object.freeze({VERSION,source,contracts,interpretations,phaseStart,activationStart,actionPlan,attackMods,afterDamage,veilStepBeforeAttack,afterAttack,armor,attackPenalty,defense,redirectTarget,receivedDamage,movement,forcedMoveAllowed,objectiveDamage,objectiveAfterDamage,heroRecovery,heroEntry,heroActivationStart,unitMoved,statusApplication,afterApply,statusRemoved,enemyDefeat,heroDefeat,activationEnd,phaseEnd,encounterEnd,extraActivations,heroArmor,entryCost,pacifyAllowed,pieceEvent,pieceAction});
 });
