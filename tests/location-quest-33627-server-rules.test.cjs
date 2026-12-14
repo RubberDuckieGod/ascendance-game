@@ -2706,13 +2706,13 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
  const locations=authoredCampaignLocations('campaign56-3350.js','C56_LOCATIONS');
  const tile=id=>({...locations[id],enemies:[],visited:false,revealed:true,searchCount:0});
  const g=game(false);
- Object.assign(g,{activeHero:'Aldric',hero:{x:0,y:0},actions:5,tiles:{'0,0':{...tile('L174'),visited:true}},
+ Object.assign(g,{activeHero:'Aldric',hero:{x:0,y:0},actions:6,tiles:{'0,0':{...tile('L174'),visited:true}},
   pool:['L175','L177'].map(tile),lootDeck:['LT111'],searchDeck:[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}]});
  g.campaign={currentQuest:'Q051',activeEvent:'WE017',instanceId32537:'drowned-shrine-route',day:1,
   questStatus:{Q051:'Available'},c56Quest:{id:'Q051',flags:{revealed:{L174:true}},objectives:{}},history:[]};
- g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true},actions:{Aldric:5},startSeqByHero:{Aldric:1}};
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true},actions:{Aldric:6},startSeqByHero:{Aldric:1}};
  const cards=require('../public/encounter-deck-rules-33624.js').catalog(g);
- g.encDeck=['EN090','EN080'].map(id=>({...cards.find(card=>card.id===id),fixedSeverity:1}));
+ g.encDeck=['EN084','EN080'].map(id=>({...cards.find(card=>card.id===id),fixedSeverity:1}));
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-drowned-shrine-room-')),p=await port(),room='DROWNED-SHRINE',sockets=[];
  const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  let child;
@@ -2734,15 +2734,21 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
    assert.equal(encounter.data.result.pending.card.id,encounterId);
    const resolved=await explore('ENCOUNTER_RESOLVE',{encounterSerial33621:encounter.data.result.pending.encounterSerial33621});
    assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
-   const decline=await actor.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature,action:'decline'});
-   assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+   if(feature){
+    const decline=await actor.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature,action:'decline'});
+    assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+   }
   };
   assert.equal((await draw(0,'L177')).type,'EXPLORATION_COMMAND_REJECTED');
   assert.equal((await place('L177',-1,locations.L177.edges,'EXPLORE_DIRECT_PLACE')).type,'EXPLORATION_COMMAND_REJECTED');
-  assert.equal((await peer.canonical()).data.game.actions,5);
+  assert.equal((await peer.canonical()).data.game.actions,6);
   assert.equal((await draw(0,'L175')).data.result.pending.tile.id,'L175');
   assert.equal((await place('L175',-1)).type,'EXPLORATION_COMMAND_ACK');
-  await arrive(-1,'L175','EN090');
+  await arrive(-1,null,'EN084');
+  assert.equal(read().hero.y,0,'Cave Undertow sweeps the Hero back to Tidecave Mouth');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:0,y:-1}}]})).type,'HERO_COMMAND_ACK');
+  assert.equal(read().firstVisit1061.entries.L175.stage,'expired','Forced departure expires Muffle the Toll before reentry');
   const shrine=await draw(-1,'L177');
   assert.equal(shrine.type,'EXPLORATION_COMMAND_ACK',shrine.data.reason);
   assert.equal(shrine.data.result.pending.tile.id,'L177');

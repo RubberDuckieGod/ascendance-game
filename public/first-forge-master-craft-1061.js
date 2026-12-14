@@ -99,7 +99,7 @@
   if(!here||H.hasPending(game,hero)||firstVisit.blocking(game,hero)||extras.pending(game)||extras.moveBlocked(game,hero))return [];
   const unit=S.body(game,hero),available=Number(unit.actions||0)-Number(unit.attackOnlyActions||0);
   const legacyCost=(tile,status)=>Number(!!tile[status]&&!tile[`enemy${status.slice(3)}1074`]);
-  return H.ordinaryFreeMoves1061(game,hero).flatMap(row=>{
+  return H.ordinaryFreeMoves1061(game,hero,{caveInMove:true}).flatMap(row=>{
    const there=row.t,mirageKey=`${game.round}:${hero}:${row.key}`;
    const legacyMirage=game.campaign?.currentQuest!=='Q071'&&legacyCost(there,'c56Mirage')&&
     !game.campaign?.parity3360?.miragePaid?.[mirageKey];
@@ -130,7 +130,7 @@
   load('./tower-shield-1061.js','ascTowerShield1061').record(game,hero);
   S.recordMoveActions(game,hero,plan.moveActions);
   Object.assign(S.position(game,hero),{x,y});
-  W.heroMoved(game,hero,plan.from,{...context,arrowsMove:plan.arrows,vanguardMove:true});
+  W.heroMoved(game,hero,plan.from,{...context,arrowsMove:plan.arrows,caveInDeparture:plan.caveInDeparture,vanguardMove:true});
   H.entryPassives(game,[hero],tileKey,{entryChoices},{...context,actor:hero},hero);
   const entryReceipt=H.makeEntryReceipt(game,hero,tileKey,context);
   const message=`Swift Craft: ${hero} enters ${plan.name}${plan.cost?` for ${plan.cost} additional Action${plan.cost===1?'':'s'}`:''}.`;

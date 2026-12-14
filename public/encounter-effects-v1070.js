@@ -1938,8 +1938,8 @@ function resolve(current,p,choices={},env={}){
     if(n===0)gold(15);else materialOrGold([0,25,40,60][n],['','Common','Uncommon','Rare'][n],null,'forge-cache');
     break;
    }
-   case 'EN060':case 'EN075':case 'EN090':if(n===1){const pool=id==='EN090'?[actor]:all;for(const h of pool)discard(h,'omen-'+h,'No effect')}else if(n===2){for(const h of all){if(!discard(h,'omen-'+h,id==='EN060'?'Suffer 1 damage':'Lose Inspired')){if(id==='EN060')damage(h,1);else remove(h,'Inspired')}}}else if(n===3){all.forEach(h=>remove(h,id==='EN060'?'Inspired':'Guarded'));spawn({EN060:'E063',EN075:'E085',EN090:'E104'}[id])}break;
-   case 'EN105':{
+   case 'EN060':case 'EN075':if(n===1){for(const h of all)discard(h,'omen-'+h,'No effect')}else if(n===2){for(const h of all){if(!discard(h,'omen-'+h,id==='EN060'?'Suffer 1 damage':'Lose Inspired')){if(id==='EN060')damage(h,1);else remove(h,'Inspired')}}}else if(n===3){all.forEach(h=>remove(h,id==='EN060'?'Inspired':'Guarded'));spawn(id==='EN060'?'E063':'E085')}break;
+   case 'EN090':case 'EN105':{
     if(n===1)discard(actor,'omen-'+actor,'No effect');
     else if(n===2){
      if(!discard(actor,'omen-'+actor,'Lose Inspired'))remove(actor,'Inspired');
@@ -1960,13 +1960,13 @@ function resolve(current,p,choices={},env={}){
       const selected=env.crownWhispersReplies?.[hero]??'alternative';
       if(selected==='alternative'){remove(hero,'Inspired');continue}
       if(!discardOptions(hero).some(option=>option.value===selected)){
-       throw {error:'A chosen Crown Whispers card is no longer in its owner’s hand.'};
+       throw {error:'A chosen '+p.card.name+' card is no longer in its owner’s hand.'};
       }
       discard(hero,'omen-'+hero,'Lose Inspired');
      }
     }else if(n===3){
      all.forEach(hero=>remove(hero,'Guarded'));
-     spawn('E118');
+     spawn(id==='EN090'?'E104':'E118');
     }
     break;
    }
@@ -2174,7 +2174,7 @@ function resolve(current,p,choices={},env={}){
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
   if(masterCraft)masterCraft.finish(g,p,spawned.length?g.activeEncounter320.token:null);
   const heldCrossing=id==='EN021'&&n===3&&spawned.length>0;
-  const heldCombatCard=spawned.length>0&&(id===arrowsFromTrees||id===shamanicTotem||id===wolfRiderSweep||id===crossbowsAbove||id===quietCrownCell||id===saboteursCache||heldCrossing);
+  const heldCombatCard=spawned.length>0&&(id===arrowsFromTrees||id===shamanicTotem||id===wolfRiderSweep||id===crossbowsAbove||id===quietCrownCell||id===saboteursCache||id==='EN090'||heldCrossing);
   if(spawned.length&&(id==='EN007'||arrowsOfDead(id)||heldCombatCard)){
    const enemyIds=spawned.map(enemy=>enemy.roomEnemyId);
    const cartLootTags=id==='EN007'?t.enemies.filter(enemy=>enemyIds.includes(enemy.roomEnemyId3301))

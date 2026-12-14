@@ -9260,3 +9260,193 @@ test('EN030 Quiet Road from paid SD065 heals each Hero without earning the separ
    gold:live.gold,actions:live.actions,failedWriteRolledBack:true,replayed:true,rejoined:true}));
  }finally{for(const player of peers)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and WE020 restrictions', {timeout:35000}, async t=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/campaign56-3350.js'),'utf8');
+ const registry=source.split('\n').find(line=>line.startsWith('const C56_LOCATIONS='));
+ const locations=Object.fromEntries(JSON.parse(registry.slice(registry.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
+ const cases=[
+  {label:'Q057 paid Maelstrom Rim Arrival earns low-band Lore',quest:'Q057',event:'WE019',location:'L186',severity:1,entry:true},
+  {label:'Q057 Maelstrom Rim active Hero discards their own card',quest:'Q057',event:'WE019',location:'L186',severity:3,discard:true},
+  {label:'Q057 Maelstrom Rim active Hero chooses no effect',quest:'Q057',event:'WE019',location:'L186',severity:4},
+  {label:'Q057 Maelstrom Rim individual discard or loss resumes after rejoin',quest:'Q057',event:'WE019',location:'L186',severity:5,discard:true,lost:true},
+  {label:'Q057 Maelstrom Rim both Heroes select physically distinct discards',quest:'Q057',event:'WE019',location:'L186',severity:6,discard:true,peerDiscard:true},
+  {label:'Q057 Maelstrom Rim empty hands lose Inspired without an owner offer',quest:'Q057',event:'WE019',location:'L186',severity:6,emptyHands:true},
+  {label:'Q057 Maelstrom Rim holds E104 victory Lore',quest:'Q057',event:'WE019',location:'L186',severity:7,battle:true},
+  {label:'Q059 Abyssal Shelf remains a valid ordinary Sea test',quest:'Q059',event:'WE020',location:'L195',severity:1},
+  {label:'Q051 Bell Cavern does not qualify via Sea connections',quest:'Q051',event:'WE017',location:'L175',severity:1,blocked:'terrain'},
+  ...['L194','L196','L197','L198'].map(location=>({label:'Q059 WE020 suppresses '+location,quest:'Q059',event:'WE020',location,severity:1,blocked:'finale'})),
+  ...['L196','L197','L198'].map(location=>({label:'Q060 WE020 suppresses '+location,quest:'Q060',event:'WE020',location,severity:1,blocked:'finale'})),
+ ];
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en090-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(directory,{recursive:true,force:true});});
+ const ownerCard={id:'H001-001',name:'Shield Bash',uid:'en090-aldric-shield'};
+ const otherCard={id:'H002-001',name:'Quick Strike',uid:'en090-lyra-quick'};
+ for(const [index,row] of cases.entries()){
+  const game=fixture();
+  Object.assign(game.campaign,{instanceId32537:'en090-scope',currentQuest:row.quest,activeEvent:row.event,questStatus:{[row.quest]:'Available'},c5Doomtide:2});
+  const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN090');
+  assert.ok(printed);
+  Object.assign(game,{actions:3,conditions:['Inspired','Guarded'],heroHand:[ownerCard],heroDeck:[],heroDiscard:[],activeEncounter320:null,
+   tiles:{'0,0':{...locations[row.location],visited:true,revealed:true,enemies:[]}},partyLore1058:0,
+   encDeck:[{...printed,uid:'en090-original',fixedSeverity:row.severity}],encDiscard:[]});
+  game.lyra.actions=3;game.lyra.conditions=['Inspired','Guarded'];game.lyraHand=[otherCard];game.equipped.Aldric.Weapon='EQ008';
+  if(row.emptyHands){game.heroHand=[];game.lyraHand=[];}
+  if(row.entry)game.tiles={
+   '0,0':{...locations.L185,visited:true,revealed:true,enemies:[]},
+   '0,-1':{...locations.L186,visited:false,revealed:true,revealResolved:true,enemies:[]},
+  };
+  // A legal saved four-Action turn can pay for the real full-health Tempest Herald.
+  if(row.battle){
+   game.actions=4;game.lyra.actions=0;
+   game.roomAuthority3300={version:'3.36.21',turnProtocol:'room-turn-owner-v2',round:1,phase:'Hero Phase',
+    turnHero:'Aldric',started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},
+    actions:{Aldric:4,Lyra:0},activationSeq:1};
+  }
+
+  fs.writeFileSync(path.join(directory,`EN090-${index}.json`),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ }
+ child=await start(directory,port,{confirmListeningChild:true});
+ for(const [index,row] of cases.entries())await t.test(row.label,async()=>{
+  const room=`EN090-${index}`,file=path.join(directory,room+'.json');
+  const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  async function join(hero,token){
+   const player=await connect(port,room,hero);clients.push(player);
+   const start=player.send('JOIN',token?{rejoinToken3321:token}:{});
+   await player.wait(start,message=>message.type==='ROOM_STATE');
+   const credential=await player.wait(start,message=>message.type==='REJOIN_CREDENTIAL');
+   return {player,token:credential.data.token};
+  }
+  const owner=await join('Aldric'),ally=await join('Lyra');
+  const actor=owner.player;
+  let peer=ally.player;
+  if(!row.battle)assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  if(row.entry){
+   const pay=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+   assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+   const entered=await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:0,y:-1}}]});
+   assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+   assert.deepEqual([read().game.hero.x,read().game.hero.y,read().game.actions],[0,-1,2]);
+  }
+  const before=read();
+  const origin=row.entry?{x:0,y:-1,hero:'Aldric',firstVisitTileKey:'0,-1'}:{x:0,y:0,hero:'Aldric'};
+  const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'en090-draw',source:row.entry?'First Visit':'Travel',origin});
+  if(row.blocked){
+   assert.equal(opened.type,'EXPLORATION_COMMAND_REJECTED',opened.data.reason);
+   assert.match(opened.data.reason,row.blocked==='terrain'?/No eligible Travel Encounter/:/no random Travel Encounter/);
+   assert.deepEqual(read(),before);
+   return;
+  }
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  const pending=opened.data.result.pending;
+  assert.equal(pending.card.uid,'en090-original');
+  assert.equal(pending.severity,row.severity);
+  const choices=!row.emptyHands&&row.severity>=3&&row.severity<=6?{'omen-Aldric':row.discard?'0:'+ownerCard.uid:'alternative'}:{};
+  const command={id:'en090-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:choices};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  const privateKey=regionalEncounterEffects.crownWhispersPrivateKey;
+  const partisan=row.lost||row.peerDiscard;
+  if(partisan){
+   const illegal=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'en090-forge',
+    encounterChoices1070:{...choices,'omen-Lyra':'0:'+otherCard.uid}});
+   assert.equal(illegal.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(illegal.data.reason,/each Hero must make their own The Deep Looks Back choice/i);
+  }
+  const accepted=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+  if(partisan){
+   assert.equal(accepted.data.result.crownWhispersWaiting1061,true);
+   assert.equal(accepted.data.exploration.pendingByHero.Aldric.crownWhispers1061.recipients[0][privateKey],undefined);
+   const closed=once(peer.ws,'close');peer.close();await closed;
+   peer=(await join('Lyra',ally.token)).player;
+   const pendingFor=async client=>{
+    const at=client.send('REQUEST_EXPLORATION_STATE',{});
+    return (await client.wait(at,message=>message.type==='EXPLORATION_STATE')).data.pendingByHero.Aldric;
+   };
+   const offer=(await pendingFor(peer)).crownWhispers1061.recipients[0][privateKey];
+   assert.deepEqual(offer.options.map(option=>option.label),['Quick Strike','Lose Inspired']);
+   assert.equal(offer.options[0].value,'0:'+otherCard.uid);
+   const reply={id:'en090-lyra-answer',encounterSerial33621:pending.encounterSerial33621,
+    crownWhispersReply1061:{actor:'Aldric',token:offer.token,discard:row.lost?'alternative':offer.options[0].value}};
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply)).type,'EXPLORATION_COMMAND_REJECTED');
+   const held=read();
+   assert.deepEqual(held.game.encDiscard,[]);
+   assert.deepEqual(held.game.heroHand,[ownerCard]);
+   assert.deepEqual(held.game.lyraHand,[otherCard]);
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),held);
+   }finally{fs.rmdirSync(file+'.tmp');}
+   const settled=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply);
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply)).data.duplicate,true);
+  }
+  const peerState=(await peer.canonical()).data;
+  const game=peerState.game;
+  if(row.emptyHands){
+   assert.equal(accepted.data.result.crownWhispersWaiting1061,undefined);
+   assert.equal(peerState.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   assert.deepEqual([game.heroHand,game.lyraHand,game.heroDiscard,game.lyraDiscard],[[],[],[],[]]);
+   assert.deepEqual([statusRules.has(game,'Inspired'),statusRules.has(game.lyra,'Inspired')],[false,false]);
+   assert.equal(game.partyLore1058,1);
+   assert.equal(game.actions,before.game.actions);
+   assert.deepEqual(game.encDiscard.map(card=>card.uid),['en090-original']);
+   assert.deepEqual(read().game.encDiscard,game.encDiscard);
+   return;
+  }
+  assert.equal(game.actions,before.game.actions);
+  assert.equal(game.hp,before.game.hp);
+  assert.equal(game.lyra.hp,before.game.lyra.hp);
+  assert.deepEqual(game.heroHand,row.discard?[]:[ownerCard]);
+  assert.deepEqual(game.heroDiscard,row.discard?[ownerCard]:[]);
+  assert.deepEqual(game.lyraHand,row.peerDiscard?[]:[otherCard]);
+  assert.deepEqual(game.lyraDiscard,row.peerDiscard?[otherCard]:[]);
+  assert.equal(statusRules.has(game,'Guarded'),!row.battle);
+  assert.equal(statusRules.has(game.lyra,'Guarded'),!row.battle);
+  assert.equal(statusRules.has(game,'Inspired'),true);
+  assert.equal(statusRules.has(game.lyra,'Inspired'),!row.lost);
+  assert.deepEqual(game.encDeck,[]);
+  assert.deepEqual(game.encDiscard.map(card=>card.uid),row.battle?[]:['en090-original']);
+  assert.equal(game.partyLore1058,row.battle?0:1);
+  if(row.entry)assert.equal(game.tiles['0,-1'].visited,true);
+  const enemies=game.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>enemy.workbookId),row.battle?['E104']:[]);
+  if(!row.battle)return;
+  const uid=enemies[0].roomEnemyId3301;
+  const world=require('../public/enemy-world-v1074.js');
+  const html=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+  const equipment=JSON.parse(html.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+  const baseAttack=Number(html.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+  let damage=0;
+  for(let hit=0;hit<4;hit++){
+   const trial=structuredClone((await peer.canonical()).data.game);
+   const enemy=world.find(trial,uid)?.en;
+   if(!enemy||enemy.hp<=0)break;
+   const payment=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+   assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+   const weapon=equipment.find(item=>item.id===trial.equipped.Aldric.Weapon);
+   assert.equal(weapon.id,'EQ008');
+   const incoming=baseAttack+weapon.attack-Math.max(0,enemy.armor-2);
+   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId:'en090-attack-'+hit};
+   const beforeState=structuredClone(enemy.enemyState1074||{});
+   const outcome=world.damageEnemy(trial,enemy,incoming,attack);
+   const committed=await actor.rpc('COMBAT_COMMAND',null,{id:'en090-hit-'+hit,sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId:uid,hpDelta:-outcome.damage,remove:outcome.defeated}],
+    enemyEvents1074:[{enemyId:uid,incoming,afterDamage:outcome.damage,beforeState,attack}]});
+   assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+   damage+=outcome.damage;
+   const saved=read().game;
+   assert.deepEqual(saved.encDiscard.map(card=>card.uid),outcome.defeated?['en090-original']:[]);
+   assert.equal(saved.partyLore1058,outcome.defeated?1:0);
+  }
+  assert.equal(damage,enemies[0].hp);
+  const saved=(await peer.canonical()).data.game;
+  assert.deepEqual(saved.encDiscard.map(card=>card.uid),['en090-original']);
+  assert.equal(saved.partyLore1058,1);
+ });
+});

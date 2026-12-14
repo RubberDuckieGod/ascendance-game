@@ -34,7 +34,7 @@ function prepare(mode,withEmber) {
   if(quickShot){
     const concealed=enemy('Concealed follow-up',20,false);
     concealed.conditions=['Hidden'];
-    g.tiles['1,0'].enemies.push(concealed);
+    g.tiles['0,0'].enemies.push(concealed);
     g.tiles['1,0'].edges.N={open:false};
     g.tiles['1,-1']={...structuredClone(g.tiles['1,0']),edges:{S:1},
       enemies:[enemy('Follow-up behind a closed connection',20,false)]};
@@ -55,7 +55,7 @@ function state() {
   return {actions:r.actions,hand:r.hand.map(card=>card.uid),deck:r.deck.map(card=>card.uid),discard:r.discard.map(card=>card.uid),
     quarry:g.tiles['3,0'].enemies[0]?.hp??0,follow:g.tiles['1,0'].enemies[0]?.hp??0,second:g.tiles['2,0'].enemies[0]?.hp??0,beyond:g.tiles['4,0'].enemies[0]?.hp??0,
     barrier:g.tiles['3,0'].enemies[0]?.conditions.find(row=>row.name==='Barrier')?.remaining,
-    ...(g.tiles['1,-1']?{closed:g.tiles['1,-1'].enemies[0]?.hp,concealed:g.tiles['1,0'].enemies[1]?.hp}:{}),
+    ...(g.tiles['1,-1']?{closed:g.tiles['1,-1'].enemies[0]?.hp,concealed:g.tiles['0,0'].enemies.find(enemy=>enemy.name==='Concealed follow-up')?.hp}:{}),
     ballista:g.arcaneBallistaExhausted1061,ember,emberStock:g.lootDeck.filter(id=>id==='LT147').length,
     emberCopies:g.inventory.Rowan.find(row=>row.id==='LT147')?.qty??0,emberTarget:target?ascEnemyWorld1074.uid(g,target):null};
 }

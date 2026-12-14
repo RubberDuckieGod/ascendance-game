@@ -203,3 +203,44 @@ test('Authenticated Q015 escort earns one testimony that suppresses only the fir
   assert.equal(countTestimony(restored.data.game),1);assert.equal(readSuspicion(restored.data.game),1);
   assert.equal(restored.data.game.campaign.genericQuest.flags.testimonyIgnored,true);
  });
+
+test('L069 Back Alleys authentic Witness resolution saves the exact Hidden Hunter once after a failed write',
+ {timeout:20000},async t=>{
+  const sources=require('../public/party-resource-sources-v1058.js');
+  const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-l069-room-')),room='L069-WITNESS';
+  const file=path.join(dir,room+'.json'),clients=[];let host;
+  t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+  const checkpoint=escortSave(),g=checkpoint.game;
+  g.tiles={'0,0':{...tile('L069'),edges:{E:1}},'1,0':{...tile('L070'),edges:{W:1}}};
+  sources.spawn(g.tiles['0,0'],'E033');
+  // Save the low-result branch of the standard paid Witness entry before acknowledging it.
+  assert.equal(sources.witnessStart(g,'Aldric',g.hero,{x:1,y:0},()=>1)?.result,1);
+  g.hero={x:1,y:0};g.actions=2;
+  fs.writeFileSync(file,JSON.stringify({state:checkpoint}));
+  host=await launch(port,dir);
+  const alder=await connect(port,room,'Aldric'),lyra=await connect(port,room,'Lyra');clients.push(alder,lyra);
+  const view=state=>({actions:state.actions,resolved:state.partyResourceSources1058.witness.resolved,
+   used:state.partyResourceSources1058.backAlleysHidden1061,
+   enemies:state.tiles['0,0'].enemies.map(enemy=>({id:enemy.workbookId,uid:enemy.roomEnemyId3301,conditions:enemy.conditions}))});
+  const byAlder=state=>use(alder,state,'WITNESS_KEEP','keep-l069-hidden-hunter');
+  const before=await alder.game(),waiting=view(before);
+  assert.deepEqual(waiting.enemies.map(enemy=>enemy.conditions),[[]]);
+  assert.equal(waiting.resolved,false);
+  assert.match(refused(await use(lyra,before,'WITNESS_KEEP','foreign-l069-hunter'),'PARTY_LORE'),/Witness roll/i);
+  fs.mkdirSync(file+'.tmp');
+  assert.match(refused(await byAlder(before),'PARTY_LORE'),/could not be saved/i);
+  assert.deepEqual(view(await lyra.game()),waiting);
+  fs.rmdirSync(file+'.tmp');
+  const kept=accepted(await byAlder(before),'PARTY_LORE');
+  assert.deepEqual({result:kept.result,spawned:kept.spawned,actionsSpent:kept.actionsSpent},{result:1,spawned:1,actionsSpent:0});
+  const settled=view(await lyra.game());
+  assert.deepEqual(settled,{actions:waiting.actions,used:true,resolved:true,enemies:[waiting.enemies[0],
+   {id:'E033',uid:settled.enemies[1]?.uid,conditions:[{name:'Hidden',sourceId:'L069'}]}]});
+  assert.equal(typeof settled.enemies[1].uid,'string');
+  assert.notEqual(settled.enemies[1].uid,settled.enemies[0].uid);
+  assert.equal(accepted(await byAlder(await alder.game()),'PARTY_LORE').duplicate,true);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),settled);
+  lyra.ws.terminate();await once(lyra.ws,'close');
+  const rejoined=await connect(port,room,'Lyra',lyra.token);clients.push(rejoined);
+  assert.deepEqual(view(await rejoined.game()),settled);
+ });

@@ -200,3 +200,33 @@ for(const [actor,cardId,name] of [['Lucien','H015-006','Passing Strike'],['Cassi
   assert.match(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).error,/current healing passive/);
  });
 }
+
+for(const [actor,cardId,name] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']])
+ test(`SD058 ${name} quotes and settles only the paid voluntary Cave-In departure`,()=>{
+  const game=setup(),unit=game.heroRuntimeStates[actor]=R.body(game,hero);
+  game.activeHero=actor;game.partyHeroes=[actor];unit.actions=0;
+  unit.statusActivation33627={start:'cave-in-after-attack'};
+  const spent={id:cardId,uid:'paid-cave-in-strike',name,cost:1};
+  unit.hand=[];unit.discard=[spent];
+  game.equipped={[actor]:{Weapon:'EQ003'}};
+  const mine=game.tiles['0,0'];
+  Object.assign(mine,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true});
+  Object.assign(game.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern']});
+  const offer=()=>R.offerAttackMoveCard1061(game,actor,cardId,spent.uid,'attack-with-a-rubble-departure');
+  assert.equal(offer(),null);
+  unit.actions=1;
+  assert.deepEqual(R.attackMoveCardDestinations1061(game,actor,cardId).map(({key,cost,moveActions})=>
+   [key,cost,moveActions]),[['1,0',1,2]]);
+  const choice=offer();assert.ok(choice);
+  const declined=structuredClone(game);
+  assert.equal(R.resolveChoice(declined,actor,{choiceId:choice.id,tileKey:null}).declined,true);
+  assert.equal(R.body(declined,actor).actions,1);
+  assert.equal(declined.tiles['0,0'].rubbleSearch,true);
+  assert.equal(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).cost,1);
+  assert.deepEqual([unit.actions,unit.x,unit.discard[0].uid],[0,1,spent.uid]);
+  assert.equal(W.S.moveActionsUsed(game,actor),2);
+  assert.deepEqual(mine.traits,['Underground','Mine']);
+  for(const key of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(mine[key],undefined);
+  assert.match(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).error,/current healing passive/);
+ });

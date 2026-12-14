@@ -152,3 +152,27 @@ test('Swift Craft pays Difficult Terrain, rejects blocked routes and preserves n
  assert.equal(R.swiftTurn(game,'Aldric'),null);
  assert.ok(R.move(game,'Aldric',{...claim,tileKey:'0,0'}).error);
 });
+
+for(const ownsDifficulty of [true,false])test(`SD058 Swift Craft clears shared Rubble and ${ownsDifficulty?'Weak Supports terrain':'preserves other Difficult Terrain'}`,()=>{
+ const game=scenario(),pending=encounter(),mine={id:'L018',name:'Abandoned Mine',terrain:'Mine',visited:true,revealed:true,
+  traits:['Underground','Mine','Difficult Terrain'],rubble1058:1,rubbleSearch:true,
+  rubbleIntroducedDifficultTerrain1058:ownsDifficulty,edges:{E:true},enemies:[]};
+ game.tiles={'0,0':mine,'1,0':{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],
+  visited:true,revealed:true,edges:{W:true},enemies:[]}};
+ R.begin(game,pending);R.choose(game,'Aldric',pending,'swift');const token=enterCombat(game,pending);
+ game.tiles['1,0'].enemies=mine.enemies.splice(0);
+ R.finish(game,pending,token);game.activeHero='Aldric';
+ const claim=R.swiftTurn(game,'Aldric'),cost=ownsDifficulty?1:2;
+ game.actions=cost-1;
+ assert.deepEqual(R.moves(game,'Aldric'),[]);
+ assert.ok(R.move(game,'Aldric',{...claim,tileKey:'1,0'}).error);
+ assert.deepEqual(R.swiftTurn(game,'Aldric'),claim);
+ assert.equal(mine.rubbleSearch,true);
+ game.actions=cost;
+ assert.deepEqual(R.moves(game,'Aldric').map(row=>[row.tileKey,row.cost,row.moveActions]),[['1,0',cost,cost+1]]);
+ assert.equal(R.move(game,'Aldric',{...claim,tileKey:'1,0'}).cost,cost);
+ assert.deepEqual([game.hero.x,game.actions,W.S.moveActionsUsed(game,'Aldric')],[1,0,cost+1]);
+ assert.deepEqual(mine.traits,ownsDifficulty?['Underground','Mine']:['Underground','Mine','Difficult Terrain']);
+ for(const key of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(mine[key],undefined);
+ assert.ok(R.move(game,'Aldric',{...claim,tileKey:'0,0'}).error);
+});
