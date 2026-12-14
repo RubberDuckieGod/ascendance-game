@@ -1328,3 +1328,121 @@ gameTest('EQ108 blocked Poisoned native turn in a live Encounter grants Hidden b
   await info.attach('poisoned-vanish',{body:JSON.stringify({before,after:settled}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+function prepareDeepNestTravel(hosted){
+ const deck=g.equipmentDecks.Legendary,index=deck.indexOf('EQ008');
+ if(index<0)throw Error('Missing the stocked Dragonsteel Longsword.');
+ deck.splice(index,1);
+ addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+ g.equipped.Aldric.Weapon='EQ008';
+ (g.equippedInstances1061??={}).Aldric??={};
+ g.equippedInstances1061.Aldric.Weapon={id:'EQ008',instanceId:'deep-nest-native-dragonsteel'};
+ g.encDeck[0].uid='deep-nest-native-copy';
+ g.gold=37;g.campaign.c3Instability=hosted?6:5;
+ g.lootDeck=['LT001','LT041','LT117','LT031','LT031'];
+ if(hosted)addInventoryItem('Aldric','LT031','loot',10);
+ render();
+ return serializableGameState();
+}
+
+function deepNestTravelView(game=g){
+ const battle=Object.values(game.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN047');
+ const iron=hero=>(game.inventory[hero]||[]).filter(row=>row.kind==='loot'&&row.id==='LT031')
+  .reduce((sum,row)=>sum+Number(row.qty),0);
+ return {
+  gold:game.gold,position:ascEnemyWorld1074.key(game.hero),actions:game.actions,
+  encounter:game.activeEncounter320?.id??null,
+  roster:game.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemyId322(enemy),hp:enemy.hp,
+   max:enemy.max,identity:enemy.roomEnemyId3301})),
+  held:battle?{uid:battle.card?.uid??null,stage:battle.stage,ids:battle.enemyIds,
+   defeated:battle.defeatedIds,reward:battle.reward??null}:null,
+  stock:game.lootDeck.map(card=>typeof card==='string'?card:card.id),iron:[iron('Aldric'),iron('Lyra')],
+  deck:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),
+ };
+}
+
+for(const [severity,hosted] of [[2,false],[1,true]]){
+ gameTest(`EN047 ${hosted?'hosted':'solo'} paid Outer Mine entry and exact ${hosted?'material':'Gold'} reward`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='PAIDDEEPNEST'+Date.now()+Math.floor(Math.random()*100000),errors=[],sent=[];
+  const file=path.join(server.dir,room+'.json'),uid='deep-nest-native-copy';
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{const msg=JSON.parse(String(payload));
+    if(['HERO_COMMAND','EXPLORATION_COMMAND','COMBAT_COMMAND','MECHANICS_COMMAND'].includes(msg.type))sent.push(msg);
+   }catch{}
+  }));
+  const read=page=>page.evaluate(deepNestTravelView),save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const check=async snapshot=>{for(const page of pages)await expect.poll(()=>read(page)).toEqual(snapshot)};
+  const panel=page=>page.locator('#beastEncounterReward1061');
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const row={id:'EN047',quest:'Q027',event:'WE009',origin:'L097',site:'L095',remaining:['EN046'],earlier:'EN054'};
+   await actor.evaluate(prepareOmenTravel,{row,severity,hosted});
+   const state=await actor.evaluate(prepareDeepNestTravel,hosted);
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   const before={gold:37,position:'0,0',actions:3,encounter:null,roster:[],held:null,
+    stock:['LT001','LT041','LT117','LT031','LT031'],iron:[hosted?10:0,0],
+    deck:[uid,'omen-stock-EN046'],spent:['omen-prior-discard']};
+   await check(before);
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText('Deep Nest');
+   await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+   const p=hosted?save().explorationAuthority3305.pendingByHero.Aldric:await actor.evaluate(()=>pEnc);
+   expect(p).toMatchObject({card:{id:'EN047',uid},source:'First Visit',severity});
+   await check({...before,position:'1,0',actions:2,deck:['omen-stock-EN046']});
+   await resolve(actor);
+   await expect.poll(async()=>(await read(actor)).held?.stage).toBe('combat');
+   const opened=await read(actor),hp=hosted?11:10;
+   const {identity}=opened.roster[0];
+   expect(identity).toBeTruthy();
+   expect(opened).toEqual({...before,position:'1,0',actions:2,encounter:'EN047',deck:['omen-stock-EN046'],
+    roster:[{id:'E051',hp,max:hp,identity}],held:{uid,stage:'combat',ids:[identity],defeated:[],reward:null}});
+   await check(opened);
+   await expect(panel(actor)).toBeHidden();
+   await actor.locator('#attack').click();
+   const target=actor.getByRole('dialog',{name:'Choose attack target',exact:true});
+   if(await target.isVisible())await target.getByRole('button',{name:/^Shale Crawler\b/}).click();
+   const strike=encounterPicker(actor,'Dragonsteel Longsword — Dragon Strike');
+   await strike.getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
+   const ready={...opened,actions:1,encounter:null,roster:[],held:{...opened.held,stage:'ready',defeated:[identity]}};
+   await check(ready);
+   const nodule=actor.locator('dialog#firstVisitDialog1061[data-first-visit-feature1061="L095"][open]');
+   await nodule.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(nodule).toBeHidden();
+   await check(ready);
+   const gold=panel(actor).getByRole('button',{name:'Gain 25 Gold',exact:true});
+   const material=panel(actor).getByRole('button',{name:'Draw one source-matched Crafting Material',exact:true});
+   await expect(gold).toBeEnabled();await expect(material).toBeEnabled();
+   if(hosted){
+    await expect(panel(peer)).toBeHidden();
+    await material.click();
+    const picker=encounterPicker(actor,'Deep Nest');
+    await expect(picker.getByRole('button',{name:'Sir Aldric',exact:true})).toHaveCount(0);
+    await picker.getByRole('button',{name:'Lyra Nightshade',exact:true}).click();
+   }else await gold.click();
+   const reward=hosted?{choice:'loot',gold:0,lootIds:['LT031'],recipient:'Lyra'}:{choice:'gold',gold:25,lootIds:[]};
+   const settled={...ready,gold:before.gold+reward.gold,spent:[...before.spent,uid],
+    stock:hosted?before.stock.slice(0,-1):before.stock,iron:[before.iron[0],Number(hosted)],
+    held:{...ready.held,uid:null,stage:'resolved',reward}};
+   await check(settled);
+   await expect(panel(actor)).toBeHidden();
+   if(hosted){
+    expect(await actor.evaluate(deepNestTravelView,save().game)).toEqual(settled);
+    expect(sent.some(msg=>msg.type==='COMBAT_COMMAND'&&msg.data.changes?.some(change=>change.enemyId===identity&&change.remove===true))).toBe(true);
+    expect(sent.some(msg=>msg.type==='MECHANICS_COMMAND'&&msg.data.op==='CLAIM_BEAST_ENCOUNTER_1061'&&msg.data.recipient==='Lyra')).toBe(true);
+    await open(peer,server);await join(peer,room,'Lyra');await check(settled);
+   }else{
+    await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+    await check(settled);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('en047-paid-deep-nest-travel',{contentType:'application/json',
+    body:JSON.stringify({hosted,severity,before,opened,ready,settled})});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}

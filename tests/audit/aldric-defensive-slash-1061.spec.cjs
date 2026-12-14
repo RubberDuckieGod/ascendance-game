@@ -558,11 +558,18 @@ test('H001-004 native two-client last-Action Pommel Strike and its expiry agree 
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-function drivingFixture({online=false,blocked=false,protectedHit=false}={}){
- init('Q003',online?['Aldric','Lyra']:['Aldric']);
+function drivingFixture({online=false,blocked=false,protectedHit=false,tempo=null,secondHero=false}={}){
+ init('Q003',online||secondHero?['Aldric','Lyra']:['Aldric']);
  lobbyClose();
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.actions=2;
  g.heroHand=[{...ALDRIC_CARDS.find(row=>row.id==='H001-005'),uid:'physical-driving-assault'}];g.heroDeck=[];g.heroDiscard=[];
+ if(tempo){
+  const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ143');
+  if(index<0)throw Error('Expected the physical Common Duelist’s Token.');
+  stock.splice(index,1);
+  if(tempo==='worn')g.equipped.Aldric.Accessory.push('EQ143');
+  else addInventoryItem('Aldric','EQ143','equipment',1);
+ }
  const base=g.tiles['0,0'];
  const origin={...base,enemies:[],enc:false,visited:true,edges:{E:blocked?{blocked:true}:1}};
  const enemy=encounterEnemy320('E001');
@@ -642,6 +649,126 @@ test('H001-005 two room clients verify the last-Action Attack and its optional E
   for(const page of [actor,peer])await drivingCheck(page,{...entered,targets:[null,5],stage:'finished',turn:null});
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.drivingAssault1061.stage).toBe('finished');
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function drivingTempoView(game=g){
+ const W=ascEnemyWorld1074;
+ return {worn:game.equipped.Aldric.Accessory.includes('EQ143'),
+  carried:game.inventory.Aldric.filter(entry=>entry.id==='EQ143').reduce((sum,entry)=>sum+entry.qty,0),
+  receipt:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Aldric?.EQ143??null,
+  ready:W.starterAttackBonuses(game,'Aldric',game.tiles['1,0'].enemies[0],{isAttack:true,melee:true}).includes('EQ143')};
+}
+async function playDrivingAssaultTempo(browser,online,worn){
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room='DRIVINGTEMPO'+randomUUID().toUpperCase(),file=path.join(host.dir,room+'.json'),packets=[];
+ actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  try{const wire=JSON.parse(String(payload));if(wire.type==='COMBAT_COMMAND')packets.push(wire)}catch{}
+ }));
+ const read=page=>page.evaluate(drivingTempoView);
+ try{
+  await Promise.all([actor,peer].filter(Boolean).map(page=>open(page)));
+  const state=await actor.evaluate(drivingFixture,{online,tempo:worn?'worn':'carried'});
+  if(online){
+   fs.writeFileSync(file,JSON.stringify({room,state}));
+   await connect(actor,room,'Aldric');await connect(peer,room,'Lyra');
+  }
+  const before=await read(actor);
+  expect(before).toEqual({worn,carried:Number(!worn),receipt:null,ready:false});
+  await enterDriving(actor);
+  const entered={targets:[6,null],position:'1,0',actions:0,round:2,hand:false,discard:1,stage:'attack'};
+  await drivingCheck(actor,entered);
+  if(peer){
+   await drivingCheck(peer,entered);await expect(drivingPanel(peer)).toHaveCount(0);
+   await actor.reload({waitUntil:'domcontentloaded'});await connect(actor,room,'Aldric');
+  }else await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Driving Assault Tempo')));
+  await drivingCheck(actor,entered);
+  await expect.poll(()=>read(actor)).toEqual({...before,ready:worn});
+  await drivingPanel(actor).getByRole('button',{name:'Attack Goblin Raider · 6 Health',exact:true}).click();
+  await drivingCheck(actor,{stage:'enemyMove'});
+  const hit=await actor.evaluate(drivingView),after=await read(actor),damage=6-hit.targets[0];
+  expect(damage).toBeGreaterThan(0);
+  for(const page of [actor,peer].filter(Boolean))
+   await drivingCheck(page,{...entered,targets:[6-damage,null],stage:'enemyMove'});
+  if(!peer){
+   await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Driving Assault Tempo after the Attack')));
+   await drivingCheck(actor,{...entered,targets:[6-damage,null],stage:'enemyMove'});
+   expect(await read(actor)).toEqual(after);
+  }
+  await drivingPanel(actor).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();
+  for(const page of [actor,peer].filter(Boolean))
+   await drivingCheck(page,{...entered,targets:[null,6-damage],stage:'finished'});
+  const settled=await read(actor);
+  expect(settled.receipt).toEqual(after.receipt);
+  if(peer){
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(disk.drivingAssault1061.stage).toBe('finished');
+   expect(await actor.evaluate(drivingTempoView,disk)).toEqual(settled);
+   await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Lyra');
+   await drivingCheck(peer,{...entered,targets:[null,6-damage],stage:'finished'});
+   expect(await read(peer)).toEqual(settled);
+  }
+  const events=packets.flatMap(packet=>packet.data.enemyEvents1074??[]).filter(row=>row.attack?.drivingAssault1061);
+  if(online)expect(events).toMatchObject([{incoming:damage,afterDamage:damage,attack:{attackerId:'Aldric',equipmentCard1061:'H001-005'}}]);
+  return {before,entered,hit,after,settled,damage,events};
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+}
+for(const online of [false,true])test(`EQ143 ${online?'hosted':'solo'} Driving Assault uses Tempo on the paid last-Action Attack`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const carried=await playDrivingAssaultTempo(browser,online,false);
+ const worn=await playDrivingAssaultTempo(browser,online,true);
+ await info.attach('driving-assault-tempo-equipment-control',{contentType:'application/json',body:JSON.stringify({carried,worn})});
+ expect(worn.damage).toBe(carried.damage+1);
+ expect(carried.after.receipt).toBeNull();
+ expect(worn.after.receipt).toMatchObject({round:2,eventId:expect.any(String)});
+});
+
+
+function drivingSavedEnemyView(game=g){
+ const W=ascEnemyWorld1074;
+ return {round:game.round,actions:game.actions,phase:game.phase,hero:W.key(game.hero),stage:game.drivingAssault1061,
+  party:game.partyHeroes,lyraActions:game.lyra?.actions,lyraPassed:!!game.passedHeroes32521?.Lyra,
+  enemy:W.all(game,false).map(({key,en})=>({key,id:W.enemyId(en),uid:en.enemyUid1074,hp:en.hp,
+   activation:en.enemyState1074?.activationToken??null})),log:game.adventureLog.slice(0,8)};
+}
+for(const secondHero of [true,false])test(
+ `H001-005 final solo Driving Assault save ${secondHero?'retains the Push while Lyra can act':'resumes the Enemy Phase after the last Hero'}`,async({page},info)=>{
+ await open(page);await page.evaluate(drivingFixture,{secondHero});
+ await enterDriving(page);
+ await drivingCheck(page,{position:'1,0',actions:0,stage:'attack',targets:[6,null]});
+ await page.evaluate(()=>applyLoadedSave(buildSaveFile('Driving Assault held Attack')));
+ await drivingPanel(page).getByRole('button',{name:'Attack Goblin Raider · 6 Health',exact:true}).click();
+ await drivingCheck(page,{position:'1,0',actions:0,stage:'enemyMove',targets:[5,null]});
+ await drivingPanel(page).getByRole('button',{name:'Move Enemy to Woodland Clearing',exact:true}).click();
+ await drivingCheck(page,{position:'1,0',actions:0,stage:'finished',targets:[null,5]});
+ const before=await page.evaluate(drivingSavedEnemyView);
+ const file=await page.evaluate(()=>buildSaveFile('Finished Driving Assault'));
+ const serialized=await page.evaluate(drivingSavedEnemyView,file.state.game);
+ await page.evaluate(saved=>applyLoadedSave(saved),file);
+ const restored=await page.evaluate(drivingSavedEnemyView);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
+ await page.evaluate(saved=>{lobbySetMultiplayerControls('local','DRIVING-ASSAULT-SOLO','Aldric');lobbyClose();applyLoadedSave(saved)},file);
+ const fresh=await page.evaluate(drivingSavedEnemyView);
+ await info.attach('driving-assault-solo-push-save-phases',{contentType:'application/json',body:JSON.stringify({
+  secondHero,before,serialized,restored,fresh,
+ })});
+ const id=before.enemy[0].uid,expected={id:'E001',uid:id,hp:5};
+ for(const state of [before,serialized,restored,fresh]){
+  expect(state.enemy).toMatchObject([expected]);
+  expect(state.stage).toMatchObject({stage:'finished',enemyId:id});
+ }
+ for(const state of [before,serialized])expect(state.enemy).toEqual([{...expected,key:'2,0',activation:null}]);
+ for(const loaded of [restored,fresh]){
+  if(secondHero){
+   expect(loaded).toMatchObject({phase:'Hero Phase',round:2,lyraPassed:false,enemy:[{key:'2,0',activation:null}]});
+   expect(loaded.lyraActions).toBeGreaterThan(0);
+  }else{
+   expect(loaded.phase).toMatch(/^(Enemy|World) Phase$/);
+   expect(loaded.enemy[0]).toMatchObject({key:'1,0',activation:expect.stringContaining(':Enemy:'+id+':')});
+   expect(loaded.log.filter(line=>line==='Goblin Raider moves to Forest Path.')).toHaveLength(1);
+  }
+ }
 });
 
 function moveCardFixture({online,hero,cardId}){

@@ -14,10 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||card.id==='EN054'||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN054'].includes(card.id)||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -3530,4 +3530,114 @@ test('EN090 accepts the actual Abyssal terrain independently of World Event supp
  assert.deepEqual(abyssal.map(tile=>tile.id),['L198']);
  const terrain=require('../public/merchant-terrain-rules-33627.js');
  assert.equal(terrain.eligibleEncounterIndex([card('EN090')],abyssal[0],'Travel'),0);
+});
+
+test('EN047 Deep Nest admits only its Mine and Cavern draw, leaving skipped physical cards in order',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ const nest={...card('EN047'),uid:'deep-nest-physical'};
+ const deck=[nest,{...card('EN059'),uid:'forge-cache-physical'}];
+ assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:'Mine'}),0);
+ assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:'Cavern'}),0);
+ assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:'Forge'}),1);
+ assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:'Forest'}),-1);
+ assert.deepEqual(deck.map(row=>row.uid),['deep-nest-physical','forge-cache-physical']);
+});
+
+function deepNestCase(severity,heroes=2,instability=6){
+ const nest={...card('EN047'),uid:'deep-nest-physical'},game=fixture(nest);
+ game.campaign.activeEvent='WE009';
+ game.campaign.c3Instability=instability;
+ Object.assign(game.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});
+ if(heroes===1)game.partyHeroes=['Aldric'];
+ for(const hero of ['Kael','Mira'].slice(0,Math.max(0,heroes-2))){
+  game.partyHeroes.push(hero);
+  game.heroRuntimeStates[hero]={x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[]};
+ }
+ return {game,p:{...pending(nest,severity),source:'First Visit',firstVisitTileKey:'0,0'}};
+}
+const deepNestBattle=game=>Object.values(game[E.beastRewardKey]||{}).find(row=>row.cardId==='EN047');
+
+test('EN047 Deep Nest resolves each printed roster with ordinary party adjustment and only the first Critical Health bonus',()=>{
+ const rosters=[['E051'],['E051','E051'],['E052','E051'],['E052','E051','E051']];
+ for(const [band,printed] of rosters.entries())for(const heroes of [1,2,3,4])for(const instability of [5,6,8]){
+  const {game,p}=deepNestCase(band*2+1,heroes,instability);
+  const before=structuredClone(game),out=E.resolve(game,p,{},env);
+  assert.ok(out.game,out.error);
+  assert.deepEqual(game,before);
+  assert.deepEqual(out.game.encDiscard,[]);
+  const enemies=out.game.tiles['0,0'].enemies,roster=printed.slice();
+  if(heroes===1&&roster.length>1)roster.pop();
+  if(heroes>2)roster.push(...Array(heroes-2).fill('E051'));
+  assert.deepEqual(enemies.map(unit=>unit.workbookId),roster);
+  assert.deepEqual(enemies.map(({hp,max})=>[hp,max]),roster.map((id,index)=>{
+   const health=(id==='E052'?18:10)+Number(index===0&&instability>=6);
+   return [health,health];
+  }));
+  const battle=deepNestBattle(out.game);
+  assert.equal(battle.card.uid,'deep-nest-physical');
+  assert.equal(battle.stage,'combat');
+  assert.deepEqual(battle.enemyIds,enemies.map(unit=>unit.roomEnemyId3301));
+  assert.equal(new Set(battle.enemyIds).size,enemies.length);
+  assert.equal(out.game.activeEncounter320.severity,p.severity);
+  assert.match(E.resolve(out.game,p,{},env).error,/already resolved/);
+ }
+ const {game,p}=deepNestCase(2);
+ for(const change of [{terrain:'Forest'},{faceDown:true},{revealed:false}]){
+  const invalid=structuredClone(game);
+  Object.assign(invalid.tiles['0,0'],change);
+  assert.match(E.resolve(invalid,p,{},env).error,/revealed Mine or Cavern/);
+ }
+ assert.match(E.resolve(game,{...p,origin:{x:1,y:0}},{},env).error,/revealed Mine or Cavern/);
+});
+
+test('EN047 Deep Nest waits for exact defeats before the one stocked material or 25 Gold choice',()=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const {game,p}=deepNestCase(3),stock=['LT001','LT041','LT117','LT031','LT031'];
+ game.lootDeck=stock.slice();
+ game.inventory.Aldric.push({kind:'loot',id:'LT031',key:'loot:LT031',qty:10});
+ const open=()=>{
+  const out=E.resolve(game,p,{},env);
+  assert.ok(out.game,out.error);
+  return out.game;
+ };
+ const state=open(),battle=deepNestBattle(state),claim={id:'nest-claim',receipt:battle.id,choice:'loot',recipient:'Rowan'};
+ assert.match(E.claimBeastReward(state,'Aldric',claim).error,/No Encounter reward is ready/);
+ const defeat=(g,id)=>{
+  const unit=world.find(g,id).en;
+  assert.equal(world.damageEnemy(g,unit,unit.hp).defeated,true);
+ };
+ defeat(state,battle.enemyIds[0]);
+ assert.deepEqual(E.settleBeastRewards(state),[]);
+ assert.equal(battle.stage,'combat');
+ assert.equal(state.gold,100);
+ assert.deepEqual(state.lootDeck,stock);
+ defeat(state,battle.enemyIds[1]);
+ E.settleBeastRewards(state);
+ assert.equal(battle.stage,'ready');
+ assert.deepEqual(state.encDiscard,[]);
+ assert.deepEqual(E.beastRewardOffers(state,'Aldric'),[
+  {id:battle.id,name:'Deep Nest',gold:25,loot:true,recipients:['Rowan'],lootLabel:'Draw one source-matched Crafting Material'},
+ ]);
+ assert.match(E.claimBeastReward(state,'Rowan',claim).error,/No Encounter reward is ready/);
+ assert.match(E.claimBeastReward(state,'Aldric',{...claim,recipient:'Aldric'}).error,/source-matched Crafting Material/);
+ const material=structuredClone(state),earned=E.claimBeastReward(material,'Aldric',claim,{random:()=>0.99});
+ assert.deepEqual(earned.beastReward.lootIds,['LT031']);
+ assert.equal(earned.beastReward.recipient,'Rowan');
+ assert.equal(material.gold,100);
+ assert.deepEqual(material.lootDeck,['LT001','LT041','LT117','LT031']);
+ assert.deepEqual(material.inventory.Rowan,[{kind:'loot',id:'LT031',key:'loot:LT031',qty:1}]);
+ assert.deepEqual(material.encDiscard.map(row=>row.uid),['deep-nest-physical']);
+ assert.match(E.claimBeastReward(material,'Aldric',claim).error,/No Encounter reward is ready/);
+ const gold=structuredClone(state);
+ assert.equal(E.claimBeastReward(gold,'Aldric',{...claim,choice:'gold',recipient:undefined}).beastReward.gold,25);
+ assert.equal(gold.gold,125);
+ assert.deepEqual(gold.lootDeck,stock);
+ assert.deepEqual(gold.encDiscard.map(row=>row.uid),['deep-nest-physical']);
+ const disappeared=open();
+ disappeared.tiles['0,0'].enemies=[];
+ E.settleBeastRewards(disappeared);
+ assert.equal(deepNestBattle(disappeared).stage,'resolved');
+ assert.deepEqual(E.beastRewardOffers(disappeared,'Aldric'),[]);
+ assert.equal(disappeared.gold,100);
+ assert.deepEqual(disappeared.lootDeck,stock);
 });
