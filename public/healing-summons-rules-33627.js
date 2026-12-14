@@ -2411,7 +2411,10 @@ function playCard(g,h,args={},context={}){
  }
  if(args.cardId==='H016-018'){
   const {enemy,id,locationKey,distance}=plan.target;
-  const rooted=enemyRules1074().applyRooted1061(g,enemy,card.id,{...context,nextActivation:true});
+  const enemyRules=enemyRules1074();
+  const rooted=enemyRules.applyRooted1061(g,enemy,card.id,{...context,nextActivation:true});
+  if(rooted.applied&&enemyRules.recordSpiritMark(g,h,enemy))
+   log(g,`Carved Totem — Spirit Mark: the next Attack against ${enemy.name} this Round gains +1 Attack.`,context);
   log(g,rooted.applied?`Spirit Snare: ${enemy.name} gains Rooted until the end of its next activation.`:
    `Spirit Snare: ${enemy.name} is protected from Rooted.`,context);
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,enemyId:id,locationKey,distance,...rooted,enemyChanged1074:true});

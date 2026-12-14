@@ -14,7 +14,7 @@ async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(serve
 function fixture(kind){
  const totemTrial=['totem','totemBounds','totemChoices','grandTotem'].includes(kind);
  const party=kind==='ashaSupport'?['Asha','Aldric','Rowan']:kind==='stand'?['Aldric','Mira']:
-  totemTrial||kind==='inspector'||kind==='ashaWalkSnare'?['Asha','Aldric']:
+  totemTrial||kind==='inspector'||['ashaWalkSnare','eq141SpiritMark'].includes(kind)?['Asha','Aldric']:
   kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
@@ -59,6 +59,18 @@ function fixture(kind){
   const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:prior.uid});
   if(placed.error)throw Error(placed.error);
   Object.assign(asha,{x:0,hp:5,actions:3});Object.assign(rowan,{x:2,hp:4});g.hp=7;
+ }
+ if(kind==='eq141SpiritMark'){
+  const asha=runtimeHeroState('Asha'),cards=[...asha.hand,...asha.deck,...asha.discard];
+  const snare=cards.filter(card=>card.id==='H016-018');
+  if(snare.length!==1||g.equipped.Asha?.Weapon!=='EQ124'||!g.equipped.Asha.Accessory?.includes('EQ141'))
+   throw Error('Asha started without the exact Spirit Snare, Oak Quarterstaff, or Carved Totem');
+  asha.hand=snare;
+  asha.deck=cards.filter(card=>card.uid!==snare[0].uid);
+  asha.discard=[];
+  g.tiles['1,0'].enemies=['Marked Raider','Unmarked Raider'].map(name=>({
+   ...encounterEnemy320('E001'),name,hp:12,max:12,armor:1,conditions:[],
+  }));
  }
  if(kind==='ashaWalkSnare'){
   const asha=runtimeHeroState('Asha'),all=[...asha.hand,...asha.deck,...asha.discard];
@@ -183,8 +195,14 @@ function fixture(kind){
   startSeqByHero:{Asha:0,Aldric:0},actions:{Asha:0,Aldric:0}});
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return {save,party};
 }
-async function setup(browser,kind,multi){
- const contexts=[],pages=[];for(let i=0;i<(multi?2:1);i++){const c=await browser.newContext();contexts.push(c);const page=await c.newPage();pages.push(page);await open(page)}
+async function setup(browser,kind,multi,observeOwner){
+ const contexts=[],pages=[];
+ for(let i=0;i<(multi?2:1);i++){
+  const c=await browser.newContext();contexts.push(c);
+  const page=await c.newPage();pages.push(page);
+  if(i===0)observeOwner?.(page);
+  await open(page);
+ }
  const code='SUPPORT'+Date.now()+Math.floor(Math.random()*100000),{save,party}=await pages[0].evaluate(fixture,kind);
  const immediate=kind==='deathsPatienceWard'||kind==='deathsPatienceSnare';
  if(multi){
@@ -1028,5 +1046,104 @@ test('Two clients: open Servant Assault target choices close when Mordren passes
   await expect(attack).toBeHidden();
   for(const page of room.pages)expect(await read(page)).toEqual(before);
   expect(await actor.evaluate(()=>supportPackets.filter(row=>row.data?.result?.cardId==='H014-005'))).toEqual([]);
+ }finally{await room.close()}
+});
+
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ141 paid Spirit Snare marks the named Enemy for the next Oak Quarterstaff Attack`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const outgoing=[];
+ const observeOwner=multi?page=>page.on('websocket',socket=>{
+  socket.on('framesent',frame=>{
+   const payload=String(frame.payload);
+   if(!payload.startsWith('{'))return;
+   const packet=JSON.parse(payload);
+   if(packet.type==='TURN_COMMAND'||packet.type==='COMBAT_COMMAND')outgoing.push(packet);
+  });
+ }):undefined;
+ const room=await setup(browser,'eq141SpiritMark',multi,observeOwner),[actor,ally]=room.pages;
+ const view=(game=g)=>{
+  const asha=game.heroRuntimeStates.Asha;
+  return {round:game.round,actions:asha.actions,weapon:game.equipped.Asha.Weapon,accessories:game.equipped.Asha.Accessory,
+   hand:asha.hand.filter(card=>card.id==='H016-018').map(card=>card.uid),
+   discard:asha.discard.filter(card=>card.id==='H016-018').map(card=>card.uid),
+   mark:game.enemyRules1074?.receipts?.spiritMark1061?.Asha??null,
+   enemies:Object.fromEntries(game.tiles['1,0'].enemies.map(enemy=>[enemy.name,{
+    id:enemy.roomEnemyId3301||enemy.enemyUid1074||null,hp:enemy.hp,conditions:enemy.conditions||[],
+   }]))};
+ };
+ const read=page=>page.evaluate(view);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ const expectedDamage=(name,bonus)=>actor.evaluate(({name,bonus})=>{
+  const game=structuredClone(g),enemy=game.tiles['1,0'].enemies.find(row=>row.name===name);
+  const attack={isAttack:true,attackerId:'Asha',attackerKind:'hero',weaponAttack:true,melee:true,ranged:false,equipmentBasic1061:'EQ124'};
+  const value=ascEnemyHeroAttack1074.resolve(game,'Asha',{key:'1,0'},{enemy}).attackValue;
+  const withoutBonus=value-ascEnemyWorld1074.effectiveEnemyArmor(game,enemy,attack);
+  return {withoutBonus,damage:Math.max(1,withoutBonus+bonus)};
+ },{name,bonus});
+ const snare=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Spirit Snare · 1',exact:true});
+ const snareTarget=actor.getByRole('dialog',{name:'Spirit Snare: choose an Enemy',exact:true});
+ const attackTargets=actor.getByRole('dialog',{name:'Choose attack target',exact:true});
+ const errors=[];
+ actor.on('pageerror',error=>errors.push(error.message));
+ try{
+  const marked='Marked Raider',unmarked='Unmarked Raider';
+  // Materialize stable solo UIDs before the proof observes the same physical figures across load.
+  await actor.evaluate(()=>ascEnemyWorld1074.all(g));
+  const before=await read(actor),[cardUid]=before.hand;
+  expect(before).toMatchObject({round:3,actions:3,weapon:'EQ124',accessories:expect.arrayContaining(['EQ141']),
+   hand:[expect.stringMatching(/^H016-018/)],discard:[],mark:null,
+   enemies:{[marked]:{hp:12,conditions:[]},[unmarked]:{hp:12,conditions:[]}}});
+  await snare.click();
+  await expect(snareTarget.getByRole('button',{name:/^Unmarked Raider at /})).toBeVisible();
+  await snareTarget.getByRole('button',{name:/^Marked Raider at /}).click();
+  const rooted=structuredClone(before);
+  rooted.actions=2;rooted.hand=[];rooted.discard=[cardUid];rooted.enemies[marked].conditions=['Rooted'];
+  rooted.mark={round:3,enemyId:rooted.enemies[marked].id,used:false};
+  await check(rooted);
+  const chooseAttack=async name=>{
+   await actor.locator('#attack').click();
+   await attackTargets.getByRole('button',{name,exact:true}).click();
+  };
+  const ordinary=await expectedDamage(unmarked,0);
+  await chooseAttack(unmarked);
+  const retained=structuredClone(rooted);
+  retained.actions=1;retained.enemies[unmarked].hp-=ordinary.damage;
+  await check(retained);
+  if(ally){
+   ally.removeAllListeners('dialog');await open(ally);
+   await ally.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');if(!mpConnected())mpConnect()},room.code);
+   await ally.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await check(retained);
+  const next=await expectedDamage(marked,1);
+  expect(next.damage).toBe(Math.max(1,next.withoutBonus)+1);
+  await chooseAttack(marked);
+  const settled=structuredClone(retained);
+  settled.actions=0;settled.enemies[marked].hp-=next.damage;settled.mark.used=true;
+  await check(settled);
+  let roomReceipts;
+  if(ally){
+   expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(settled);
+   roomReceipts={
+    paid:outgoing.filter(packet=>packet.type==='TURN_COMMAND'&&packet.data.reason==='equipment-basic-attack-payment').map(packet=>packet.data.delta),
+    attacks:outgoing.filter(packet=>packet.type==='COMBAT_COMMAND').flatMap(packet=>packet.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.equipmentBasic1061==='EQ124'),
+    snare:await actor.evaluate(()=>supportPackets.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+     packet.data?.result?.cardId==='H016-018')?.data.result),
+   };
+   expect(roomReceipts.paid).toEqual([-1,-1]);
+   expect(roomReceipts.attacks).toHaveLength(2);
+   expect(roomReceipts.attacks[0].enemyId).toBe(before.enemies[unmarked].id);
+   expect(roomReceipts.attacks[0].attack.spiritMark1061).toBeUndefined();
+   expect(roomReceipts.attacks[1]).toMatchObject({enemyId:before.enemies[marked].id,afterDamage:next.damage,
+    attack:{spiritMark1061:{round:3,enemyId:before.enemies[marked].id,math:{minimum:1,withoutBonus:next.withoutBonus}}}});
+   expect(roomReceipts.snare).toMatchObject({cardUid,cost:1,enemyId:before.enemies[marked].id,applied:true});
+  }
+  expect(errors).toEqual([]);
+  await info.attach('eq141-spirit-mark-paid-basic',{body:JSON.stringify({mode:multi?'hosted':'solo',before,rooted,retained,settled,ordinary,next,roomReceipts,errors}),
+   contentType:'application/json'});
  }finally{await room.close()}
 });

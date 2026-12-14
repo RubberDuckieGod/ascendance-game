@@ -271,7 +271,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -2651,4 +2651,95 @@ for(const [hero,cardId,name,weapon,field,receipt] of [
    [receipt,2,[`${cardId}-1`,`${cardId}-0`]]);
   t.diagnostic(JSON.stringify({cardId,weapon,field,receipt,costs:[first.data.result.cost,second.data.result.cost]}));
  }finally{await r.close()}
+});
+
+
+function spiritMarkFixture(game){
+ game.partyHeroes=['Asha','Aldric'];
+ game.activeHero='Asha';
+ game.levels.Asha=1;
+ game.equipped.Asha={Weapon:'EQ124',Accessory:['EQ137','EQ141']};
+ game.inventory.Asha=[];
+ game.heroRuntimeStates.Asha={hp:8,maxHp:9,x:0,y:0,actions:3,conditions:[],discard:[],
+  hand:[{id:'H016-018',uid:'named-spirit-snare',name:'Spirit Snare',cost:1,speed:'Action',category:'Utility'}],
+  deck:[{id:'H016-001',uid:'asha-opening-one'},{id:'H016-002',uid:'asha-opening-two'}]};
+ Object.assign(game.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']});
+ Object.assign(game.tiles['1,0'],{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest']});
+ game.tiles['1,0'].enemies=['Marked Raider','Unmarked Raider'].map(name=>({id:'E001',name,hp:12,maxHp:12,armor:1,conditions:[]}));
+}
+
+test('actual room: EQ141 paid Spirit Snare and Quarterstaff spend one mark against the actual Enemy through rejoin',{timeout:20000},async t=>{
+ const W=require('../public/enemy-world-v1074.js'),r=await room({spiritMark:true}),{a,b}=r;
+ const save=path.join(r.dir,r.name+'.json');
+ const view=g=>({mark:g.enemyRules1074?.receipts?.spiritMark1061?.Asha,
+  enemies:g.tiles['1,0'].enemies.map(e=>({id:e.roomEnemyId3301,hp:e.hp,conditions:e.conditions||[]})),
+  actions:g.heroRuntimeStates.Asha.actions,discard:uids(g.heroRuntimeStates.Asha.discard)});
+ const read=async client=>view((await client.canonical()).data.game);
+ const saved=()=>view(JSON.parse(fs.readFileSync(save,'utf8')).state.game);
+ let resumed;
+ try{
+  const started=await read(a),[target,other]=started.enemies;
+  const args={cardId:'H016-018',cardUid:'named-spirit-snare',enemyId:target.id};
+  assert.equal((await b.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',args)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,cardUid:'foreign-snare'})).type,'MECHANICS_COMMAND_REJECTED');
+  const snare=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',args);
+  assert.equal(snare.type,'MECHANICS_COMMAND_ACK',snare.data.reason);
+  assert.equal(snare.data.result.cost,1);
+  assert.equal(snare.data.result.applied,true);
+  const afterSnare={...started,mark:{round:1,enemyId:target.id,used:false},discard:[args.cardUid],actions:started.actions-1,
+   enemies:[{...target,conditions:['Rooted']},other]};
+  assert.deepEqual(await read(b),afterSnare);
+  assert.deepEqual(saved(),afterSnare);
+  const attack=(target,change=0,receipt)=>async (client,id)=>{
+   const latest=(await client.canonical()).data.game,enemy=latest.tiles['1,0'].enemies.find(e=>e.roomEnemyId3301===target);
+   const primary={eventId:id+'-hit',attackerId:'Asha',attackerKind:'hero',isAttack:true,weaponAttack:null,melee:true,ranged:false,
+    equipmentBasic1061:'EQ124',damageType:'Physical',...(receipt?{spiritMark1061:receipt}:{})};
+   return client.rpc('COMBAT_COMMAND','',{id,changes:[],sourceHash1074:W.C.source.sha256,
+    enemyEvents1074:[{enemyId:target,incoming:2,afterDamage:2+change,beforeState:clone(enemy.enemyState1074||{}),attack:primary}]});
+  };
+  const quote={round:1,enemyId:target.id,math:{minimum:1,withoutBonus:2}};
+  assert.equal((await attack(target.id,1,quote)(a,'spirit-mark-unpaid')).type,'COMBAT_COMMAND_REJECTED');
+  async function pay(client){
+   const paid=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'equipment-basic-attack-payment'});
+   assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  }
+  await pay(a);
+  assert.equal((await attack(other.id,1,quote)(a,'spirit-mark-wrong-target')).type,'COMBAT_COMMAND_REJECTED');
+  const wrong=await attack(other.id)(a,'normal-unmarked-attack');
+  assert.equal(wrong.type,'COMBAT_COMMAND_ACK',wrong.data.reason);
+  const afterWrong={...afterSnare,actions:afterSnare.actions-1,enemies:[afterSnare.enemies[0],{...other,hp:other.hp-2}]};
+  assert.deepEqual(await read(b),afterWrong);
+  const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const pending=once(a.ws,'close');a.close();await pending;
+  resumed=await client(r.p,r.name,'Asha');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+  assert.deepEqual(await read(resumed),afterWrong);
+  const turn=await resumed.turn();
+  if(turn.turnHero!=='Asha'){
+   const claim=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  }
+  await pay(resumed);
+  const finalAttack=attack(target.id,1,quote);
+  fs.mkdirSync(save+'.tmp');
+  try{
+   const failure=await finalAttack(resumed,'spirit-mark-paid');
+   assert.equal(failure.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(failure.data.reason,/could not be saved/i);
+  }finally{fs.rmdirSync(save+'.tmp');}
+  const afterPay={...afterWrong,actions:afterWrong.actions-1};
+  assert.deepEqual(await read(b),afterPay);
+  assert.deepEqual(saved(),afterPay);
+  const hit=await finalAttack(resumed,'spirit-mark-paid');
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+  const settled={...afterPay,mark:{...quote,used:true},enemies:[{...afterWrong.enemies[0],hp:target.hp-3},afterWrong.enemies[1]]};
+  delete settled.mark.math;
+  assert.deepEqual(await read(b),settled);
+  assert.deepEqual(saved(),settled);
+  const replay=await finalAttack(resumed,'spirit-mark-paid');
+  assert.equal(replay.type,'COMBAT_COMMAND_ACK',replay.data.reason);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(await read(resumed),settled);
+  t.diagnostic(JSON.stringify({started,afterSnare,afterWrong,settled,replay:replay.data.duplicate}));
+ }finally{resumed?.close();await r.close()}
 });

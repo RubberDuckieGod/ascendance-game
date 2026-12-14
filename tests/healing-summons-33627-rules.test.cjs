@@ -1633,3 +1633,61 @@ for(const [enemyId,wand,marked] of [
  assert.match(R.playCard(g,'Rowan',args).error,/acting Hero’s hand/);
  assert.equal(rowan.actions,1);
 });
+
+
+test('EQ141 earned Spirit Snare marks one physical Enemy, survives load, and spends on the paid Quarterstaff target',()=>{
+ const W=require('../public/enemy-world-v1074.js'),g=ashaSupportGame(),asha=R.body(g,'Asha');
+ const card={id:'H016-018',uid:'one-physical-snare',cost:1,speed:'Action'};
+ const foe=(id,conditions=[])=>({...W.C.get('E001'),roomEnemyId3301:id,hp:12,maxHp:12,conditions});
+ const target=foe('marked-raider'),other=foe('other-raider');
+ asha.hand=[card];g.equipped.Asha={Weapon:'EQ124',Accessory:['EQ137','EQ141']};
+ g.tiles['1,0'].enemies=[target,other];
+ const attack={attackerId:'Asha',attackerKind:'hero',isAttack:true,weaponAttack:null,equipmentBasic1061:'EQ124',melee:true,ranged:false};
+ const args={cardId:card.id,cardUid:card.uid,enemyId:target.roomEnemyId3301};
+ const baseline=structuredClone(g);
+ assert.match(R.playCard(g,'Asha',{...args,cardUid:'wrong-copy'}).error,/hand|card/i);
+ assert.deepEqual(g,baseline);
+ assert.equal(R.playCard(g,'Asha',args).applied,true);
+ assert.equal(asha.actions,2);
+ assert.deepEqual(asha.discard,[card]);
+ assert.deepEqual(target.conditions,['Rooted']);
+ assert.deepEqual(g.enemyRules1074.receipts.spiritMark1061,{Asha:{round:1,enemyId:'marked-raider',used:false}});
+ assert.equal(W.recordSpiritMark(g,'Asha',other),false);
+ const restored=JSON.parse(JSON.stringify(g)),[marked,unmarked]=restored.tiles['1,0'].enemies;
+ const basis={minimum:1,withoutBonus:2};
+ assert.equal(W.spiritMarkQuote(restored,unmarked,attack,2,basis),null);
+ assert.equal(W.spiritMarkQuote(restored,marked,{...attack,attackerId:'Aldric'},2,basis),null);
+ assert.equal(W.spiritMarkQuote(restored,marked,{...attack,equipmentRider1061:true},2,basis),null);
+ const obsolete=structuredClone(restored);obsolete.round=2;
+ assert.equal(W.spiritMarkQuote(obsolete,obsolete.tiles['1,0'].enemies[0],attack,2,basis),null);
+ assert.equal(W.recordSpiritMark(obsolete,'Asha',obsolete.tiles['1,0'].enemies[1]),true);
+ W.damageEnemy(restored,unmarked,2,attack);
+ const quote=W.spiritMarkQuote(restored,marked,attack,2,basis);
+ assert.deepEqual(quote,{round:1,enemyId:'marked-raider',math:basis});
+ const hit=W.damageEnemy(restored,marked,2+W.roundAttackBonusDamage(2,quote.math),attack,{spiritMarkApplied1061:true});
+ assert.equal(hit.damage,3);
+ assert.equal(marked.hp,9);
+ assert.equal(unmarked.hp,10);
+ assert.equal(restored.enemyRules1074.receipts.spiritMark1061.Asha.used,true);
+ assert.equal(W.spiritMarkQuote(restored,marked,attack,2,basis),null);
+ assert.equal(W.recordSpiritMark(restored,'Asha',unmarked),false);
+});
+
+test('EQ141 Spirit Snare does not mark when the Totem is carried, Rooted is prevented, or the old receipt is spent',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ for(const when of ['carried','protected','spent']){
+  const g=ashaSupportGame(),asha=R.body(g,'Asha');
+  const snare={id:'H016-018',uid:'one-physical-snare',cost:1,speed:'Action'};
+  const target={...W.C.get('E001'),roomEnemyId3301:'target',hp:8,conditions:when==='protected'?['Ward']:[]};
+  asha.hand=[snare];
+  g.equipped.Asha={Weapon:'EQ124',Accessory:when==='carried'?[]:['EQ141']};
+  g.inventory={Asha:when==='carried'?[{kind:'equipment',id:'EQ141',qty:1}]:[]};
+  if(when==='spent')asha.equipmentLoot33612={'eq141:round':g.round};
+  g.tiles['1,0'].enemies=[target];
+  const paid=R.playCard(g,'Asha',{cardId:snare.id,cardUid:snare.uid,enemyId:'target'});
+  assert.equal(paid.cost,1);
+  assert.equal(paid.applied,when!=='protected');
+  assert.equal(paid.protectionConsumed,when==='protected'?'Ward':undefined);
+  assert.equal(g.enemyRules1074?.receipts?.spiritMark1061,undefined);
+ }
+});
