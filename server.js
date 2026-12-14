@@ -12736,6 +12736,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
  const event=g.campaign?.activeEvent||'WE001';
  let worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
+ if(event==='WE003'&&card.id==='EN015'&&searchId==='SD065')worldModifier+=encounterDeck33624.abandonedCampWorldRoll(g);
  if(canonicalIronspineDraw)worldModifier=merchantTerrain33627.terrainTravelWorldModifier(g,encounterLocation);
  if(arrows||flooded||sewerStalker||crossbows||quietCell){
   const eventModifier=merchantTerrain33627.terrainTravelWorldModifier(g,encounterLocation);
@@ -12743,8 +12744,8 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
  }
  if(ordinaryRoadblock&&event==='WE001')worldModifier=1;
- const ordinaryToll=card.id==='EN015'&&['Travel','First Visit','Encounter'].includes(source);
- if(!searchPending&&(ordinaryToll||['EN002','EN008','EN009','EN017','EN030'].includes(card.id)))worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
+ const ordinaryStonebrookCombat=['EN015','EN023'].includes(card.id)&&['Travel','First Visit','Encounter'].includes(source);
+ if(!searchPending&&(ordinaryStonebrookCombat||['EN002','EN008','EN009','EN017','EN030'].includes(card.id)))worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
  if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);

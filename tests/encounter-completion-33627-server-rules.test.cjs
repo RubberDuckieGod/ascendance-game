@@ -4946,18 +4946,24 @@ for(const [quest,event,penalty,modifier] of [
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-for(const [label,missed,worldModifier,fixed] of [
+for(const {id,site} of [
+ {id:'EN015',site:caravanSearchSite},{id:'EN023',site:regionalEncounterSites.FOREST},
+])for(const [label,missed,worldModifier,fixed] of [
  ['inherits the saved missed WE002 penalty',true,1,null],
  ['does not inherit a cleared WE002 penalty',false,0,null],
  ['keeps explicit fixed Severity despite the saved penalty',true,0,5],
-])test(`EN015 Q007 Merchant Caravan First Visit ${label}`,{timeout:20000},async t=>{
+])test(`${id} Q007 ${site.name} First Visit ${label}`,{timeout:20000},async t=>{
+ const sweep=id==='EN023';
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en015-siege-roll-')),port=await freePort(),g=fixture();
- const room='EN015-SIEGE-ROLL',file=path.join(dir,room+'.json'),uid='merchant-caravan-toll';
- const scope='q007-siege-toll',card=regionalEncounterCards.catalog({campaign:{currentQuest:'Q007'}}).find(entry=>entry.id==='EN015');
+ const room=id+'-SIEGE-ROLL',file=path.join(dir,room+'.json'),uid=sweep?'forest-path-wolf-rider-sweep':'merchant-caravan-toll';
+ const scope='q007-siege-roll',card=regionalEncounterCards.catalog({campaign:{currentQuest:'Q007'}}).find(entry=>entry.id===id);
  Object.assign(g.campaign,{instanceId32537:scope,currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
  g.worldEventAuthority33627={commands:{},settlements:{[scope+'|WE002']:{event:'WE002',required:!missed}}};
  g.activeEncounter320=null;
- g.tiles={'0,0':{...caravanSearchSite,revealed:true,revealResolved:true,visited:false,enc:true,encounterLevel:1,enemies:[]}};
+ const x=sweep?-1:0;
+ g.tiles={[`${x},0`]:{...site,revealed:true,revealResolved:true,visited:false,enc:true,encounterLevel:1,edges:{E:1},enemies:[]}};
+ if(sweep)g.tiles['0,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',type:'Clearing',traits:['Outdoor','Forest'],
+  revealed:true,revealResolved:true,visited:true,enc:true,edges:{W:1},enemies:[]};
  g.encDeck=[{...card,uid,...(fixed===null?{}:{fixedSeverity:fixed})}];g.encDiscard=[];
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
  let actor,peer,child;
@@ -4971,7 +4977,19 @@ for(const [label,missed,worldModifier,fixed] of [
   child=await start(dir,port,{confirmListeningChild:true});actor=await join('Aldric');peer=await join('Lyra');
   const credential=(await actor.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
-  const draw={id:'merchant-caravan-first-visit',source:'First Visit',origin:{x:0,y:0},worldModifier:47};
+  if(sweep){
+   const steps=read().game.actions;
+   const pay=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+   assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+   const sourceHash1074=require('../public/enemy-world-v1074.js').C.source.sha256;
+   const entered=await actor.rpc('HERO_COMMAND','',{sourceHash1074,changes:[{hero:'Aldric',to:{x,y:0}}],enemyMoves1074:[
+    {hero:'Aldric',fromKey:'0,0',toKey:`${x},0`,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0},
+   ]});
+   assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+   const moved=(await peer.canonical()).data.game;
+   assert.deepEqual(moved.hero,{x,y:0});assert.equal(moved.actions,steps-1);
+  }
+  const draw={id:id+'-first-visit',source:'First Visit',origin:{x,y:0},worldModifier:47};
   const before=read().game;
   fs.mkdirSync(file+'.tmp');
   try{
@@ -5000,8 +5018,123 @@ for(const [label,missed,worldModifier,fixed] of [
   actor=await join('Aldric',credential);
   const resumed=(await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric;
   assert.deepEqual(resumed,pending);
-  t.diagnostic(JSON.stringify({quest:'Q007',event:'WE003',site:'L047',missed,fixed,uid,baseRoll:pending.baseRoll,
-   worldModifier:pending.worldModifier,severity:pending.severity,rollback:true,rejoined:true}));
+  t.diagnostic(JSON.stringify({quest:'Q007',event:'WE003',site:site.id,missed,fixed,uid,baseRoll:pending.baseRoll,
+   worldModifier:pending.worldModifier,severity:pending.severity,rollback:true,rejoined:true,paidMove:sweep}));
+ }finally{actor?.close();peer?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+for(const [label,missed,quiet,fixed,worldModifier] of [
+ ['uses the saved failed WE002 roll penalty',true,0,null,1],
+ ['keeps the cleared WE002 roll unmodified',false,0,null,0],
+ ['adds the saved penalty and independent Quiet Road increase once each',true,1,null,2],
+ ['keeps fixed Severity and saves the unused Quiet Road increase',true,1,5,0],
+])test(`SD065 EN015 paid Q007 Merchant Caravan Search ${label}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sd065-en015-roll-')),port=await freePort(),g=fixture();
+ const room='CAMPFIRE-SIEGE-TOLL',file=path.join(dir,room+'.json'),uid='campfire-toll-card';
+ configureTravelSearch(g,{id:'SD065',site:caravanSearchSite},'Q007','WE003');
+ if(fixed!==null){
+  g.tiles['0,0'].edges={W:1};
+  g.tiles['-1,0']={...regionalEncounterSites.FOREST,enc:true,encounterLevel:1,visited:false,revealed:true,
+   revealResolved:true,edges:{E:1},enemies:[]};
+ }
+ const scope=g.campaign.instanceId32537;
+ g.worldEventAuthority33627={commands:{},settlements:{[scope+'|WE002']:{event:'WE002',required:!missed}}};
+ if(quiet)require('../public/scout-patrol-1061.js').addQuietRoadIncrease(g);
+ const printed=regionalEncounterCards.catalog(g).find(card=>card.id==='EN015');
+ const leftovers=regionalEncounterCards.catalog(g).find(card=>card.id==='EN030');
+ g.encDeck=[{...printed,uid,...(fixed===null?{}:{fixedSeverity:fixed})},{...leftovers,uid:'following-road-copy'}];
+ g.encDiscard=[];
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const ack=reply=>{assert.match(reply.type,/_ACK$/,reply.data.reason);return reply.data;};
+ const rejoin=async(hero,token)=>{
+  const client=await connect(port,room,hero);
+  await client.wait(client.send('JOIN',token?{rejoinToken3321:token}:{}),message=>message.type==='ROOM_STATE');
+  return client;
+ };
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});actor=await rejoin('Aldric');peer=await rejoin('Lyra');
+  const {token}= (await actor.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data;
+  ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'));
+  const opening=read().game;
+  const paid=ack(await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD065']}));
+  assert.equal(paid.result.pending.card.id,'SD065');assert.equal(paid.turn.actions.Aldric,opening.actions-1);
+  const search={id:'resolve-paid-campfire-toll',worldModifier:47};
+  const before=read().game;
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failure=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',search);
+   assert.equal(failure.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failure.data.reason,/could not be saved/i);
+   assert.deepEqual((await peer.canonical()).data.game.encDeck,before.encDeck);
+   assert.deepEqual(read().game.encDeck,before.encDeck);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const result=ack(await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',search)).result;
+  const pending=result.pending,serial=pending.encounterSerial33621;
+  assert.equal(pending.card.uid,uid);assert.equal(pending.source,'Search Card');
+  assert.equal(pending.searchTravelGold1061.searchId,'SD065');
+  assert.equal(pending.worldModifier,worldModifier);
+  if(fixed===null){
+   assert.equal(pending.severityMode,'rolled');assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+   assert.equal(pending.severity,pending.baseRoll+worldModifier);
+  }else{
+   assert.equal(pending.severityMode,'fixed');assert.equal(pending.baseRoll,null);assert.equal(pending.severity,fixed);
+  }
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',search)).data.duplicate,true);
+  const drawn=read().game;
+  assert.equal(drawn.gold,opening.gold);assert.equal(drawn.actions,opening.actions-1);
+  assert.equal(drawn.tiles['0,0'].searchCount,1);
+  assert.deepEqual(drawn.encDeck.map(card=>card.uid),['following-road-copy']);
+  assert.deepEqual(drawn.encDiscard,[]);
+  assert.equal(Number(drawn.searchNextEncounterMod||0),fixed===null?0:quiet);
+  const disconnected=once(actor.ws,'close');actor.close();await disconnected;
+  actor=await rejoin('Aldric',token);
+  const rejoined=(await actor.canonical()).data;
+  assert.deepEqual(rejoined.explorationAuthority3305.pendingByHero.Aldric,pending);
+  assert.equal(Number(rejoined.game.searchNextEncounterMod||0),fixed===null?0:quiet);
+  ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'));
+  const command={id:'resolve-campfire-toll-encounter',encounterSerial33621:serial,encounterChoices1070:{'pay-toll':'pay'}};
+  const toll=pending.severity<=2?5:pending.severity<=4?10:pending.severity<=6?15:null;
+  if(toll===null){
+   const denied=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+   assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');assert.match(denied.data.reason,/accept no payment/i);
+   assert.equal(read().game.gold,opening.gold);
+   delete command.encounterChoices1070;command.id+='-mandatory-fight';
+   ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command));
+   const fighting=read().game;
+   assert.equal(fighting.gold,opening.gold);assert.equal(fighting.searchTravelGold1061.entries[serial].status,'combat');
+   assert.deepEqual(fighting.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E006','E003','E003']);
+   assert.deepEqual(fighting.encDiscard,[]);
+  }else{
+   const settled=ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command));
+   assert.equal(settled.result.tollPaid,toll);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+   const after=read().game;
+   assert.equal(after.gold,opening.gold-toll+10);
+   assert.deepEqual(after.goldLedger1067.entries.slice(-2).map(entry=>[entry.cardId,entry.delta]),[['EN015',-toll],['SD065',10]]);
+   assert.equal(after.searchTravelGold1061.entries[serial].status,'awarded');
+   assert.deepEqual(after.encDiscard.map(card=>card.uid),[uid]);
+   assert.deepEqual(after.tiles['0,0'].enemies,[]);
+   assert.equal((await peer.canonical()).data.game.gold,after.gold);
+  }
+  let nextRoll=null;
+  if(fixed!==null){
+   assert.equal(read().game.searchNextEncounterMod,quiet);
+   ack(await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'}));
+   const sourceHash1074=require('../public/enemy-world-v1074.js').C.source.sha256;
+   ack(await actor.rpc('HERO_COMMAND','',{sourceHash1074,changes:[{hero:'Aldric',to:{x:-1,y:0}}],enemyMoves1074:[
+    {hero:'Aldric',fromKey:'0,0',toKey:'-1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0},
+   ]}));
+   const moved=(await peer.canonical()).data.game;
+   assert.deepEqual(moved.hero,{x:-1,y:0});assert.equal(moved.actions,opening.actions-2);
+   const following=ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:-1,y:0}})).result.pending;
+   assert.equal(following.card.uid,'following-road-copy');assert.equal(following.severityMode,'rolled');
+   assert.equal(following.worldModifier,2);assert.equal(following.severity,following.baseRoll+2);
+   assert.equal(read().game.searchNextEncounterMod,0);
+   nextRoll={site:'L001',baseRoll:following.baseRoll,modifier:following.worldModifier,severity:following.severity,quietConsumed:true};
+  }
+  t.diagnostic(JSON.stringify({quest:'Q007',event:'WE003',site:'L047',missed,quiet,fixed,paidSearch:1,baseRoll:pending.baseRoll,
+   worldModifier:pending.worldModifier,severity:pending.severity,toll,rollback:true,rejoined:true,nextRoll}));
  }finally{actor?.close();peer?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
