@@ -101,3 +101,42 @@ test('EQ033 disarmed and ordinary weapons continue through the ordinary paid Rip
   assert.equal(result.error,undefined);assert.equal(result.afterHp,6);assert.equal(result.dragonLanceRiposte1061,undefined);
  }
 });
+
+for(const stopped of [false,true])test(`EQ035 paid Riposte reaches a legal secondary when the Glaive Basic ${stopped?'deals 0':'deals damage'}`,()=>{
+ const {game,enemy,request,strike}=fixture({hp:20,weapon:'EQ035',enemyConditions:stopped?['Protected']:[]});
+ if(stopped)enemy.armor=50;
+ const secondary={...structuredClone(enemy),hp:8,armor:50,conditions:[],enemyUid1074:'local',roomEnemyId3301:'local'};
+ game.tiles['0,0'].enemies.push(secondary,{...secondary,conditions:['Hidden'],enemyUid1074:'hidden',roomEnemyId3301:'hidden'});
+ game.tiles['1,0'].enemies.push({...secondary,enemyUid1074:'offsite',roomEnemyId3301:'offsite'});
+ const plan=Riposte.offer(game,request,options);
+ assert.equal(plan.glaiveRiposte1061.copyId,'EQ035');
+ assert.equal(plan.dragonLanceRiposte1061,undefined);
+ const damage=stopped?0:8,original=structuredClone(game);
+ let trial;
+ const settled=Riposte.settle(game,plan,{...strike,incoming:stopped?1:8,afterDamage:damage,enemyHpAfter:20-damage},
+  {...options,onGlaiveRiposte1061:state=>{trial=state;}});
+ assert.equal(settled.error,undefined);
+ const proof=settled.glaiveRiposte1061;
+ assert.equal(proof.primaryDamage,damage);
+ assert.deepEqual(W.glaiveRiposteArcTargets1061(trial,proof).map(figure=>W.arcLightningTargetId(trial,figure)),['local']);
+ for(const targetId of ['hidden','offsite',enemyId])assert.ok(W.resolveGlaiveRiposteArc1061(trial,proof,targetId).error);
+ assert.deepEqual(W.resolveGlaiveRiposteArc1061(trial,proof,'local'),{enemyId:'local',tileKey:'0,0',hpBefore:8,hpAfter:6,damage:2,defeated:false});
+ assert.equal(W.find(trial,'offsite',false).en.hp,8);
+ assert.deepEqual(game,original);
+});
+
+test('EQ035 Riposte guards the pose, round, active source, and actual zero-damage counterattack opening',()=>{
+ const {game,request,strike}=fixture({weapon:'EQ035',armorId:null});
+ const ordinary=Riposte.offer(game,request,options);
+ assert.equal(ordinary.glaiveRiposte1061,undefined);
+ assert.match(Riposte.settle(game,ordinary,strike,options).error,/approved original Enemy activation/);
+ assert.equal(Riposte.settle(game,ordinary,{...strike,attack:{...strike.attack,weaponId:undefined,weaponAttack:false}},options).error,undefined);
+ game.equipped.Lucien.Armor='EQ093';
+ assert.equal(Riposte.offer(game,{...request,immediate:true},options).glaiveRiposte1061,undefined);
+ assert.ok(Riposte.offer(game,{...request,hit:{...request.hit,enemyKey:'1,0'}},options).error);
+ const approved=Riposte.offer(game,request,options);
+ assert.ok(approved.glaiveRiposte1061);
+ assert.match(Riposte.settle(game,approved,{...strike,beforeState:{activationToken:'forged'}},options).error,/original Enemy activation/);
+ game.round++;
+ assert.match(Riposte.settle(game,approved,strike,options).error,/expired/);
+});

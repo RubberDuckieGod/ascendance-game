@@ -27,7 +27,7 @@ const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+
 const points=value=>Number.isSafeInteger(value)&&value>=0;
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const revealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
-const lanceId='EQ033';
+const lanceId='EQ033',glaiveId='EQ035',glaiveRiposteField='glaiveRiposte1061';
 const lanceProofField=hero=>hero==='Lucien'?'dragonLanceRiposte1061':hero==='Garruk'?'dragonLanceBloodForBlood1061':null;
 const conditionNames=rows=>rows.map(Status.name).sort();
 const protectionState=unit=>(unit.conditions||[]).map(condition=>{
@@ -115,9 +115,8 @@ function bloodForBloodDrowningToll(game,source,hit,hitId,immediate){
 
 // A regular Enemy Attack can be certified without trusting a worker's die when its
 // canonical mitigation prevents every possible rolled amount in this source window.
-function dragonLanceCounterSource(game,target,hero,hitId,hit,armorQuote){
- if(!lanceProofField(hero)||target.printed.id!=='E001'||!hitId.endsWith('/1')||
-    !Status.wearWeapon(game,hero,lanceId)||typeof armorQuote!=='function'||
+function regularCounterSource(game,target,hero,hitId,hit,armorQuote){
+ if(target.printed.id!=='E001'||!hitId.endsWith('/1')||typeof armorQuote!=='function'||
     hit.command!==undefined||hit.directEffect!==undefined)return null;
  const unit=Status.body(game,hero);
  const blood=hero==='Garruk',loss=hit.heroHpBefore-hit.heroHpAfter;
@@ -208,9 +207,15 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
     !(toll||counter.direct&&reprisalDrowningToll(game,target,hero,hit,hitId,drowningRedirect)))){
   return {error:`${counter.name} needs the living Hero who actually lost Health to Drowning Toll.`};
  }
- const lance=toll?.proof||dragonLanceCounterSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
+ const lance=toll?.proof||lanceProofField(hero)&&Status.wearWeapon(game,hero,lanceId)&&
+  regularCounterSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
+ const copyId=!immediate&&target.key===heroKey&&World.glaiveRiposteCopy1061(game,hero,heroKey);
+ const glaiveAttack={attackerId:hero,isAttack:true,weaponAttack:true,weaponId:glaiveId,melee:true,ranged:false};
+ const protectedOriginal=copyId&&World.A.redirectTarget(World.context(game,target.enemy,{attack:glaiveAttack,preview:true}),glaiveAttack).redirectUid;
+ const glaive=copyId&&!protectedOriginal&&regularCounterSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
   ...(lance?{[lanceProofField(hero)]:lance}:{}),
+  ...(glaive?{[glaiveRiposteField]:{...glaive,copyId}}:{}),
   ...(apprentice?{apprentice,spentEncounter}:{}),
   ...(counter.direct&&sunhammer(game,hero)?{sunhammerReprisal1061:true}:{}),
   ...(!counter.direct&&carriesSteelAxe(game,hero)?{steelBasicCounter1061:true}:{}),
@@ -222,13 +227,15 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
    ...(command!==undefined?{command:structuredClone(command)}:{})}};
 }
 
-function settleDragonLanceCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061}){
- const {hero,enemyId,hit,cardUid}=current,field=lanceProofField(hero),source=current[field];
- const label=`Dragon Lance ${rule(hero).name}`;
- const {attack,payment,beforeState,heroConditions,enemyConditions,enemyHpBefore,enemyHpAfter,afterDamage,incoming}=strike;
+function settleVerifiedWeaponCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,
+ onDragonLanceRiposte1061,onGlaiveRiposte1061},weaponId){
+ const {hero,enemyId,hit,cardUid}=current,glaive=weaponId===glaiveId;
+ const field=glaive?glaiveRiposteField:lanceProofField(hero),source=current[field];
+ const label=`${glaive?'Glaive of the Eclipse':'Dragon Lance'} ${rule(hero).name}`;
+ const {attack,payment,beforeState,heroConditions,enemyConditions,enemyHpBefore,enemyHpAfter,afterDamage,incoming}=strike||{};
  if(!source||!isDeepStrictEqual(source,approved[field])||
     attack?.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.weaponAttack!==true||
-    attack.weaponId!==lanceId||attack.equipmentCard1061!=='BASIC'||attack.ranged!==false||attack.damageType!=='Physical'||
+    attack.weaponId!==weaponId||attack.equipmentCard1061!=='BASIC'||attack.ranged!==false||attack.damageType!=='Physical'||
     !identifier(attack.eventId)||attack.equipmentRider1061||attack.grant||strike.enemyId!==enemyId||strike.sourceEnemyId!==enemyId||
     beforeState?.activationToken!==source.activationToken)
   return {error:`${label} needs the approved original Enemy activation and its Basic Weapon Attack.`};
@@ -257,9 +264,11 @@ function settleDragonLanceCounter(game,approved,current,strike,{withRules,allowD
  Object.assign(unit,{hp:hit.heroHpAfter,actions:payment.after,conditions:structuredClone(conditions)});
  const paid=unit.hand.splice(unit.hand.findIndex(card=>card.uid===cardUid),1)[0];
  (unit.discard??=[]).push(paid);
- const eventId=attack.eventId,frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:lanceId,
+ const eventId=attack.eventId,frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId,
   equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Physical',eventId};
- if(!World.dragonLanceBasicAttack(trial,enemy,frame)||Status.isConcealed(enemy)||World.wargHunterAttackBlocked(trial,hero,eventId)||
+ const validWeapon=glaive?World.glaiveRiposteCopy1061(trial,hero,hit.enemyKey)===source.copyId:
+  World.dragonLanceBasicAttack(trial,enemy,frame);
+ if(!validWeapon||Status.isConcealed(enemy)||World.wargHunterAttackBlocked(trial,hero,eventId)||
     World.A.redirectTarget(World.context(trial,enemy,{attack:frame,preview:true}),frame).redirectUid)
   return {error:`${label} needs the original legal attacker in ${hero}’s Location.`};
  if(hero==='Garruk'){
@@ -282,18 +291,20 @@ function settleDragonLanceCounter(game,approved,current,strike,{withRules,allowD
  if(base.damage!==afterDamage||Number(enemy.hp)!==enemyHpAfter)return {error:`${label} damage does not match the Enemy’s defenses.`};
  const primaryDamage=Number(base.actual),defeated=base.defeated===true&&primaryDamage>=enemyHpBefore;
  const proof={hero,enemyId,activationToken:source.activationToken,cardUid,attack:frame,hpBefore:enemyHpBefore,hpAfter:enemyHpAfter,
-  primaryDamage,defeated,fromKey:hit.heroKey};
+  primaryDamage,defeated,fromKey:hit.heroKey,...(glaive?{copyId:source.copyId}:{})};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,base.damage,eventId));
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
  if(defeated)trial.tiles[hit.enemyKey].enemies=trial.tiles[hit.enemyKey].enemies.filter(figure=>figure!==enemy);
- onDragonLanceRiposte1061?.(trial,proof);
+ if(glaive)onGlaiveRiposte1061?.(trial,proof);
+ else onDragonLanceRiposte1061?.(trial,proof);
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,[field]:proof,
   ...(resolve?{divineResolve:resolve}:{}),...(ember?{dragonfire:{hero,targetId:enemyId,receipt:trial[World.dragonfireField][hero],
    baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
 }
 
 function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,
- onLightning,priorSteelDamage=[],commandedAttack,immediateEnemyId,drowningRedirect,reprisalTileKey,dragonLanceRiposteArmor,onDragonLanceRiposte1061}={}){
+ onLightning,priorSteelDamage=[],commandedAttack,immediateEnemyId,drowningRedirect,reprisalTileKey,dragonLanceRiposteArmor,
+ onDragonLanceRiposte1061,onGlaiveRiposte1061}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
  const current=offer(game,approved,{commandedAttack,immediateEnemyId,drowningRedirect,dragonLanceRiposteArmor});
  if(current.error)return current;
@@ -301,8 +312,10 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
  if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning,priorSteelDamage,reprisalTileKey});
  const lance=lanceProofField(hero);
+ if(hero==='Lucien'&&(approved[glaiveRiposteField]||attack?.weaponId===glaiveId))
+  return settleVerifiedWeaponCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onGlaiveRiposte1061},glaiveId);
  if(lance&&(attack?.weaponId===lanceId||approved[lance]&&attack?.weaponAttack===true))
-  return settleDragonLanceCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061});
+  return settleVerifiedWeaponCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061},lanceId);
  const ballistaCopy=current.arcaneBallistaCopy,steelBasic=current.steelBasicCounter1061;
  const damageType=ballistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
  if(!strike||!ballistaCopy&&!steelBasic&&strike.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||

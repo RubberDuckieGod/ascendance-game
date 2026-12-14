@@ -231,6 +231,7 @@ function fixture(options={}){
    spider.attack=attack;
   }
  }
+ if(options.lootStock)g.lootDeck=[...options.lootStock];
  if(options.encounterCard){
   const encounter=structuredClone(ENCS.find(card=>card.id===options.encounterCard));
   if(options.encounterFixedSeverity!==undefined)encounter.fixedSeverity=options.encounterFixedSeverity;
@@ -14844,6 +14845,85 @@ for(const [hero,cardId,label,health,loss,damage] of [
  }finally{await room.close()}
 });
 
+
+for(const hosted of [false,true])for(const accept of [true,false])test(
+ `EQ035 ${hosted?'hosted':'solo'} native Lucien Riposte ${accept?'uses':'declines'} Sweeping Arc after a zero-damage Enemy Attack`,async({browser},info)=>{
+ const hero='Lucien',cardId='H015-005',weapon='EQ035',health=8;
+ const primary='Riposte Raider',secondary='Glaive Sweep Raider',offsite='Offsite Raider';
+ const room=await setup(browser,{quest:'Q003',party:hosted?['Aldric',hero]:[hero],actor:hero,
+  turnActions:{[hero]:2},longReach1061:true,
+  cards:{[hero]:[cardId]},deckCards:{[hero]:['H015-001','H015-002','H015-003','H015-004']},
+  equipped:{[hero]:{Weapon:weapon,Armor:'EQ093'}},
+  heroes:{[hero]:{hp:health,maxHp:health,conditions:['Protected',{name:'Barrier',remaining:2}]},
+   Aldric:{key:'2,0',hp:12,maxHp:12}},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:20,max:20,maxHp:20,armor:1,move:0}},
+   {id:'E001',key:'0,0',patch:{name:secondary,hp:8,max:8,maxHp:8,armor:10,move:0,conditions:['Stunned']}},
+   {id:'E001',key:'1,0',patch:{name:offsite,hp:8,max:8,maxHp:8,armor:10,move:0,conditions:['Stunned']}},
+  ]},hosted);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ const view=(game,{hero,cardId,weapon})=>{
+  const unit=game.heroRuntimeStates[hero];
+  const figures=Object.fromEntries(Object.entries(game.tiles).flatMap(([tileKey,tile])=>tile.enemies.map(enemy=>[
+   enemy.name,{id:enemy.roomEnemyId3301||enemy.enemyUid1074,hp:enemy.hp,tileKey},
+  ])));
+  return {round:game.round,actions:unit.actions,health:unit.hp,position:`${unit.x},${unit.y}`,
+   held:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),spent:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),
+   weapon:game.equipped[hero].Weapon,carried:game.inventory[hero].find(item=>item.id===weapon)?.qty??0,
+   stock:game.equipmentDecks.Legendary.filter(id=>id===weapon).length,figures};
+ };
+ const args={hero,cardId,weapon};
+ const read=page=>page.evaluate(({source,args})=>(0,eval)('('+source+')')(g,args),{source:view.toString(),args});
+ try{
+  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});}
+  const before=await read(worker),[cardUid]=before.held;
+  expect(before).toMatchObject({round:3,actions:2,health,position:'0,0',held:[expect.any(String)],spent:[],weapon,carried:1,stock:0,
+   figures:{[primary]:{hp:20,tileKey:'0,0'},[secondary]:{hp:8,tileKey:'0,0'},[offsite]:{hp:8,tileKey:'1,0'}}});
+  const completion=finishRound(room);completion.catch(()=>{});
+  const riposte=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Riposte',exact:true});
+  await expect(riposte).toContainText('dealt 0 damage',{timeout:30000});
+  const incoming=await read(worker);
+  expect(incoming).toMatchObject({round:3,health,actions:2,held:[cardUid],spent:[],figures:before.figures});
+  await riposte.getByRole('button',{name:'Use Riposte (1 Action)',exact:true}).click();
+  const sweep=owner.getByRole('dialog',{name:'Glaive of the Eclipse — Sweeping Arc',exact:true});
+  const target=sweep.getByRole('button',{name:/^Glaive Sweep Raider\b/});
+  await expect(target).toBeVisible({timeout:30000});
+  await expect(sweep.getByRole('button',{name:/^Riposte Raider\b/})).toHaveCount(0);
+  await expect(sweep.getByRole('button',{name:/^Offsite Raider\b/})).toHaveCount(0);
+  const primaryFigures={...before.figures,[primary]:{...before.figures[primary],hp:12}};
+  const afterBasic=await read(worker);
+  expect(afterBasic).toMatchObject({round:3,health,actions:1,held:[],spent:[cardUid],figures:primaryFigures});
+  let offer,result;
+  if(hosted){
+   await expect(worker.getByRole('dialog',{name:'Glaive of the Eclipse — Sweeping Arc',exact:true})).toBeHidden();
+   offer=await owner.evaluate(()=>enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&
+    message.data.ability==='EQ035.SweepingArc')?.data);
+   expect(offer).toMatchObject({hero,responderRole:hero,resolverRole:'Aldric'});
+  }
+  await (accept?target:sweep.getByRole('button',{name:'Decline Sweeping Arc',exact:true})).click();
+  expect(await completion).toBe(4);
+  if(hosted){
+   result=await worker.evaluate(()=>enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&
+    message.data?.ability==='EQ035.SweepingArc'&&Object.hasOwn(message.data,'glaiveSweepingArc1061'))?.data);
+   expect(result).toBeTruthy();
+   expect(result.glaiveSweepingArc1061).toEqual(accept?{enemyId:before.figures[secondary].id,tileKey:'0,0',
+    hpBefore:8,hpAfter:6,damage:2,defeated:false}:null);
+  }
+  const figures={...primaryFigures,[secondary]:{...before.figures[secondary],hp:accept?6:8}};
+  const expected={round:4,position:'0,0',health,held:[],spent:[cardUid],weapon,carried:1,stock:0,figures};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  if(hosted){
+   expect(view(await canonical(owner),args)).toMatchObject(expected);
+   expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game,args)).toMatchObject(expected);
+  }
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await expect(sweep).toBeHidden();
+  expect(dialogs).toEqual([]);
+  await info.attach('glaive-riposte-sweeping-arc',{contentType:'application/json',body:JSON.stringify({hosted,accept,
+   before,incoming,afterBasic,offer,result,rejoined:await read(owner)})});
+ }finally{await room.close()}
+});
+
 for(const [hero,id,label,cost,needsZero] of [
  ['Kael','H009-018','Counter Strike',0,true],['Garruk','H012-018','Blood for Blood',1,false],['Lucien','H015-005','Riposte',1,true],
 ])test(`EQ015 room native ${hero} ${label} spends Sundering on the approved Basic`,async({browser},info)=>{
@@ -15517,6 +15597,77 @@ test('EN006 hosted paid Broken Barricade takes exactly one Action from the next 
   expect(saved.encounterNextActionPenalty1070).toBeUndefined();
   expect(saved.encDiscard.map(card=>card.uid)).toEqual([snareUid]);
   await info.attach('en006-native-paid-search-next-turn',{body:JSON.stringify({before,armed,next,final:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(
+ `EN013 ${hosted?'hosted':'solo'} low Boar Charge holds its physical card for the named reward after the battle`,async({browser},info)=>{
+ const uid='native-physical-boar-charge';
+ const room=await setup(browser,{quest:'Q005',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  equipped:{Aldric:{Weapon:'EQ119'}},cards:{Aldric:['H001-001']},deckCards:{Aldric:['H001-002','H001-003']},
+  encounterCard:'EN013',encounterFixedSeverity:hosted?2:1,encounterCopyUid:uid,lootStock:['LT049','LT073'],
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [owner]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,row=Object.values(g.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN013');
+  const live=W.all(g).filter(({en})=>row?.enemyIds.includes(en.roomEnemyId3301));
+  return {gold:g.gold,health:[g.hp,g.lyra.hp],position:W.key(ascStatusRules33627.position(g,'Aldric')),
+   pending:pEnc?.card?.id==='EN013'?{uid:pEnc.card.uid,source:pEnc.source,hero:pEnc.origin.hero,severity:pEnc.severity??pEnc.roll}:null,
+   held:row?{uid:row.card?.uid??null,stage:row.stage,ids:row.enemyIds,reward:row.reward??null}:null,
+   enemies:live.map(({en})=>({id:en.roomEnemyId3301,kind:enemyId322(en),hp:en.hp})),
+   deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),
+   loot:g.lootDeck,leather:(g.inventory.Aldric||[]).filter(row=>row.id==='LT049').reduce((n,row)=>n+row.qty,0),
+  };
+ });
+ const payment=owner.locator('#beastEncounterReward1061');
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({gold:37,position:'0,0',deck:[uid],discard:[],loot:['LT049','LT073'],leather:0});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>state(owner)).toMatchObject({position:'1,0',pending:{uid,source:'First Visit',hero:'Aldric',severity:hosted?2:1}});
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(()=>state(owner)).toMatchObject({pending:null,position:'1,0',health:before.health,discard:[],
+   gold:37,held:{stage:'combat',uid},enemies:[{kind:'E024',hp:10}]});
+  await expect(payment.getByRole('button',{name:'Gain 20 Gold',exact:true})).toHaveCount(0);
+  const opened=await state(owner);
+  const strike=async()=>{
+   await owner.locator('#attack').click();
+   const picker=owner.getByRole('dialog',{name:'Choose attack target',exact:true});
+   if(await picker.isVisible())await picker.getByRole('button',{name:/^Giant Boar\b/}).click();
+  };
+  await strike();
+  await expect.poll(()=>state(owner)).toMatchObject({gold:37,discard:[],held:opened.held,enemies:[{kind:'E024',hp:3}]});
+  await strike();
+  await expect.poll(()=>state(owner)).toMatchObject({gold:37,discard:[],held:{...opened.held,stage:'ready'},enemies:[]});
+  const optional=await owner.evaluate(()=>ascFirstVisit1061.offers(g,'Aldric').some(offer=>offer.id==='L003'));
+  if(optional){
+   const visit=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L003"]');
+   await visit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+  }
+  const gold=payment.getByRole('button',{name:'Gain 20 Gold',exact:true});
+  const loot=payment.getByRole('button',{name:'Draw one source-matched Loot card',exact:true});
+  await expect(gold).toBeEnabled();
+  await expect(loot).toBeEnabled();
+  if(hosted){
+   const peer=room.pages[1];
+   await expect(peer.locator('#beastEncounterReward1061').getByRole('button',{name:'Gain 20 Gold',exact:true})).toHaveCount(0);
+   await loot.click();
+  }else await gold.click();
+  const expected={gold:hosted?37:57,discard:[uid],held:{uid:null,stage:'resolved'},
+   loot:hosted?['LT073']:['LT049','LT073'],leather:hosted?1:0,enemies:[]};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(expected);
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(expected);
+  }
+  await info.attach('en013-native-linked-boar-reward',{body:JSON.stringify({hosted,before,opened,final:await state(room.pages[0])}),
    contentType:'application/json'});
  }finally{await room.close()}
 });
