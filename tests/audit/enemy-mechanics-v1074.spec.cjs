@@ -15672,6 +15672,64 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])for(const severity of [2,4])test(
+ `EN017 ${hosted?'hosted':'solo'} Severity ${severity} Saboteur's Cache awards the printed reward and discards one physical card`,async({browser},info)=>{
+ const uid='native-physical-saboteurs-cache';
+ const loot=severity===2,stock=['LT006','LT049','LT118','LT049'];
+ const room=await setup(browser,{quest:'Q005',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  encounterCard:'EN017',encounterFixedSeverity:severity,encounterCopyUid:uid,lootStock:stock,
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [owner]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const qty=(hero,id)=>(g.inventory[hero]||[]).filter(row=>row.id===id).reduce((sum,row)=>sum+row.qty,0);
+  return {gold:g.gold,position:ascEnemyWorld1074.key(ascStatusRules33627.position(g,'Aldric')),
+   pending:pEnc?.card?.id==='EN017'?{uid:pEnc.card.uid,source:pEnc.source,hero:pEnc.origin.hero,
+    severity:pEnc.severity??pEnc.roll,text:pEnc.text}:null,
+   enemies:g.tiles['1,0'].enemies.length,visited:g.tiles['1,0'].visited,
+   deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),loot:g.lootDeck,
+   leather:[qty('Aldric','LT049'),qty('Lyra','LT049')],salve:qty('Aldric','LT006')};
+ });
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({gold:37,position:'0,0',deck:[uid],discard:[],loot:stock,leather:[0,0],salve:0});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const text=loot?'Draw 1 source-matched Loot card.':'Gain 20 Gold';
+  await expect.poll(()=>state(owner)).toMatchObject({position:'1,0',pending:{uid,source:'First Visit',hero:'Aldric',severity,text},
+   gold:37,deck:[],discard:[],loot:stock});
+  await expect(owner.locator('#encEffect')).toHaveText(text);
+  if(hosted)await expect(room.pages[1].locator('#resolveEnc')).toBeHidden();
+  await owner.locator('#resolveEnc').click();
+  const assignment=owner.getByRole('dialog',{name:"Saboteur's Cache",exact:true});
+  if(loot){
+   await expect(assignment).toContainText('Choose which Hero takes Leather Hide.');
+   await expect(assignment.getByRole('button',{name:'Aldric',exact:true})).toBeEnabled();
+   await expect(assignment.getByRole('button',{name:'Lyra',exact:true})).toBeEnabled();
+   if(hosted){
+    await assignment.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect.poll(()=>state(owner)).toMatchObject({gold:37,loot:stock,discard:[],leather:[0,0],pending:{uid}});
+    await owner.locator('#resolveEnc').click();
+   }
+   await assignment.getByRole('button',{name:'Lyra',exact:true}).click();
+  }
+  const expected={gold:loot?37:57,pending:null,position:'1,0',deck:[],discard:[uid],enemies:0,visited:true,
+   loot:loot?['LT006','LT118','LT049']:stock,leather:[0,Number(loot)],salve:0};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(expected);
+  await expect(assignment).toBeHidden();
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(expected);
+  }
+  await info.attach('en017-native-lower-cache-reward',{body:JSON.stringify({hosted,severity,before,final:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const scenario of ['choose','decline','occupied'])test(
  `SD005 solo Forest Path First Visit after actual Q005 Crushing Blow ${scenario}`,async({browser},info)=>{
  const hero='Lyra';

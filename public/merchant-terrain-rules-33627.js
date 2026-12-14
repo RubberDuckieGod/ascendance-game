@@ -199,6 +199,7 @@ function eligibleEncounterIndex(deck,location){
   if(card.id==='EN014')return ['forest','hills'].includes(printedTerrain)||terrain.includes('cavern');
   if(['EN007','EN011','EN029'].includes(card.id))return roadOrSettlement;
   if(card.id==='EN015')return printedTerrain==='road';
+  if(card.id==='EN017')return ['ruins','road','forest'].includes(printedTerrain);
   if(card.id==='EN019')return roadOrSettlement||printedTerrain==='forest';
   // River Crossing and Underground River can be present in older saves without their River keyword.
   if(card.id==='EN021')return ['river','swamp','road'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);
