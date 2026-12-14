@@ -16598,7 +16598,10 @@ wss.on('connection',ws=>{
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(boarChargeResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to place the printed Boar Charge Enemies.');return;}
-   if(saboteursCacheResolve&&cmd.spawnedEnemies?.length){reject("Saboteur's Cache does not place an Enemy at this Severity.");return;}
+   if(saboteursCacheResolve&&cmd.spawnedEnemies?.length){
+    reject(Number(pending.severity)<5?"Saboteur's Cache does not place an Enemy at this Severity.":
+     "Reload the latest rules to place the printed Saboteur's Cache Enemies.");return;
+   }
    if(trapperSnareResolve&&cmd.spawnedEnemies?.length){reject("Trapper's Snare does not place an Enemy at this Severity.");return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
@@ -17186,7 +17189,9 @@ wss.on('connection',ws=>{
     }
    }
    if(!failedQuestReset3302){
-    goblinSignal1061.recordDefeats(merged.game,[...reactionDefeats,...braceRewards].map(({enemyId})=>({enemyId,hpBefore:1,hpAfter:0})));
+    const defeats=[...reactionDefeats,...braceRewards].map(({enemyId})=>({enemyId,hpBefore:1,hpAfter:0}));
+    goblinSignal1061.recordDefeats(merged.game,defeats);
+    encounterEffects1070.recordEncounterDefeats(merged.game,defeats);
     goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleBeastRewards1061(r,merged.game,Number(t.round));settleFirstVisitCaches1061(r,merged.game);
    }
    const rescueOutcome=merged.game.campaign?.lastQuestOutcome;

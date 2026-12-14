@@ -66,7 +66,7 @@ test('EN017 preserves one printed eligible physical card and fixes old saved low
  assert.deepEqual(g.encDiscard,[canonical]);
  assert.deepEqual(saved.card,canonical);
  assert.equal(saved.text,lootText);
- for(const band of [5,6,7,8])assert.equal(rules.supports(pending(g,band),g),false);
+ for(const band of [5,6,7,8])assert.equal(rules.supports(pending(g,band),g),true);
 });
 
 test('EN017 shared reducer draws a matching stocked material at low Severity and exactly 20 Gold at mid Severity',()=>{
@@ -262,4 +262,188 @@ test('EN017 normal room Travel uses WE001 +1 and preserves the physical card aft
   assert.equal(held.worldModifier,1);
   assert.equal(held.severity,held.baseRoll+1);
  }finally{owner?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+const world=require('../public/enemy-world-v1074.js');
+const ordinaryEquipmentId='EQ001',ordinaryEquipmentChoice='saboteurs-cache-equipment:'+ordinaryEquipmentId;
+const artifactPool='Legendary Artifact',artifactId='EQ012';
+const cacheCombatRow=g=>Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN017');
+const makeEnemy=id=>({...world.C.get(id),workbookId:id,conditions:[]});
+const upperStock={Common:[ordinaryEquipmentId],[artifactPool]:[artifactId]};
+const inlineRules=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+const aldricAttack=Number(inlineRules.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+const dragonsteel=JSON.parse(inlineRules.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]).find(item=>item.id==='EQ008');
+const expectedEnemies=severity=>severity>=7?['E011','E012']:['E011'];
+function upperCacheGame(){
+ const g=cacheGame();
+ g.equipmentDecks=structuredClone(upperStock);
+ g.equipped.Aldric.Weapon='EQ008';
+ return g;
+}
+
+test('EN017 upper bands choose ordinary Equipment before exact Elite setup and hold the card through actual defeats',()=>{
+ for(const severity of [5,6,7,8])for(const solo of [false,true]){
+  const g=upperCacheGame();
+  if(solo)g.partyHeroes=['Aldric'];
+  const p=pending(g,severity),choices=solo?{}:{[ordinaryEquipmentChoice]:'Lyra'};
+  if(!solo){
+   const probe=rules.resolve(g,p,{}, {makeEnemy});
+   assert.deepEqual(probe.choice,{key:ordinaryEquipmentChoice,label:'Choose which Hero takes Rusted Shortsword.',
+    options:[{value:'Aldric',label:'Aldric'},{value:'Lyra',label:'Lyra'}]});
+   assert.equal(probe.game,undefined);
+  }
+  const result=rules.resolve(g,p,choices,{makeEnemy});
+  assert.ok(result.game,result.error);
+  const next=result.game,row=cacheCombatRow(next),recipient=solo?'Aldric':'Lyra';
+  assert.equal(next.gold,37);
+  assert.deepEqual(next.lootDeck,stock);
+  assert.deepEqual(g.equipmentDecks,upperStock,'preview does not draw');
+  assert.deepEqual(next.equipmentDecks,{Common:[],[artifactPool]:[artifactId]});
+  assert.equal(qty(next,recipient,ordinaryEquipmentId),1);
+  assert.equal(qty(next,solo?'Lyra':'Aldric',ordinaryEquipmentId),0);
+  assert.equal(row.stage,'combat');
+  assert.equal(row.card.uid,uid);
+  assert.equal(row.equipmentReward.recipient,recipient);
+  assert.deepEqual(row.enemyIds,result.result.spawned.map(enemy=>enemy.roomEnemyId));
+  assert.deepEqual(next.tiles['0,0'].enemies.map(world.enemyId),expectedEnemies(severity));
+  assert.deepEqual(next.encDiscard,[]);
+  assert.deepEqual(rules.settleHazardCombat(next),[]);
+  for(const [index,enemy] of next.tiles['0,0'].enemies.entries()){
+   const outcome=world.damageEnemy(next,enemy,Number(enemy.hp),{attackerId:'Aldric',attackerKind:'hero',isAttack:true});
+   assert.equal(outcome.defeated,true);
+   assert.deepEqual(row.defeatedIds,row.enemyIds.slice(0,index+1));
+   const settled=rules.settleHazardCombat(next);
+   assert.equal(settled.length,Number(index===row.enemyIds.length-1));
+  }
+  assert.equal(row.stage,'resolved');
+  assert.deepEqual(next.encDiscard.map(row=>row.uid),[uid]);
+  assert.equal(qty(next,recipient,ordinaryEquipmentId),1);
+  assert.deepEqual(rules.settleHazardCombat(next),[]);
+  assert.match(rules.resolve(next,p,choices,{makeEnemy}).error,/already resolved/);
+ }
+});
+
+test('EN017 upper bands without ordinary stock still place the printed Elite Goblins',()=>{
+ const g=upperCacheGame(),p=pending(g,7);
+ g.equipmentDecks.Common=[];
+ const out=rules.resolve(g,p,{}, {makeEnemy});
+ assert.ok(out.game,out.error);
+ assert.deepEqual(out.game.equipmentDecks,g.equipmentDecks);
+ assert.deepEqual(out.game.inventory,g.inventory);
+ assert.deepEqual(out.game.tiles['0,0'].enemies.map(world.enemyId),['E011','E012']);
+ assert.equal(cacheCombatRow(out.game).equipmentReward,null);
+ assert.equal(cacheCombatRow(out.game).card.uid,uid);
+ assert.ok(out.game.adventureLog.some(line=>line.includes('No eligible Equipment Card remains.')));
+});
+
+for(const severity of [6,7])test(`EN017 hosted Severity ${severity} commits one Equipment copy before exact Elite combat and closes after actual defeats`, {timeout:25000},async t=>{
+ const g=upperCacheGame(),port=await freePort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-saboteurs-upper-'));
+ const room='SABOTEURS-CACHE-UPPER',file=path.join(dir,room+'.json'),peers=[];
+ g.encDeck=[{...card(g),fixedSeverity:severity}];
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const tokens={};
+ let child;
+ const join=async hero=>{
+  const player=await connect(port,room,hero);
+  peers.push(player);
+  const at=player.send('JOIN',tokens[hero]?{rejoinToken3321:tokens[hero]}:{});
+  await player.wait(at,packet=>packet.type==='ROOM_STATE');
+  const credential=await player.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+  assert.ok(credential.data.token);
+  tokens[hero]=credential.data.token;
+  return player;
+ };
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});
+  const owner=await join('Aldric');
+  let peer=await join('Lyra');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+   source:'First Visit',origin:{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'},
+  });
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending,exact={encounterSerial33621:pending.encounterSerial33621};
+  assert.equal(pending.card.uid,uid);
+  assert.equal(pending.severity,severity);
+  assert.deepEqual(read().game.equipmentDecks,upperStock);
+  const command={...exact,encounterChoices1070:{[ordinaryEquipmentChoice]:'Lyra'}};
+  const missing=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',exact);
+  assert.equal(missing.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(missing.data.reason,/which Hero takes Rusted Shortsword/);
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  const injected=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',
+   {...command,spawnedEnemies:[{tileKey:'0,0',enemy:{id:'E001'}}]});
+  assert.equal(injected.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(injected.data.reason,/printed Saboteur's Cache Enemies/);
+  if(severity===7){
+   const before=read();
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+    assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(read(),before);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const opened=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  const active=(await peer.canonical()).data.game,record=cacheCombatRow(active);
+  assert.deepEqual(active.tiles['0,0'].enemies.map(world.enemyId),expectedEnemies(severity));
+  assert.deepEqual(active.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301),record.enemyIds);
+  assert.equal(record.card.uid,uid);
+  assert.equal(record.stage,'combat');
+  assert.equal(record.equipmentReward.recipient,'Lyra');
+  assert.equal(qty(active,'Lyra',ordinaryEquipmentId),1);
+  assert.deepEqual(active.equipmentDecks,{Common:[],[artifactPool]:[artifactId]});
+  assert.deepEqual(active.encDiscard,[]);
+  if(severity===7){
+   const disconnected=once(peer.ws,'close');
+   peer.close();
+   await disconnected;
+   peer=await join('Lyra');
+   const rejoined=(await peer.canonical()).data.game;
+   assert.deepEqual(cacheCombatRow(rejoined),record);
+   assert.equal(qty(rejoined,'Lyra',ordinaryEquipmentId),1);
+  }
+  const strike=async (enemyId,ordinal)=>{
+   const debit=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+   assert.equal(debit.type,'TURN_COMMAND_ACK',debit.data.reason);
+   const game=structuredClone((await peer.canonical()).data.game);
+   const enemy=world.find(game,enemyId).en;
+   assert.equal(game.equipped.Aldric.Weapon,dragonsteel.id);
+   assert.equal(world.dragonsteelLongsword(game,'Aldric'),true);
+   const amount=aldricAttack+dragonsteel.attack-Math.max(0,enemy.armor-2);
+   const beforeState=structuredClone(enemy.enemyState1074||{});
+   const eventId=`cache-elite-strike-${ordinal}`;
+   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId};
+   const outcome=world.damageEnemy(game,enemy,amount,attack);
+   const reply=await owner.rpc('COMBAT_COMMAND',null,{id:eventId,sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId,hpDelta:-outcome.damage,remove:outcome.defeated}],
+    enemyEvents1074:[{enemyId,incoming:amount,afterDamage:outcome.damage,beforeState,attack}],
+   });
+   assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+   return outcome;
+  };
+  for(const [index,enemyId] of record.enemyIds.entries()){
+   const outcome=await strike(enemyId,index+1);
+   assert.equal(outcome.defeated,true);
+   const game=(await peer.canonical()).data.game,held=cacheCombatRow(game),finished=index===record.enemyIds.length-1;
+   assert.deepEqual(held.defeatedIds,record.enemyIds.slice(0,index+1));
+   assert.deepEqual(game.encDiscard.map(row=>row.uid),finished?[uid]:[]);
+   assert.equal(held.stage,finished?'resolved':'combat');
+   assert.equal(qty(game,'Lyra',ordinaryEquipmentId),1);
+  }
+  assert.equal((await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const player of peers)player.close();
+  await stop(child);
+  child=await start(dir,port,{confirmListeningChild:true});
+  const restored=await join('Lyra'),final=(await restored.canonical()).data.game;
+  assert.deepEqual(final.encDiscard.map(row=>row.uid),[uid]);
+  assert.equal(qty(final,'Lyra',ordinaryEquipmentId),1);
+  assert.deepEqual(final.equipmentDecks,{Common:[],[artifactPool]:[artifactId]});
+  assert.equal(final.gold,37);
+  t.diagnostic(JSON.stringify({severity,elites:expectedEnemies(severity),item:ordinaryEquipmentId,recipient:'Lyra',
+   attacks:record.enemyIds.length,discard:uid,authenticatedRejoin:true,heldRejoin:severity===7,setupRollback:severity===7}));
+ }finally{for(const player of peers)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
