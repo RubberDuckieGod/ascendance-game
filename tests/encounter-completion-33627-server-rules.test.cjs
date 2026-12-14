@@ -7863,11 +7863,7 @@ test('EN016 authenticated Outdoor draw, next Goblin roster, saved receipt, and i
    const following=await draw('goblins');assert.equal(following.type,'EXPLORATION_COMMAND_ACK',following.data.reason);
    assert.equal(following.data.result.pending.card.id,band===3?'EN003':'EN001');
    const receipt=following.data.result.pending.encounterSerial33621;
-   const next=band===3?await resolve(actor,'scouts-resolve',receipt):await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
-    id:'roadblock-resolve',encounterSerial33621:receipt,spawnedEnemies:[{tileKey:'0,0',clientSpawnId:'war-drums-raider',enemy:{
-     ...require('../server/encounter-core-enemies-v1070.js').E001,encounterToken:'war-drums-roadblock',roomSpawnNonce3306:'war-drums-raider',
-    }}],
-   });
+   const next=await resolve(actor,band===3?'scouts-resolve':'roadblock-resolve',receipt);
    assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
    const saved=(await peer.canonical()).data.game,enemies=saved.tiles['0,0'].enemies;
    assert.deepEqual(enemies.map(world.enemyId),band===3?['E004']:['E001','E008']);
@@ -7875,7 +7871,14 @@ test('EN016 authenticated Outdoor draw, next Goblin roster, saved receipt, and i
    assert.equal(patrol.warDrumsArmed(saved),false);
    assert.equal(saved.scoutPatrol1061.warDrums.card.id,'EN016');
    assert.equal(saved.scoutPatrol1061.warDrums.enemyIds.length,enemies.length);
-   assert.deepEqual(saved.encDiscard.map(card=>card.id),band===3?[]:['EN001']);assert.equal(read().gold,100);
+   assert.deepEqual(saved.encDiscard.map(card=>card.id),[]);
+   if(band===5){
+    const [roadblock]=regionalEncounterEffects.goblinRoadblockBattles(saved);
+    assert.deepEqual(roadblock.enemyIds,enemies.map(enemy=>enemy.roomEnemyId3301));
+    assert.deepEqual(roadblock.eliteEnemyIds,[enemies[1].roomEnemyId3301]);
+    assert.equal(roadblock.card.id,'EN001');
+   }
+   assert.equal(read().gold,100);
    return;
   }
   const enemies=read().tiles['0,0'].enemies;
@@ -9082,4 +9085,117 @@ for(const choice of ['recover','decline'])test(
   t.diagnostic(JSON.stringify({choice,paidMap:1,source:'E010.CrushingBlow',hero:'Lyra',entered:'-1,0',
    recovery:[hpBefore-1,hpBefore-1+recovered],round:3,rejoined:true,rollback:true,ownerOnly:true}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('EN001 authenticated ordinary Roadblock pays 20 Gold after the three printed Severity 7 defeats', {timeout:30000}, async t=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en001-roadblock-')),port=await freePort(),clients=[];
+ const room='PRINTED-ROADBLOCK-7',file=path.join(dir,room+'.json'),uid='actual-roadblock-copy-7',game=fixture();
+ game.campaign.currentQuest='Q003';
+ game.campaign.activeEvent='WE001';
+ game.campaign.questStatus={Q003:'Available'};
+ game.gold=37;
+ game.tiles={'0,0':{...regionalEncounterSites.FOREST,revealed:true,visited:true,edges:{},enemies:[]}};
+ game.activeEncounter320=null;
+ game.encDeck=[{...regionalEncounterCards.catalog(game).find(card=>card.id==='EN001'),uid,fixedSeverity:7}];
+ game.encDiscard=[];
+ game.equipped.Aldric={Weapon:'EQ008',Accessory:[]};
+ game.equipped.Lyra={Weapon:'EQ009',Accessory:[]};
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ child=await start(dir,port,{confirmListeningChild:true});
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,packet=>packet.type==='ROOM_STATE');
+  const credential=await socket.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+  return {socket,token:credential.data.token};
+ };
+ const {socket:actor}=await join('Aldric'),lyra=await join('Lyra'),peer=lyra.socket;
+ const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const read=async socket=>(await socket.canonical()).data.game;
+ const reference=g=>Object.values(g.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN001');
+ const assertAck=(msg,kind)=>assert.equal(msg.type,kind+'_ACK',msg.data.reason);
+
+ assertAck(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+ assertAck(drawn,'EXPLORATION_COMMAND');
+ const {pending}=drawn.data.result;
+ assert.deepEqual([pending.card.uid,pending.severity,pending.baseRoll,pending.worldModifier],[uid,7,null,0]);
+ const finish={id:'roadblock-open',encounterSerial33621:pending.encounterSerial33621};
+ const before=disk();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish);
+  assert.match(rejected.data.reason,/could not be saved/i);
+  assert.deepEqual(disk(),before);
+  assert.equal(reference(await read(peer)),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assertAck(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish),'EXPLORATION_COMMAND');
+ assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish)).data.duplicate,true);
+ const opened=await read(peer),[captain,raider,lastRaider]=opened.tiles['0,0'].enemies;
+ assert.deepEqual([captain,raider,lastRaider].map(world.enemyId),['E006','E001','E001']);
+ const bound=reference(opened);
+ assert.deepEqual(bound.enemyIds,[captain,raider,lastRaider].map(enemy=>enemy.roomEnemyId3301));
+ assert.deepEqual(bound.eliteEnemyIds,[captain.roomEnemyId3301]);
+ assert.equal(bound.card.uid,uid);
+ assert.equal(opened.gold,37);
+ assert.deepEqual(opened.encDiscard,[]);
+
+ async function paidHit(socket,hero,targetId,sequence){
+  assertAck(await socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'}),'TURN_COMMAND');
+  const current=await read(socket),enemy=world.find(current,targetId).en;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',
+   eventId:'roadblock-paid-'+sequence};
+  const armor=Math.max(0,enemy.armor-(hero==='Aldric'?2:0));
+  const incoming=(hero==='Aldric'?1+6:4+4+1)-armor;
+  const beforeState=structuredClone(enemy.enemyState1074||{}),damage=world.damageEnemy(current,enemy,incoming,attack);
+  assert.ok(damage.damage>0);
+  return {id:attack.eventId,sourceHash1074:world.C.source.sha256,
+   changes:[{enemyId:targetId,hpDelta:-damage.damage,remove:damage.defeated===true}],
+   enemyEvents1074:[{enemyId:targetId,incoming,afterDamage:damage.damage,beforeState,attack}]};
+ }
+ for(const [index,target] of [captain,captain,raider].entries()){
+  const paid=await paidHit(actor,'Aldric',target.roomEnemyId3301,index+1);
+  assertAck(await actor.rpc('COMBAT_COMMAND',null,paid),'COMBAT_COMMAND');
+  const waiting=await read(peer);
+  assert.equal(waiting.gold,37);
+  assert.deepEqual(waiting.encDiscard,[]);
+  assert.equal(reference(waiting).card.uid,uid);
+  assert.deepEqual(reference(waiting).defeatedIds,[captain,raider].slice(0,index).map(enemy=>enemy.roomEnemyId3301));
+ }
+ assert.equal((await read(actor)).actions,0);
+ assertAck(await peer.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ const finalHit=await paidHit(peer,'Lyra',lastRaider.roomEnemyId3301,4);
+ const stillWaiting=disk();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await peer.rpc('COMBAT_COMMAND',null,finalHit);
+  assert.match(rejected.data.reason,/Goblin Roadblock combat could not be saved/i);
+  assert.deepEqual(disk(),stillWaiting);
+  const recovered=await read(actor);
+  assert.equal(recovered.gold,37);
+  assert.deepEqual(reference(recovered).defeatedIds,[captain,raider].map(enemy=>enemy.roomEnemyId3301));
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assertAck(await peer.rpc('COMBAT_COMMAND',null,finalHit),'COMBAT_COMMAND');
+ assert.equal((await peer.rpc('COMBAT_COMMAND',null,finalHit)).data.duplicate,true);
+ const completed=await read(actor);
+ function verify(result){
+  assert.equal(result.gold,57);
+  assert.deepEqual(result.encDiscard.map(card=>card.uid),[uid]);
+  assert.deepEqual(result.tiles['0,0'].enemies,[]);
+  assert.equal(result.activeEncounter320,null);
+  assert.deepEqual(reference(result).defeatedIds,bound.enemyIds);
+  assert.deepEqual(reference(result).reward,{choice:'gold',gold:20,lootIds:[]});
+  const [entry,...others]=result.goldLedger1067.entries.filter(row=>row.cardId==='EN001');
+  assert.equal(others.length,0);
+  assert.deepEqual([entry.delta,entry.source,entry.detail],[20,'Encounter reward','Goblin Roadblock']);
+ }
+ verify(completed);
+ verify(disk());
+ for(const client of clients)client.close();
+ await stop(child);
+ child=await start(dir,port,{confirmListeningChild:true});
+ verify(await read((await join('Lyra',lyra.token)).socket));
 });

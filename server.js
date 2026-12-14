@@ -11300,8 +11300,9 @@ function bindFirstVisitCache1061(r,pending,result){
  const game=gameFromRoom3300(r),tile=firstVisitCache1061.identify(game,pending);
  if(!tile||result.wagonFollowUpSuppressed1061)return result;
  // Keep cards out of the redraw deck until their linked combat/follow-up ends.
- const patrolCombat=scoutPatrol1061.handles(pending.card.id)&&result.spawned?.length>0;
- const last=game.encDiscard?.at(-1),heldCard=!patrolCombat&&
+ const boundReward=(scoutPatrol1061.handles(pending.card.id)||
+  encounterEffects1070.goblinRoadblockTravel(pending)&&encounterEffects1070.supports(pending,game))&&result.spawned?.length>0;
+ const last=game.encDiscard?.at(-1),heldCard=!boundReward&&
   !merchantTerrain33627.guardedMerchant(game,pending.encounterSerial33621)&&last?.id===pending.card.id?game.encDiscard.pop():null;
  let followUpSerial;
  if(pending.card.id==='EN027'&&Number(pending.severity)>=7){
@@ -12145,7 +12146,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
     Object.assign(origin,{x:actor.x,y:actor.y,hero});
    }
    const isHazard=card=>encounterEffects1070.protectedHazard(card?.id);
-   const nextCard=g.encDeck?.[merchantTerrain33627.eligibleEncounterIndex(g.encDeck,t)];
+   const nextCard=g.encDeck?.[merchantTerrain33627.eligibleEncounterIndex(g.encDeck,t,source)];
    const regionalHazard=nextCard?isHazard(nextCard):g.encDiscard?.some(isHazard);
    if(regionalHazard&&(!actor||`${actor.x},${actor.y}`!==firstVisitTileKey||t.revealed===false||t.unrevealed||t.faceDown))return {error:'Enter the revealed Location before drawing its Hazard.'};
    if(regionalHazard)Object.assign(origin,{x:actor.x,y:actor.y,hero});
@@ -12173,13 +12174,13 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  }
  const encounterLocation=g.tiles?.[encounterTileKey];
  const encounterDeck=g.encDeck||[];
- let index=merchantTerrain33627.eligibleEncounterIndex(encounterDeck,encounterLocation);
+ let index=merchantTerrain33627.eligibleEncounterIndex(encounterDeck,encounterLocation,source);
  if(index<0){
   const discard=g.encDiscard||[];
   if(!encounterDeck.length&&!discard.length)return {error:'Encounter Deck is empty.'};
-  if(merchantTerrain33627.eligibleEncounterIndex(discard,encounterLocation)<0)return {error:'No eligible Travel Encounter is available at this Location.'};
+  if(merchantTerrain33627.eligibleEncounterIndex(discard,encounterLocation,source)<0)return {error:'No eligible Travel Encounter is available at this Location.'};
   g.encDeck=[...encounterDeck,...shuffle3305(discard)];g.encDiscard=[];
-  index=merchantTerrain33627.eligibleEncounterIndex(g.encDeck,encounterLocation);
+  index=merchantTerrain33627.eligibleEncounterIndex(g.encDeck,encounterLocation,source);
  }
  const searchId=exploreCardKey3305(searchPending?.card);
  if(searchId==='SD073')index=encounterDeck33624.beastTerritoryDrawIndex(g.encDeck,index,
@@ -12188,6 +12189,13 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const flooded=g.encDeck[index]?.id==='EN037';
  const quietCell=g.encDeck[index]?.id==='EN035';
  const saboteursCache=g.encDeck[index]?.id==='EN017';
+ const ordinaryRoadblock=!searchPending&&encounterEffects1070.goblinRoadblockTravel({card:g.encDeck[index],source});
+ if(ordinaryRoadblock){
+  if(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
+     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown)
+   return {error:'Enter the revealed Road, Forest, or Plains Location before drawing Goblin Roadblock.'};
+  Object.assign(origin,{x:actor.x,y:actor.y,hero});
+ }
  if(saboteursCache&&(encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown||
     !searchPending&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey)))
   return {error:"Enter the revealed Ruins, Road, or Forest Location before drawing Saboteur's Cache."};
@@ -12242,6 +12250,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   if(!searchPending)worldModifier=eventModifier;
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
  }
+ if(ordinaryRoadblock&&event==='WE001')worldModifier=1;
  if(['EN002','EN009','EN017','EN030'].includes(card.id)&&!searchPending)worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
@@ -15858,6 +15867,9 @@ wss.on('connection',ws=>{
      if(glaiveSweepingCombat){rejectPerfectForm('Sweeping Arc could not be saved. Try the same Attack.');return}
      if(rapidShotCombat){rejectPerfectForm('Rapid Shot could not be saved. Try the same Attack.');return}
      if(boundSpiritCombat){rejectPerfectForm('The Bound Spirit combat could not be saved. Try the same Attack.');return}
+     if(encounterEffects1070.goblinRoadblockBattles(perfectFormBaseline.latestState.game).length){
+      rejectPerfectForm('The Goblin Roadblock combat could not be saved. Try the same Attack.');return
+     }
      if(enemyProof1074.militiaSpearChanged){rejectPerfectForm('Militia Spear Brace could not be saved. Try the same Attack.');return}
      if(enemyProof1074.closeGuardChanged){rejectPerfectForm('Brigandine Vest Close Guard could not be saved. Try the same move.');return}
      if(kindledCombat){rejectPerfectForm('Kindled Focus could not be saved. Try the same Attack.');return}
@@ -16610,18 +16622,20 @@ wss.on('connection',ws=>{
    const worldFracturePlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&encounterEffects1070.deepRoadFracturePending(g);
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
+   const roadblockResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.goblinRoadblockTravel(pending)&&encounterEffects1070.supports(pending,g);
    const treesAmbushResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN002'&&encounterEffects1070.supports(pending,g);
    const trapperSnareResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN006'&&encounterEffects1070.supports(pending,g);
    const boarChargeResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN013'&&encounterEffects1070.supports(pending,g);
    const saboteursCacheResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN017'&&encounterEffects1070.supports(pending,g);
-   const explicitEncounterResolve=arrowsResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
+   const explicitEncounterResolve=arrowsResolve||roadblockResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
-   const tracksEncounter=card=>['EN002','EN006','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>encounterEffects1070.goblinRoadblockTravel({card,source:cmd.source})||
+    ['EN002','EN006','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
-   const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
+   const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation,cmd.source||'Encounter'):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
    const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN017','EN019','EN022','EN023','EN027'].includes(card.id));
    const suppressedFirstVisit=(op==='FIRST_VISIT'||op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit')&&encounterDeck33624.suppressesOrdinaryTravel(g,'First Visit');
@@ -16633,6 +16647,7 @@ wss.on('connection',ws=>{
      "Reload the latest rules to place the printed Saboteur's Cache Enemies.");return;
    }
    if(trapperSnareResolve&&cmd.spawnedEnemies?.length){reject("Trapper's Snare does not place an Enemy at this Severity.");return;}
+   if(roadblockResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Goblin Roadblock Enemies.');return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
    if(op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id)&&cmd.spawnedEnemies?.length){
@@ -17178,7 +17193,7 @@ wss.on('connection',ws=>{
    if(!failedQuestReset3302){
     const confirmed=Array.from(new Set([...reactionDefeats,...braceRewards].map(receipt=>receipt.enemyId).filter(Boolean)));
     scoutPatrol1061.recordDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));
-    encounterEffects1070.recordEncounterDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));
+    encounterEffects1070.recordEncounterDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})),{confirmedRoadblock:true});
     if(priorGame.pendingMerchant320?.sourceCard==='EN011'||priorGame.activeMerchant?.sourceCard==='EN011'){
      merchantTerrain33627.preserveOffers(priorGame,resolvedGame);
      merchantTerrain33627.recordGuardDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));

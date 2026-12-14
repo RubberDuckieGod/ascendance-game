@@ -5378,12 +5378,12 @@ function startEncounter(source,origin=null){
  if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
  if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,location))return false;
- let index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):g.encDeck.length?0:-1;
+ let index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location,source):g.encDeck.length?0:-1;
  if(index<0){
-  const eligible=merchant?merchant.eligibleEncounterIndex(g.encDiscard,location)>=0:g.encDiscard.length>0;
+  const eligible=merchant?merchant.eligibleEncounterIndex(g.encDiscard,location,source)>=0:g.encDiscard.length>0;
   if(!eligible){log('No eligible Travel Encounter is available at this Location.');render();return}
   g.encDeck=[...g.encDeck,...shuffle(g.encDiscard)];g.encDiscard=[];
-  index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):0;
+  index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location,source):0;
  }
  if(source==='Search Card'&&ctx.beastTerritory1061)index=window.ascEncounterDeckRules33624.beastTerritoryDrawIndex(g.encDeck,index,
   deck=>merchant?merchant.eligibleEncounterIndex(deck,location):0);

@@ -189,12 +189,13 @@ function terrainTravelWorldModifier(g,location){
  return Number(event==='WE001'||event==='WE007'&&
   encounterTerrain(location).some(tag=>stirringDeadTerrain.includes(tag)||tag==='catacombs'));
 }
-function eligibleEncounterIndex(deck,location){
+function eligibleEncounterIndex(deck,location,source){
  const terrain=encounterTerrain(location);
  const roadOrSettlement=terrain.includes('road')||terrain.includes('settlement');
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
+  if(card.id==='EN001'&&['Travel','First Visit','Encounter'].includes(source))return ['road','forest','plains'].includes(printedTerrain);
   if(card.id==='EN016')return terrain.includes('outdoor');
   if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
   if(card.id==='EN037')return ['underground','river','sewer'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);

@@ -196,7 +196,7 @@ for(const online of [false,true])for(const severity of [2,3,5,7])test(
   else if(severity<7){
    await observe({armed:true,held:'EN016',active:null,discard:[],enemies:[]});
    await encounter('EN001','Goblin Roadblock');
-   await observe({armed:false,held:'EN016',active:'EN001',discard:['EN001'],enemies:severity===3?
+   await observe({armed:false,held:'EN016',active:'EN001',discard:[],enemies:severity===3?
     [{id:'E001',boost:1}]:[{id:'E001',boost:0},{id:'E008',boost:0}]});
   }else await observe({armed:false,held:null,active:'EN016',discard:[],enemies:Array.from(
    online?['E008','E001','E001']:['E008','E001'],id=>({id,boost:0}))});

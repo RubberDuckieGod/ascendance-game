@@ -15635,6 +15635,130 @@ for(const multi of [false,true])test(
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 
+const roadblockBands=[
+ {severity:2,roster:['E001'],gold:15},
+ {severity:4,roster:['E001','E001'],gold:15},
+ {severity:6,roster:['E001','E001','E003'],gold:15},
+ {severity:7,roster:['E006','E001','E001'],gold:20},
+];
+
+function roadblockFixture({severity,event='WE001'}={}){
+ const quest=event==='WE004'?'Q010':'Q003';
+ return {quest,party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:event,questStatus:{[quest]:'Available'}},
+  equipped:{Aldric:{Weapon:'EQ119'},Lyra:{Weapon:'EQ009'}},
+  encounterCard:'EN001',encounterFixedSeverity:severity,encounterCopyUid:'printed-ordinary-roadblock',
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  },
+ };
+}
+
+function ordinaryRoadblockView(game){
+ const live=game||g,battle=Object.values(live.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN001');
+ const tile=live.tiles['1,0'],enemies=tile.enemies.filter(enemy=>enemy.hp>0);
+ const pending=game?null:pEnc?.card?.id==='EN001'?pEnc:null;
+ const divide=(rows=[])=>rows.map(card=>card.uid);
+ return {gold:live.gold,visited:!!tile.visited,positions:[live.hero.x,live.lyra.x],
+  pending:pending&&{uid:pending.card.uid,source:pending.source,hero:pending.origin.hero,
+   severity:pending.severity??pending.roll,baseRoll:pending.baseRoll,modifier:pending.worldModifier},
+  active:live.activeEncounter320?.id??null,
+  held:battle&&{uid:battle.card?.uid??null,stage:battle.stage,ids:battle.enemyIds,elites:battle.eliteEnemyIds,
+   defeated:battle.defeatedIds,reward:battle.reward??null},
+  enemies:enemies.map(enemy=>({uid:enemy.roomEnemyId3301,id:enemyId322(enemy),name:enemy.name,hp:enemy.hp})),
+  deck:divide(live.encDeck),discard:divide(live.encDiscard),
+  ledger:(live.goldLedger1067?.entries||[]).filter(entry=>entry.cardId==='EN001')
+   .map(({source,detail,delta})=>({source,detail,delta}))};
+}
+
+const firstVisitRoadblock=page=>page.locator('#board .tile[data-key="1,0"] .tname').click();
+
+for(const hosted of [false,true])for(const {severity,roster,gold} of roadblockBands)test(
+ `EN001 ${hosted?'hosted':'solo'} ordinary Roadblock Severity ${severity} pays after the printed roster is defeated`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,roadblockFixture({severity}),hosted),[owner]=room.pages;
+ const uid='printed-ordinary-roadblock',read=page=>page.evaluate(ordinaryRoadblockView);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+ };
+ try{
+  expect(await read(owner)).toMatchObject({gold:37,visited:false,pending:null,active:null,positions:[0,0],
+   deck:[uid],discard:[],enemies:[],ledger:[]});
+  await firstVisitRoadblock(owner);
+  await expect.poll(()=>read(owner)).toMatchObject({gold:37,positions:[1,0],deck:[],discard:[],enemies:[],
+   pending:{uid,source:'First Visit',hero:'Aldric',severity,baseRoll:null,modifier:0}});
+  await owner.locator('#resolveEnc').click();
+  await check({gold:37,visited:true,pending:null,active:'EN001',deck:[],discard:[],held:{uid,stage:'combat',defeated:[]}});
+  const opened=await read(owner);
+  expect(opened.enemies.map(enemy=>enemy.id)).toEqual(roster);
+  expect(opened.held.ids).toEqual(opened.enemies.map(enemy=>enemy.uid));
+  expect(opened.held.elites).toEqual(opened.enemies.filter(enemy=>enemy.id==='E006').map(enemy=>enemy.uid));
+  if(hosted){
+   await reload(room,1,{claimTurn:false});
+   expect(await read(room.pages[1])).toEqual(opened);
+  }
+
+  let actor='Aldric',acting=owner,remaining=opened.enemies;
+  const priority=['E006','E003','E001'];
+  while(remaining.length){
+   if(await acting.evaluate(hero=>heroActionCount(hero),actor)===0){
+    expect(actor).toBe('Aldric');
+    if(hosted)await owner.evaluate(()=>ascRoomTurn33618.end());
+    actor='Lyra';
+    acting=await claim(room,actor);
+    await firstVisitRoadblock(acting);
+    await check({pending:null,positions:[1,1],gold:37,discard:[]});
+   }
+   const selected=priority.map(id=>remaining.find(enemy=>enemy.id===id)).find(Boolean);
+   await acting.locator('#attack').click();
+   const chooser=acting.getByRole('dialog',{name:'Choose attack target',exact:true});
+   if(remaining.length>1||await chooser.isVisible())
+    await chooser.getByRole('button',{name:new RegExp('^'+selected.name+'\\b')}).first().click();
+   await expect.poll(async()=>(await read(acting)).enemies.find(enemy=>enemy.uid===selected.uid)?.hp??0).toBeLessThan(selected.hp);
+   remaining=(await read(acting)).enemies;
+   if(remaining.length)await check({gold:37,discard:[],held:{uid,stage:'combat'},ledger:[]});
+  }
+  const reward={gold,lootIds:[]};
+  const finished={pending:null,active:null,gold:37+gold,deck:[],discard:[uid],enemies:[],
+   held:{uid:null,stage:'resolved',reward},ledger:[{source:'Encounter reward',detail:'Goblin Roadblock',delta:gold}]};
+  await check(finished);
+  const final=await read(acting);
+  expect(new Set(final.held.defeated)).toEqual(new Set(opened.held.ids));
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(finished);
+  if(hosted)expect(await room.pages[1].evaluate(ordinaryRoadblockView,await canonical(room.pages[1]))).toMatchObject(finished);
+  await info.attach('en001-printed-ordinary-travel',{body:JSON.stringify({hosted,severity,opened,final}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const event of ['WE001','WE004'])test(
+ `EN001 ${hosted?'hosted':'solo'} ordinary Roadblock First Visit honors ${event}`,async({browser})=>{
+ const room=await setup(browser,roadblockFixture({event}),hosted),[owner]=room.pages;
+ const uid='printed-ordinary-roadblock',read=()=>owner.evaluate(ordinaryRoadblockView);
+ try{
+  await firstVisitRoadblock(owner);
+  if(event==='WE004'){
+   await expect.poll(read).toMatchObject({gold:37,visited:true,positions:[1,0],deck:[uid],discard:[],pending:null,
+    active:null,enemies:[],ledger:[]});
+   await expect(owner.locator('#resolveEnc')).toBeHidden();
+  }else{
+   await expect.poll(read).toMatchObject({gold:37,positions:[1,0],deck:[],discard:[],
+    pending:{uid,hero:'Aldric',modifier:1,baseRoll:expect.any(Number)}});
+   const {pending}=await read();
+   expect(pending.baseRoll).toBeGreaterThanOrEqual(1);
+   expect(pending.baseRoll).toBeLessThanOrEqual(6);
+   expect(pending.severity).toBe(pending.baseRoll+1);
+   await owner.locator('#resolveEnc').click();
+   const {roster}=roadblockBands.find(({severity})=>pending.severity<=severity);
+   await expect.poll(async()=>(await read()).enemies.map(enemy=>enemy.id)).toEqual(roster);
+   expect(await read()).toMatchObject({gold:37,discard:[],held:{uid,stage:'combat'}});
+  }
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])test(
  `EN002 ${hosted?'hosted':'solo'} normal Woodland Clearing First Visit resolves pre-setup damage and linked combat reward`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:['Aldric','Lyra'],actor:'Aldric',round:3,
