@@ -32907,3 +32907,72 @@ for(const mode of ['ordinary','overloaded','volatile'])test(`H011-006 paid ${mod
   assert.deepEqual(view(game),expected);
  t.diagnostic(JSON.stringify({targets,visible,hidden,stealthed,before:untouched,expected,paid:true}));
 });
+
+for(const {startingActions,reinforced=false} of [{startingActions:3},{startingActions:2},{startingActions:2,reinforced:true}])test(
+ `H011-008 authenticated Flame Wave needs its paid physical copy to affect a Hidden local Enemy from ${startingActions} Actions${reinforced?' with Reinforced':''}`,async t=>{
+ const hero='Malachar',card={id:'H011-008',uid:'paid-flame-wave',name:'Flame Wave',
+  speed:'Action',category:'Attack',cost:2,traits:'Arcane; Fire; Spell; Evocation'};
+ const foe=(name,armor=0,conditions=[])=>({...copy(C.get('E001')),name,enemyId:'E001',enemyUid1074:name,
+  hp:30,max:30,armor,conditions,enemyState1074:{}});
+ const {a,b,canonical,restored,file}=await starterAttackRoom(`FLAME-WAVE-LOCAL-AREA-${startingActions}${reinforced?'-EQ083':''}`,game=>{
+  S.body(game,hero).hand=[card];
+  S.body(game,hero).actions=startingActions;
+  game.roomAuthority3300.actions[hero]=startingActions;
+  game.roomAuthority3300.actions.Aldric=3;
+  game.equipped[hero]={Weapon:null,Armor:reinforced?'EQ083':null,Accessory:[]};
+  game.tiles['0,0'].enemies=[foe('ordinary'),foe('armor',99),foe('protected',99,['Protected']),foe('hidden',0,['Hidden'])];
+  game.tiles['1,0'].enemies=[foe('connected',0,['Hidden'])];
+ },hero);
+ const before=await canonical(),targets=W.flameWaveTargets1061(before).map(({en})=>en.roomEnemyId3301);
+ const adjacent=before.tiles['1,0'].enemies[0].roomEnemyId3301;
+ const primary=reinforced?6:4;
+ const hits=targets.map((enemyId,index)=>damagePacket(before,[primary,1,1,4][index],{
+  attackerId:hero,attackerKind:'hero',damageType:'Fire',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+  flameWaveTarget1061:enemyId,...(reinforced&&index===0?{flameWaveOverload1061:true}:{}),
+ },enemyId));
+ assert.deepEqual(hits.map(({event})=>event.afterDamage),[primary,1,0,4]);
+ const area={cardUid:card.uid,locationKey:'0,0',targets,...(reinforced?{reinforcedOverload:true}:{})};
+ const resolve=(id,claim=area,packets=hits)=>a.rpc('COMBAT_COMMAND','',{
+  id,changes:packets.flatMap(hit=>hit.changes),enemyEvents1074:packets.map(hit=>hit.event),
+  weaponAttack33621:{flameWave1061:claim},
+ });
+ const unpaid=await resolve('unpaid-flame-wave');
+ assert.equal(unpaid.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(unpaid.data.reason,/paid physical card/);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:-2,combatPending33621:true,reason:'flame-wave-card:'+card.uid,
+ });
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const armed=await canonical();
+ const offsite=await resolve('adjacent-flame-wave',{...area,targets:[...targets,adjacent]});
+ assert.equal(offsite.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(offsite.data.reason,/in his Location/);
+ const skipped=await resolve('omit-hidden-flame-wave',area,hits.slice(0,3));
+ assert.equal(skipped.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(skipped.data.reason,/separate Attack/);
+ assert.deepEqual(await canonical(),armed);
+ const id='flame-wave-physical-area';
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const unsaved=await resolve(id);
+  assert.equal(unsaved.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(unsaved.data.reason,/could not be saved/);
+  assert.deepEqual(await canonical(),armed);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await resolve(id);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.flameWave1061,{cardUid:card.uid,locationKey:'0,0',cost:2});
+ assert.equal((await resolve(id)).data.duplicate,true);
+ assert.equal((await resolve('new-id-used-flame-wave')).type,'COMBAT_COMMAND_REJECTED');
+ const settled=await canonical();
+ assert.deepEqual(S.body(settled,hero).discard.map(row=>row.uid),[card.uid]);
+ for(const game of [await canonical(b),JSON.parse(fs.readFileSync(file,'utf8')).state.game,await restored()]){
+  const caster=S.body(game,hero);
+  assert.equal(caster.actions,startingActions-2);assert.equal(caster.hp,S.body(before,hero).hp);
+  assert.deepEqual(caster.hand,[]);assert.deepEqual(caster.discard.map(row=>row.uid),[card.uid]);
+  assert.equal(caster.armorDefense1061?.rounds.EQ083,reinforced?before.round:undefined);
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),[[30-primary,[]],[29,[]],[30,[]],[26,['Hidden']]]);
+  assert.deepEqual(game.tiles['1,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),[[30,['Hidden']]]);
+ }
+ t.diagnostic(JSON.stringify({cardUid:card.uid,targets,adjacent,startingActions,paid:2,damage:[primary,1,0,4],reinforced,hiddenKept:true,rollback:true,rejoined:true}));
+});
