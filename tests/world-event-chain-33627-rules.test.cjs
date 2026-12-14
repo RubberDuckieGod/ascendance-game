@@ -5,9 +5,12 @@ function fixture(){
  const g={partyHeroes:['Rowan','Lyra'],round:10,phase:'Hero Phase',gold:37,reputation:4,xp:{Rowan:200,Lyra:300},levels:{Rowan:2,Lyra:2},heroRuntimeStates:{Rowan:{hp:5,x:1,y:0}},lyra:{hp:0,x:0,y:0},inventory:{Rowan:[],Lyra:[]},partyQuestItems:[],tiles:{'0,0':{id:'L000'},'1,0':{id:'L006'}},pool:[{id:'L019'}],questTransitionAuthority33626:{epoch:3,commands:{previous:{quest:'Q003'}}},campaign:{instanceId32537:'UNIT-ISOLATED',activeEvent:'WE001',currentQuest:'Q003',day:4,downtime:true,questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Completed'},effects:[],lastQuestOutcome:{quest:'Q003',outcome:'Completed',day:3},history:[{event:'WE001',quest:'Q003',outcome:'Completed',day:3}]}};
  return {g,cmd:{id:'ADVANCE-UNIT',baseRevision:7,fromEvent:'WE001',fromQuest:'Q003',questEpoch33626:3},options:{actor:'Rowan',isHost:true,revision:7}};
 }
-test('World Event canonical advance keeps Downtime and old board, awards living-Hero WE001 XP once, and increments the Quest epoch',()=>{
- const {g,cmd,options}=fixture(),untouched=structuredClone(g),out=rules.advance(g,cmd,options);assert.equal(out.error,undefined);assert.deepEqual(g,untouched);
- assert.deepEqual(out.game.tiles,g.tiles);assert.deepEqual(out.game.pool,g.pool);assert.equal(out.game.round,10);assert.deepEqual(out.game.campaign.history,g.campaign.history);assert.equal(out.game.campaign.currentQuest,'Q004');assert.equal(out.game.campaign.activeEvent,'WE002');assert.equal(out.game.campaign.day,1);assert.equal(out.game.campaign.downtime,true);assert.equal(out.game.gold,37);assert.equal(out.game.reputation,4);assert.equal(out.game.xp.Rowan,250);assert.equal(out.game.xp.Lyra,300);assert.equal(out.game.questTransitionAuthority33626.epoch,4);assert.deepEqual(out.game.questTransitionAuthority33626.commands,g.questTransitionAuthority33626.commands);
+test('World Event canonical advance keeps Downtime and old board, awards living and Downed Hero WE001 XP once, and increments the Quest epoch',()=>{
+ const {g,cmd,options}=fixture();
+ g.campaign.heroFates={Lyra:{status:'Downed',quest:'Q003',day:3}};
+ const untouched=structuredClone(g),out=rules.advance(g,cmd,options);
+ assert.equal(out.error,undefined);assert.deepEqual(g,untouched);
+ assert.deepEqual(out.game.tiles,g.tiles);assert.deepEqual(out.game.pool,g.pool);assert.equal(out.game.round,10);assert.deepEqual(out.game.campaign.history,g.campaign.history);assert.equal(out.game.campaign.currentQuest,'Q004');assert.equal(out.game.campaign.activeEvent,'WE002');assert.equal(out.game.campaign.day,1);assert.equal(out.game.campaign.downtime,true);assert.equal(out.game.gold,37);assert.equal(out.game.reputation,4);assert.equal(out.game.xp.Rowan,250);assert.equal(out.game.xp.Lyra,350);assert.deepEqual(out.receipt.settlement.xpByHero,{Rowan:50,Lyra:50});assert.equal(out.game.questTransitionAuthority33626.epoch,4);assert.deepEqual(out.game.questTransitionAuthority33626.commands,g.questTransitionAuthority33626.commands);
  assert.deepEqual(out.game.campaign.we001OpeningInspiration1061,{state:'pending'});
  assert.ok(out.game.campaign.effects.some(effect=>effect.startsWith('WE001: Inspired begins')));
  assert.ok(!out.game.campaign.effects.some(effect=>effect.includes('Party Morale')));
@@ -27,6 +30,46 @@ test('Q003 Optional completion never substitutes for Q001/Q002 Main requirements
 test('forced day-limit advancement requires the actual final-day attempt history and applies the existing WE001 penalty once',()=>{
  const f=fixture();f.g.campaign.questStatus={Q001:'Available',Q002:'Available',Q003:'Available'};f.g.campaign.day=5;assert.ok(rules.advance(f.g,f.cmd,f.options).error);
  f.g.campaign.lastQuestOutcome={quest:'Q003',outcome:'Retreated',day:5};f.g.campaign.history.push({event:'WE001',quest:'Q003',outcome:'Retreated',day:5});const out=rules.advance(f.g,f.cmd,f.options);assert.equal(out.error,undefined);assert.equal(out.receipt.forced,true);assert.equal(out.game.campaign.questStatus.Q001,'Failed');assert.equal(out.game.campaign.questStatus.Q002,'Failed');assert.equal(out.game.campaign.questStatus.Q003,'Unavailable');assert.equal(out.game.reputation,3);assert.equal(out.game.xp.Rowan,200);assert.equal(out.game.campaign.currentQuest,'Q004');
+});
+for(const branch of ['Downed XP','Reputation floor','optional second completion'])test(`WE001 exact hosted and solo apply ${branch}`,()=>{
+ const {g,cmd,options}=fixture(),c=g.campaign,event=rules.event('WE001');
+ g.partyHeroes.push('Aldric');g.hp=0;g.xp.Aldric=300;g.levels.Aldric=2;
+ c.heroFates={Lyra:{status:'Downed'},Aldric:{status:'Lost'}};
+ if(branch!=='Downed XP'){
+  c.day=5;
+  g.reputation=branch==='Reputation floor'?-5:4;
+  const finishedQ003=branch==='optional second completion';
+  c.questStatus={Q001:'Completed',Q002:'Available',Q003:finishedQ003?'Completed':'Available'};
+  c.currentQuest=cmd.fromQuest=finishedQ003?'Q002':'Q003';
+  c.history=[{event:'WE001',quest:'Q001',outcome:'Completed',day:1}];
+  if(finishedQ003)c.history.push({event:'WE001',quest:'Q003',outcome:'Completed',day:2});
+  c.lastQuestOutcome={quest:c.currentQuest,outcome:'Retreated',day:5};
+  c.history.push({event:'WE001',...c.lastQuestOutcome});
+ }
+ const out=rules.advance(g,cmd,options);
+ assert.equal(out.error,undefined);
+ const solo=structuredClone(g),source=fs.readFileSync('public/index.html','utf8');
+ const implementation=source.slice(source.indexOf('function applyWorldEventResolution('),source.indexOf('function firstLivingPartyHero('));
+ const runtime={g:solo,window:{ascWorldEventRules33627:rules},
+  questStatus:quest=>solo.campaign.questStatus[quest],
+  campaignCompletedCount:ev=>ev.quests.filter(row=>solo.campaign.questStatus[row.id]==='Completed').length,
+  campaignRequiredComplete:ev=>ev.required.every(quest=>solo.campaign.questStatus[quest]==='Completed'),
+  recordCampaignEffect:text=>solo.campaign.effects.push(text),log:()=>{},
+  partyHeroes:()=>solo.partyHeroes,heroDefeated:hero=>hero!=='Rowan',heroLevel:hero=>solo.levels[hero],refreshHeroLevels:()=>{}};
+ vm.runInNewContext(implementation,runtime,{filename:'public/index.html:WE001'});
+ runtime.applyWorldEventResolution(event,branch!=='Downed XP');
+ const expectedXP=branch==='Downed XP'?{Rowan:250,Lyra:350,Aldric:300}:g.xp;
+ const expectedReputation=branch==='Reputation floor'?-5:4;
+ for(const result of [out.game,solo]){
+  assert.deepEqual(result.xp,expectedXP);
+  assert.equal(result.reputation,expectedReputation);
+  assert.equal(result.campaign.effects.includes('WE001 penalty: add one Goblin Raider to the first encounter of Q004.'),branch==='Reputation floor');
+  if(branch==='optional second completion'){
+   assert.equal(result.campaign.questStatus.Q003,'Completed');
+   assert.equal(result.campaign.questStatus.Q002,'Failed');
+   assert.equal(result.campaign.effects.length,0);
+  }
+ }
 });
 test('all 24 event groups retain authored explicit Main/Optional requirements and next-event identity',()=>{
  const source=fs.readFileSync('public/index.html','utf8'),start=source.indexOf('const WORLD_EVENTS='),end=source.indexOf('\nfunction ensureCampaign',start),events=vm.runInNewContext(source.slice(start,end)+';WORLD_EVENTS');

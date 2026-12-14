@@ -132,7 +132,86 @@ test('native server atomically confirms/persists World Event advance, rejects fo
 });
 
 
-test('WE001 authenticated advance holds Inspired until setup and expires it independently at each Hero first End',{timeout:24000},async t=>{
+const goblinRaidsSettlementCases = [
+ {kind:'Downed earns XP while permanent death is excluded',completed:['Q001','Q002','Q003'],current:'Q003',expiry:false,
+  reputation:4,penalty:false,expectedReputation:4,expectedXP:{Rowan:250,Lyra:525,Aldric:300}},
+ {kind:'one completion applies the Raider at the Reputation floor',completed:['Q001'],current:'Q003',expiry:true,
+  reputation:-5,penalty:true,expectedReputation:-5,expectedXP:{Rowan:200,Lyra:475,Aldric:300}},
+ {kind:'two completions with a missing Main advance without a penalty',completed:['Q001','Q003'],current:'Q002',expiry:true,
+  reputation:4,penalty:false,expectedReputation:4,expectedXP:{Rowan:200,Lyra:475,Aldric:300}},
+];
+for(const [index,branch] of goblinRaidsSettlementCases.entries())test(`WE001 authenticated settlement: ${branch.kind}`,{timeout:18000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we001-settle-')),port=await freePort();
+ const room='WE001-SETTLE-'+index,file=path.join(dir,room+'.json'),clients=[];
+ const game=fixture(),quests=['Q001','Q002','Q003'];
+ Object.assign(game,{hp:0,partyHeroes:['Rowan','Lyra','Aldric'],reputation:branch.reputation,
+  xp:{Rowan:200,Lyra:475,Aldric:300},levels:{Rowan:2,Lyra:2,Aldric:2}});
+ game.lyra.hp=0;
+ game.campaign.heroFates={Lyra:{status:'Downed',quest:branch.current,day:branch.expiry?5:3},
+  Aldric:{status:'Lost',quest:branch.current,day:branch.expiry?5:3}};
+ const history=branch.completed.map((quest,day)=>({event:'WE001',quest,outcome:'Completed',day:day+1}));
+ if(branch.expiry)history.push({event:'WE001',quest:branch.current,outcome:'Retreated',day:5});
+ Object.assign(game.campaign,{currentQuest:branch.current,day:branch.expiry?5:4,history,lastQuestOutcome:history.at(-1),
+  questStatus:Object.fromEntries(quests.map(quest=>[quest,branch.completed.includes(quest)?'Completed':'Available']))});
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const view=g=>({event:g.campaign.activeEvent,quest:g.campaign.currentQuest,day:g.campaign.day,downtime:g.campaign.downtime,
+  xp:g.xp,levels:g.levels,reputation:g.reputation,questStatus:g.campaign.questStatus,
+  effects:g.campaign.effects,inspired:g.campaign.we001OpeningInspiration1061,
+  hp:{Lyra:g.lyra.hp,Aldric:g.hp},fates:g.campaign.heroFates});
+ const disk=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const snapshot=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const join=async(role,token)=>{
+  const socket=await client(port,room,role);clients.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const advance=(socket,command)=>socket.wait(socket.send('WORLD_EVENT_ADVANCE_33627',command),
+  m=>['WORLD_EVENT_ADVANCE_ACK_33627','WORLD_EVENT_ADVANCE_REJECTED_33627'].includes(m.type));
+ let proc;
+ try{
+  proc=await server(dir,port);
+  const host=await join('Rowan'),peer=await join('Lyra');
+  const prior=await snapshot(host.socket),before=view(prior.data.game);
+  const command={id:'ADVANCE-'+index,baseRevision:prior.revision,fromEvent:'WE001',fromQuest:branch.current,questEpoch33626:0};
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await advance(host.socket,command);
+   assert.equal(failed.type,'WORLD_EVENT_ADVANCE_REJECTED_33627');
+   assert.match(failed.data.reason,/save/i);
+   assert.deepEqual(view((await snapshot(peer.socket)).data.game),before);
+   assert.deepEqual(disk(),before);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const receipt=await advance(host.socket,command);
+  assert.equal(receipt.type,'WORLD_EVENT_ADVANCE_ACK_33627',receipt.data.reason);
+  assert.equal(receipt.data.duplicate,false);
+  const settled=view(receipt.data.state.game),reward=receipt.data.state.game.worldEventAuthority33627.commands[command.id];
+  assert.equal(reward.forced,branch.expiry);
+  assert.deepEqual(settled.xp,branch.expectedXP);
+  assert.deepEqual(settled.levels,{Rowan:2,Lyra:branch.expiry?2:3,Aldric:2});
+  assert.deepEqual(reward.settlement.xpByHero,branch.expiry?{}:{Rowan:50,Lyra:50});
+  assert.equal(settled.reputation,branch.expectedReputation);
+  assert.equal(settled.effects.filter(effect=>effect==='WE001 penalty: add one Goblin Raider to the first encounter of Q004.').length,branch.penalty?1:0);
+  assert.equal(settled.effects.some(effect=>effect.startsWith('WE001 penalty:')),branch.penalty);
+  assert.deepEqual(settled.inspired,branch.expiry?undefined:{state:'pending'});
+  assert.deepEqual(settled.hp,before.hp);
+  assert.deepEqual(settled.fates,before.fates);
+  assert.equal(settled.event,'WE002');assert.equal(settled.quest,'Q004');assert.equal(settled.day,1);assert.equal(settled.downtime,true);
+  if(branch.expiry)assert.equal(settled.questStatus.Q002,'Failed');
+  if(branch.completed.includes('Q003'))assert.equal(settled.questStatus.Q003,'Completed');
+  assert.deepEqual(view((await snapshot(peer.socket)).data.game),settled);
+  assert.deepEqual(disk(),settled);
+  for(const socket of clients)socket.close();await stop(proc);proc=await server(dir,port);
+  const returned=await join('Rowan',host.token);
+  assert.deepEqual(view((await snapshot(returned.socket)).data.game),settled);
+  assert.equal((await advance(returned.socket,command)).data.duplicate,true);
+  assert.deepEqual(disk(),settled);
+  t.diagnostic(JSON.stringify({before,settled,reward:reward.settlement,failedSaveRolledBack:true,rejoined:true,replay:true}));
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+for(const quest of ['Q004','Q005','Q006'])test(
+ 'WE001 authenticated advance holds Inspired until setup and expires it independently at each Hero first End'+(quest==='Q004'?'':` when ${quest} opens first`),
+ {timeout:24000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we001-inspired-')),port=await freePort(),room='WE001-OPENING-INSPIRED',clients=[];
  const file=path.join(dir,room+'.json');
  const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
@@ -173,11 +252,12 @@ test('WE001 authenticated advance holds Inspired until setup and expires it inde
   assert.deepEqual(inspect((await snapshot(peer)).data.game),pending);
   const next=structuredClone(accepted.data.state),game=next.game;
   game.round=1;game.phase='Hero Phase';game.tiles={'0,0':{id:'L000',name:'Stonebrook',enemies:[]}};game.pool=[{id:'L001'}];
-  game.campaign.downtime=false;game.heroRuntimeStates.Rowan.x=0;game.heroRuntimeStates.Rowan.y=0;game.lyra.x=0;game.lyra.y=0;
-  const begin={id:'BEGIN-Q004-INSPIRED',baseRevision:accepted.revision,fromQuest:'Q004',quest:'Q004',state:next};
+  Object.assign(game.campaign,{currentQuest:quest,downtime:false});
+  game.heroRuntimeStates.Rowan.x=0;game.heroRuntimeStates.Rowan.y=0;game.lyra.x=0;game.lyra.y=0;
+  const begin={id:`BEGIN-${quest}-INSPIRED`,baseRevision:accepted.revision,fromQuest:'Q004',quest,state:next};
   const begun=await request(host,'QUEST_TRANSITION_33626',begin);
   assert.equal(begun.type,'QUEST_TRANSITION_ACK_33626',begun.data.reason);
-  const opened={...pending,downtime:false,receipt:{state:'applied',quest:'Q004',heroes:['Rowan','Lyra']},rowan:inspired,lyra:inspired};
+  const opened={...pending,quest,downtime:false,receipt:{state:'applied',quest,heroes:['Rowan','Lyra']},rowan:inspired,lyra:inspired};
   assert.deepEqual(inspect(begun.data.state.game),opened);
   assert.deepEqual(inspect(read()),opened);
   assert.deepEqual(inspect((await snapshot(peer)).data.game),opened);

@@ -18,6 +18,18 @@ const instance=g=>String(g.campaign?.instanceId32537||'legacy');
 const epoch=g=>Number(g.questTransitionAuthority33626?.epoch||0);
 const safeId=id=>typeof id==='string'&&id.length>0&&id.length<=200&&!['__proto__','constructor','prototype'].includes(id);
 const sameRequest=(receipt,cmd,actor)=>receipt.actor===actor&&receipt.fromEvent===cmd.fromEvent&&receipt.fromQuest===cmd.fromQuest&&receipt.fromEpoch===cmd.questEpoch33626;
+function we001XpRecipients(g){
+ // A Downed participant still earns XP. An original Hero recorded as dead
+ // keeps the experience already earned before their death.
+ return (g.partyHeroes||[]).filter(hero=>{
+  const fate=g.campaign?.heroFates?.[hero]?.status;
+  return body(g,hero)&&!['Lost','Dead','Death','Removed'].includes(fate);
+ });
+}
+function applyWE001Penalty(g){
+ g.reputation=Math.max(-5,Math.min(6,Number(g.reputation||0)-1));
+ return 'WE001 penalty: add one Goblin Raider to the first encounter of Q004.';
+}
 function queueWE001OpeningInspiration(g){
  g.campaign.we001OpeningInspiration1061??={state:'pending'};
  return 'WE001: Inspired begins after the first WE002 Quest setup and lasts until each Hero’s first turn ends.';
@@ -45,7 +57,8 @@ function eligibility(g){
  const last=c.lastQuestOutcome,history=c.history||[],entry=history[history.length-1];
  const dayLimit=Number(event.dayLimit),limit=dayLimit>0&&Number(c.day)>=dayLimit&&Number(last?.day)>=dayLimit&&last?.quest===c.currentQuest&&['Completed','Failed','Retreated'].includes(last?.outcome)&&entry?.quest===last.quest&&entry?.outcome===last.outcome&&Number(entry?.day)===Number(last.day)&&entry?.event===event.id;
  if(!required&&!limit)return {error:'Complete the required Main Quests or use the World Event Campaign Day limit before advancing.'};
- return {event:clone(event),next:clone(EVENTS[event.next]),forced:!!limit,all:event.quests.every(row=>c.questStatus?.[row.id]==='Completed'),required};
+ const completed=event.quests.filter(row=>c.questStatus?.[row.id]==='Completed').length;
+ return {event:clone(event),next:clone(EVENTS[event.next]),forced:!!limit,all:completed===event.quests.length,required,completed};
 }
 function settle(g,eligible){
  const c=g.campaign,event=eligible.event,key=instance(g)+'|'+event.id;
@@ -58,7 +71,8 @@ function settle(g,eligible){
   effect(event.id+' reward: '+event.allReward);const bonus=BONUS[event.id];
   if(event.id==='WE009')c.c3SurveyNetworkRestored=true;
   if(bonus&&(!bonus.mark||!c[bonus.mark])){
-   g.xp??={};g.levels??={};for(const hero of g.partyHeroes||[])if(Number(body(g,hero)?.hp||0)>0){g.xp[hero]=Number(g.xp[hero]||0)+bonus.xp;g.levels[hero]=XP.filter(value=>value<=g.xp[hero]).length;result.xpByHero[hero]=bonus.xp}
+   const recipients=event.id==='WE001'?we001XpRecipients(g):(g.partyHeroes||[]).filter(hero=>Number(body(g,hero)?.hp||0)>0);
+   g.xp??={};g.levels??={};for(const hero of recipients){g.xp[hero]=Number(g.xp[hero]||0)+bonus.xp;g.levels[hero]=XP.filter(value=>value<=g.xp[hero]).length;result.xpByHero[hero]=bonus.xp}
    if(bonus.mark)c[bonus.mark]=true;if(bonus.flag)c[bonus.flag]=true;
    if(bonus.item){g.partyQuestItems??=[];if(!g.partyQuestItems.some(item=>(typeof item==='string'?item:item?.id)===bonus.item))g.partyQuestItems.push(bonus.item)}
    if(bonus.track)c[bonus.track]=Math.max(0,Math.min(8,Number(c[bonus.track]??2)-1));
@@ -75,9 +89,9 @@ function settle(g,eligible){
    for(const recorded of result.recordedEffects)effect(recorded);
   }
  }else if(eligible.required)effect(event.id+' result: '+event.normalReward);
- else{
+ else if(event.id!=='WE001'||eligible.completed<2){
   effect(event.id+' penalty: '+event.penalty);
-  if(event.id==='WE001'){g.reputation=Number(g.reputation||0)-1;effect('WE001 penalty: add one Goblin Raider to the first encounter of Q004.')}
+  if(event.id==='WE001')effect(applyWE001Penalty(g));
   if(event.id==='WE005'&&eligible.forced)g.reputation=Math.max(-5,Math.min(6,Number(g.reputation||0)-1));
  }
  authority.settlements[key]=clone(result);return result;
@@ -105,5 +119,5 @@ function advance(before,cmd={},options={}){
  g.worldEventAuthority33627.commands[cmd.id]=clone(receipt);for(const old of Object.keys(g.worldEventAuthority33627.commands).slice(0,-100))delete g.worldEventAuthority33627.commands[old];
  return {game:g,receipt,duplicate:false};
 }
-return {version:'3.36.27',event:id=>clone(EVENTS[id]||null),eligibility,advance,epoch,queueWE001OpeningInspiration,preserveWE001OpeningInspiration};
+return {version:'3.36.27',event:id=>clone(EVENTS[id]||null),eligibility,advance,epoch,we001XpRecipients,applyWE001Penalty,queueWE001OpeningInspiration,preserveWE001OpeningInspiration};
 });
