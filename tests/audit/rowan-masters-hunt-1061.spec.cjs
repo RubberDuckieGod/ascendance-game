@@ -50,6 +50,24 @@ function state() {
     emberCopies:g.inventory.Rowan.find(row=>row.id==='LT147')?.qty??0,emberTarget:target?ascEnemyWorld1074.uid(g,target):null};
 }
 
+function huntReadiness(){
+ const turn=ascRoomTurn33618.state(),unit=runtimeHeroState('Rowan');
+ return {connected:mpConnected(),joined:mpJoinReady,owner:turn?.turnHero??null,phase:turn?.phase??null,
+  gameOwner:g.roomAuthority3300?.turnHero??null,resolving:!!turn?.resolving,busy:!!busy(),
+  canAct:ascRoomTurn33618.canTakeNormalAction('Rowan'),held:unit.hand.find(card=>card.id==='H005-019')?.uid??null};
+}
+async function claimReady(page,readiness){
+ const start=page.getByRole('button',{name:'Start My Turn',exact:true});
+ await expect.poll(async()=>{
+  const live=await page.evaluate(huntReadiness);
+  if(JSON.stringify(live)!==JSON.stringify(readiness.at(-1)))readiness.push(live);
+  if(live.owner==='Rowan'&&live.gameOwner==='Rowan'&&live.joined&&live.canAct&&!live.busy&&live.held)return true;
+  if(!live.owner&&live.phase==='Hero Phase'&&!live.resolving&&await start.isVisible()&&await start.isEnabled())
+   await start.click({timeout:1000}).catch(()=>{});
+  if(live.connected&&live.joined&&live.owner!==live.gameOwner)await page.evaluate(()=>mpSend('REQUEST_TURN_STATE',{}));
+  return false;
+ },{timeout:22000,intervals:[200,500,1000]}).toBe(true);
+}
 async function join(page,code,hero){
   await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});
   await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&ascendancePartyLobby32759().players.some(player=>player.hero===mpRole));
@@ -65,7 +83,7 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
     test.setTimeout(75000);
     const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
     const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
-    const pages=[owner,peer].filter(Boolean),frames=[],prompts=[],errors=[];
+    const pages=[owner,peer].filter(Boolean),frames=[],prompts=[],errors=[],readiness=[];
     try{
       owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
       owner.on('websocket',socket=>{
@@ -92,8 +110,7 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
         await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
         await owner.evaluate(()=>partyStart32716());
         for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
-        await owner.evaluate(()=>ascRoomTurn33618.claim());
-        await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+        await claimReady(owner,readiness);
       }else{
         await owner.evaluate(({source,mode,withEmber})=>{
           init('Q003',['Rowan','Aldric']);lobbySetMultiplayerControls('local','HUNT','Rowan');lobbyClose();
@@ -112,7 +129,19 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
       if(mode==='out-of-range')await expect(primary).toBeHidden();
       else{
         await expect(primary.getByRole('button',{name:'Beyond range',exact:true})).toHaveCount(0);
-        await primary.getByRole('button',{name:'Hunt quarry',exact:true}).click();
+        const quarry=primary.getByRole('button',{name:'Hunt quarry',exact:true});
+        await expect(quarry).toBeVisible({timeout:8000});
+        if(peer&&mode==='ricochet'){
+          const didReplace=await owner.evaluate(async()=>{
+            const previous=g;
+            mpSend('REQUEST_STATE',{});
+            for(let tries=0;tries<80&&g===previous;tries++)await new Promise(resolve=>setTimeout(resolve,50));
+            return g!==previous;
+          });
+          expect(didReplace).toBe(true);
+          await expect(quarry).toBeVisible({timeout:5000});
+        }
+        await quarry.click({timeout:8000});
       }
       const offers=['lethal','decline','ricochet','cancel-target'].includes(mode);
       if(offers){
@@ -189,7 +218,7 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
       }
       expect(errors).toEqual([]);
     }finally{
-      await info.attach('masters-hunt-evidence',{body:JSON.stringify({prompts,frames,errors,state:await Promise.all(pages.map(page=>page.evaluate(state).catch(error=>String(error))))}),contentType:'application/json'});
+      await info.attach('masters-hunt-evidence',{body:JSON.stringify({prompts,frames,errors,readiness,state:await Promise.all(pages.map(page=>page.evaluate(state).catch(error=>String(error))))}),contentType:'application/json'});
       await Promise.all(contexts.map(context=>context.close()));
     }
   });

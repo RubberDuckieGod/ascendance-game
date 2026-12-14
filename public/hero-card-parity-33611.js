@@ -84,7 +84,10 @@ function reserveMastersHuntCombat(id,claim){
 }
 function mastersHuntRoomPending(game=G()){
  if(!game||typeof mpMode==='undefined'||mpMode!=='remote'||!mpRoom)return false;
- return [mastersHuntChoice,mastersHuntPending].some(play=>play?.game===game&&play.room===mpRoom&&play.buffered);
+ const choice=mastersHuntChoice;
+ return choice?.room===mpRoom&&((choice.game===game&&choice.buffered)||
+  (choice.waiting&&!choice.started&&choice.current()&&choice.game===game))||
+  mastersHuntPending?.game===game&&mastersHuntPending.room===mpRoom&&mastersHuntPending.buffered;
 }
 function canSubmitMastersHunt(game,claim){
  const play=mastersHuntPending;
@@ -159,30 +162,49 @@ async function playHuntFollowUp(play,h,card,rule,quarry){
  return withHuntAttack(play,card,true,()=>window.ascPlayMastersHuntTarget1061(h,card,target));
 }
 async function playMastersHunt(h,card){
- const g=G(),rule=globalThis.ascMastersHunt1061,unit=rule?.current(g),chooser=window.ascGameChoice;
+ const rule=globalThis.ascMastersHunt1061,chooser=window.ascGameChoice,status=window.ascStatusRules33627;
+ let g=G(),unit=rule?.current(g);
  const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
  const room=mpRoom,mode=mpMode,round=g?.round,turn=window.ascRoomTurn33618?.state();
  if(mastersHuntPending&&(mastersHuntPending.game!==g||mastersHuntPending.room!==room))mastersHuntPending=null;
- if(mastersHuntChoice&&(mastersHuntChoice.game!==g||mastersHuntChoice.room!==room)){
+ if(mastersHuntChoice&&(mastersHuntChoice.game!==g||mastersHuntChoice.room!==room)&&!mastersHuntChoice.current()){
   mastersHuntChoice.controller.abort();
   mastersHuntChoice=null;
  }
- if(!chooser||!unit||h!==rule.hero||!unit.hand.includes(card)||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
+ const exactCard=owner=>{
+  const copies=owner?.hand.filter(held=>held.id===rule?.id&&held.uid===card?.uid&&held.speed==='Action');
+  return copies?.length===1?copies[0]:null;
+ };
+ const originalCard=exactCard(unit);
+ if(!chooser||!unit||h!==rule.hero||!originalCard||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
     globalThis.busy?.()||mastersHuntPending||mastersHuntChoice||hosted&&(!mpConnected()||!mpJoinReady||turn?.turnHero!==h))return false;
  if(globalThis.ascEnemyHeroAttack1074?.arcaneBallistaExhausted(g,h)){logx(ascEnemyHeroAttack1074.arcaneBallistaError);return false}
- if(!rule.targets(g,card).length){logx(`${card.name}: no legal Marked Enemy.`);return false}
- const controller=new AbortController(),scope=window.ascEnemyWorld1074.scope(g);
+ if(!rule.targets(g,originalCard).length){logx(`${originalCard.name}: no legal Marked Enemy.`);return false}
+ const controller=new AbortController(),world=window.ascEnemyWorld1074,scope=world.scope(g);
+ const beforeChoice={position:world.key(status.position(g,h)),actions:unit.actions,attackOnly:Number(unit.attackOnlyActions||0),cost:rule.cost(unit)};
  const play={game:g,hosted,room,controller,current(){
-  const live=hosted?window.ascRoomTurn33618?.state():null;
-  return !controller.signal.aborted&&G()===g&&g.round===round&&window.ascEnemyWorld1074.scope(g)===scope&&
-   mpRoom===room&&mpMode===mode&&controlledHero()===h&&rule.current(g)===unit&&
-   (!hosted||mpConnected()&&mpJoinReady&&live?.turnHero===h&&live.activationSeq===turn.activationSeq);
+  const game=G(),actor=rule.current(game),live=hosted?window.ascRoomTurn33618?.state():null;
+  if(controller.signal.aborted||!actor||game.round!==round||world.scope(game)!==scope||mpRoom!==room||
+     mpMode!==mode||controlledHero()!==h||hosted&&(!mpConnected()||!mpJoinReady||live?.turnHero!==h||live.activationSeq!==turn.activationSeq))return false;
+  if(play.started||!hosted)return game===g&&actor===unit;
+  // Before payment, a current room snapshot can replace these objects. Keep
+  // the chooser only for the same held card, position and available Actions.
+  if(!exactCard(actor)||world.key(status.position(game,h))!==beforeChoice.position||
+     actor.actions!==beforeChoice.actions||Number(actor.attackOnlyActions||0)!==beforeChoice.attackOnly||
+     rule.cost(actor)!==beforeChoice.cost)return false;
+  play.game=g=game;
+  unit=actor;
+  return true;
  }};
  mastersHuntChoice=play;
  let submitted=false;
  try{
-  const target=await chooseHuntEnemy(play,`${card.name}: choose a Marked Enemy within 3 connections`,()=>rule.targets(g,card),'Keep Card');
-  if(!target||!unit.hand.includes(card)||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit))return false;
+  const targets=()=>play.current()?rule.targets(g,exactCard(unit)):[];
+  const target=await chooseHuntEnemy(play,`${originalCard.name}: choose a Marked Enemy within 3 connections`,targets,'Keep Card');
+  if(!target||!play.current())return false;
+  card=exactCard(unit);
+  if(!card||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit))return false;
+  play.started=true;
   const original=target.en,claim={originalUid:card.uid,selectedEnemyId:original.roomEnemyId3301||target.uid,followUid:null};
   const before={actions:unit.actions,hand:[...unit.hand],deck:[...unit.deck],discard:[...unit.discard],
    leylineDiscount32517:unit.leylineDiscount32517,nextCardDiscount:unit.nextCardDiscount};
