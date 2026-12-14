@@ -4738,7 +4738,11 @@ for(const hosted of [false,true])for(const [hero,id,name,weapon,attackValue] of 
   await picker(owner).getByRole('button',{name:/^Selected Raider/}).click();
   const damage=attackValue-1,after={...before,actions:2,hand:[],discard:[uid],health:{...before.health,'Selected Raider':12-damage}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
-  if(!hosted)await expect(owner.locator('#log')).toContainText(`${name}: ${hero} Attack ${attackValue} − Selected Raider Armor 1 = ${damage} damage.`);
+  if(!hosted){
+   const actorLabel=hero==='Lucien'?'Lucien Valestrike':'Cassian Vale';
+   const bonus=hero==='Lucien'?' [Bonuses: Card/ability +1]':'';
+   await expect(owner.locator('#log')).toContainText(`ATTACK: ${actorLabel} → Selected Raider · Attack ${attackValue}${bonus} − Armor 1 = ${damage} damage.`);
+  }
   let receipt=null;
   if(peer){
    const packet=await owner.evaluate(uid=>enemyAudit1074.commands.map(row=>row.message).find(message=>message.type==='COMBAT_COMMAND'&&
