@@ -5452,6 +5452,15 @@ function wrapAttack(name,identify){
   if(etchedSource)etchedWeaponFrames.set(frame,etchedSource);
   const holdDeathPatienceEnd=!attackDepth&&!online()&&info.hero==='Mordren'&&window.ascMechanicsRules33621?.activeDeathPatience?.(G());
   if(holdDeathPatienceEnd)soloDeathPatienceAttack=true;
+  if(name==='seraphineAttackEnemy'&&printedId==='H006-016'){
+   const game=G(),card=legacyEtchedCards.get(info.hero),target=W.find(game,frame.targetUid,false);
+   if(target&&W.guardianChargeTempoMelee1061(game,info.hero,card,target.key)&&
+      W.starterAttackBonuses(game,info.hero,target.en,{...frame,melee:true}).includes('EQ143')){
+    args[2]=num(args[2])+1;
+    W.recordStarterAttackBonuses(game,info.hero,['EQ143'],frame.eventId);
+    log(W.starterAttackMessages.EQ143);
+   }
+  }
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{
    attackDepth--;heroAttack=prior;

@@ -109,6 +109,14 @@ function fixture(options={}){
    g.equipped[hero].Accessory=g.equipped[hero].Accessory.filter(id=>id!=='EQ143');
    if(!g.inventory[hero].some(item=>item.id==='EQ143'))addInventoryItem(hero,'EQ143','equipment',1);
   }
+  const guardianTempo=options.guardianChargeTempo1061;
+  if(guardianTempo?.wearer===hero){
+   const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ143');
+   if(index<0)throw Error('Expected an ordinary physical Duelist’s Token.');
+   stock.splice(index,1);
+   if(guardianTempo.worn)g.equipped[hero].Accessory.push('EQ143');
+   else addInventoryItem(hero,'EQ143','equipment',1);
+  }
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
@@ -9028,6 +9036,54 @@ for(const multi of [false,true])test(`EQ143 ${multi?'hosted':'solo'} Heroic Char
  const worn=await playHeroicChargeWithTempo1061(browser,multi,true);
  await info.attach('heroic-charge-tempo-ally-same-turn',{body:JSON.stringify({carried,worn}),contentType:'application/json'});
  expect(worn.damage).toBe(carried.damage+1);
+});
+
+async function playGuardianChargeWithTempo1061(browser,multi,worn){
+ const hero='Seraphine',cardId='H006-016';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,cards:{[hero]:[cardId]},turnActions:{[hero]:3,Aldric:0},
+  keepStartingEquipment:hero,guardianChargeTempo1061:{wearer:hero,worn},
+  tiles:{'0,0':{edges:{E:true}}},enemies:[{id:'E001',key:'1,0',patch:{name:'Guardian Raider',hp:24,max:24,armor:1}}]},multi);
+ const [owner,peer]=room.pages;
+ function view(game=g){
+  const W=ascEnemyWorld1074,body=W.S.body(game,'Seraphine');
+  return {actions:body.actions,allyActions:game.actions,key:W.key(body),allyKey:W.key(game.hero),
+   worn:game.equipped.Seraphine.Accessory.includes('EQ143'),
+   carried:game.inventory.Seraphine.filter(item=>item.id==='EQ143').reduce((sum,item)=>sum+item.qty,0),
+   held:game.seraphineHand.filter(c=>c.id==='H006-016').map(c=>c.uid),
+   spent:game.seraphineDiscard.filter(c=>c.id==='H006-016').map(c=>c.uid),
+   target:game.tiles['1,0'].enemies.find(enemy=>enemy.name==='Guardian Raider')?.hp,
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Seraphine?.EQ143??null};
+ }
+ const read=page=>page.evaluate(view);
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,allyActions:0,key:'0,0',allyKey:'0,0',worn,carried:Number(!worn),held:[expect.any(String)],spent:[],target:24,tempo:null});
+  await owner.locator('#seraphineHand').getByRole('button',{name:/^Guardian's Charge/}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:1,allyActions:0,key:'1,0',allyKey:'0,0',held:[],spent:before.held});
+  const after=await read(owner),damage=24-after.target;
+  expect(damage).toBeGreaterThan(0);
+  const commands=await owner.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message)
+   .filter(message=>message.type==='COMBAT_COMMAND').flatMap(message=>message.data.enemyEvents1074??[])
+   .filter(event=>event.attack?.attackerId==='Seraphine'));
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(after);
+   expect(await peer.evaluate(view,await canonical(peer))).toEqual(after);
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,disk)).toEqual(after);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  return {before,after,damage,commands};
+ }finally{await room.close()}
+}
+
+for(const multi of [false,true])test(`EQ143 ${multi?'hosted':'solo'} Guardian’s Charge uses Tempo through a cross-equipped Token`,async({browser},info)=>{
+ const carried=await playGuardianChargeWithTempo1061(browser,multi,false);
+ const worn=await playGuardianChargeWithTempo1061(browser,multi,true);
+ await info.attach('guardian-charge-tempo-equipment-control',{body:JSON.stringify({carried,worn}),contentType:'application/json'});
+ expect(worn.damage).toBe(carried.damage+1);
+ expect(worn.after.tempo).toMatchObject({round:3,eventId:expect.any(String)});
+ expect(carried.after.tempo).toBeNull();
 });
 
 for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Heroic Charge fires ${multi?'Lyra’s':'Aldric’s'} Ballista`,async({browser},info)=>{

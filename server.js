@@ -3766,7 +3766,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    const melee=!!paidWeapon||(attackCard?statusRules33627.meleeAttackSource(attackCard,!local):attack.melee===true&&local);
    statusRules33627.takeRootedStance(trial,attacker,melee);
    const range=heroAttackValue1074.equipment[trial.equipped?.[attacker]?.Weapon]?.range;
-   const starterMelee=!!paidWeapon||(attackCard?enemyWorld1074.starterMeleeCard(attackCard,local):melee&&!/ranged|long range/i.test(range||''));
+   const guardianChargeMelee=local&&enemyWorld1074.guardianChargeTempoMelee1061(trial,attacker,attackCard,q.tileKey);
+   const starterMelee=!!paidWeapon||guardianChargeMelee||
+    (attackCard?enemyWorld1074.starterMeleeCard(attackCard,local):melee&&!/ranged|long range/i.test(range||''));
    const starterBonuses=enemyWorld1074.starterAttackBonuses(trial,attacker,q.enemy,{...attack,melee:starterMelee})
     .filter(item=>item!=='EQ133'||!remainingFlashingBladesTargets.has(ev));
    if(finaleTempo&&starterBonuses.includes('EQ143'))starterBonuses.splice(starterBonuses.indexOf('EQ143'),1);

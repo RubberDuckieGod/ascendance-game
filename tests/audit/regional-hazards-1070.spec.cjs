@@ -942,15 +942,24 @@ function prepareOmenTravel({row,severity,hosted}){
  if(!from.edges.E||!to.edges.W||!to.enc)throw Error('The printed route must enter its Travel Location by an open connection.');
  Object.assign(from,{firstVisitUsed:true,firstVisitTriggered:true});
  g.tiles={'0,0':from,'1,0':to};
- g.pool=g.pool.filter(tile=>![row.origin,row.site].includes(tile.id));
+ for(const [key,id,details] of row.board||[])g.tiles[key]=Object.assign(location(id,true),details);
+ if(row.board)for(const key of ['0,0','1,0']){
+  const tile=g.tiles[key];
+  tile.edges=Object.fromEntries(Object.entries(tile.edges).filter(([direction])=>
+   key==='0,0'?direction==='E':['W','N','E'].includes(direction)));
+ }
+ const placed=new Set(Object.values(g.tiles).map(tile=>tile.id));
+ g.pool=g.pool.filter(tile=>!placed.has(tile.id));
  g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:8,conditions:['Inspired','Guarded'],inspired:true});
  const held=[...g.heroHand,...g.heroDeck].find(card=>card.id==='H001-001');
  if(!held)throw Error('Expected Aldric’s physical Shield Bash.');
  g.heroHand=[{...held,uid:'paid-omen-shield'}];g.heroDeck=[];g.heroDiscard=[];
- g.lyraHand=[];g.lyraDeck=[];g.lyraDiscard=[];
+ const peerCard=row.peerDiscard&&[...g.lyraHand,...g.lyraDeck].find(card=>card.id==='H002-001');
+ if(row.peerDiscard&&!peerCard)throw Error('Expected Lyra’s physical Quick Strike.');
+ g.lyraHand=peerCard?[{...peerCard,uid:'heartbeat-lyra-quick'}]:[];g.lyraDeck=[];g.lyraDiscard=[];
  Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,hp:8,
   conditions:['Inspired','Guarded'],inspired:true,partyLore1058:0,activeEncounter320:null,adventureStarted32723:true});
- Object.assign(g.campaign,{activeEvent:row.event,c3Instability:2,c4Blight:2});
+ Object.assign(g.campaign,{activeEvent:row.event,c3Instability:row.instability??2,c4Blight:2});
  const catalog=ascEncounterDeckRules33624.catalog(g);
  const physical=(id,copy)=>{
   const card=catalog.find(entry=>entry.id===id);
@@ -1087,6 +1096,124 @@ for(const row of omenTravelRows)for(const [severity,hosted] of [[2,false],[4,tru
     contentType:'application/json',body:JSON.stringify({row,severity,hosted,before,held,pending:actualPending,settled:await read(actor)}),
    });
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
+const heartbeatTravelCases=[
+ {label:'low Lore',severity:2,hosted:false,instability:5},
+ {label:'private discards and damage',severity:4,hosted:true,instability:5,peerDiscard:true},
+ {label:'revealed farther Forge',severity:6,hosted:false,instability:5,spawn:'2,1'},
+ {label:'blocked path fallback',severity:6,hosted:true,instability:6,spawn:'1,0',blocked:true},
+ {label:'critical origin and Inspired loss',severity:7,hosted:true,instability:8,spawn:'1,0'},
+];
+function heartbeatTravelView(game=g){
+ const world=ascEnemyWorld1074,has=(unit,status)=>ascStatusRules33627.has(unit,status);
+ return {position:world.key(game.hero),actions:game.actions,lore:game.partyLore1058||0,health:[game.hp,game.lyra.hp],
+  inspired:[has(game,'Inspired'),has(game.lyra,'Inspired')],
+  actorHand:game.heroHand.map(card=>card.uid),actorDiscard:game.heroDiscard.map(card=>card.uid),
+  peerHand:game.lyraHand.map(card=>card.uid),peerDiscard:game.lyraDiscard.map(card=>card.uid),
+  stock:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),active:game.activeEncounter320?.id??null,
+  enemies:world.all(game,false).map(({key,en})=>({key,id:enemyId322(en),hp:en.hp,max:en.max,identity:en.roomEnemyId3301})),
+  rewardEnemies:Object.values(game.partyResourceSources1058?.battles||{}).flatMap(battle=>battle.remaining||[]),
+ };
+}
+for(const scenario of heartbeatTravelCases){
+ const {label,severity,hosted,instability,spawn,blocked,peerDiscard}=scenario;
+ gameTest(`EN050 paid Heartbeat at L095, ${label} in ${hosted?'two clients':'solo'}`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(ctx=>ctx.newPage())),[actor,peer]=pages;
+  const room='PAIDHEARTBEAT'+Date.now()+Math.floor(Math.random()*100000),errors=[],sent=[];
+  const file=path.join(server.dir,room+'.json');
+  const row={id:'EN050',name:'Heartbeat in the Stone',quest:'Q027',event:'WE009',origin:'L097',site:'L095',
+   remaining:['EN046','EN049'],earlier:'EN054',instability,peerDiscard,
+   board:[
+    ['1,-1','L098',{edges:{S:1},revealed:false,faceDown:true}],
+    ['2,0','L099',{edges:{W:1,S:blocked?{blocked:true}:1}}],
+    ['2,1','L100',{edges:{N:1}}],
+   ],
+  };
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{const msg=JSON.parse(String(payload));if(['HERO_COMMAND','EXPLORATION_COMMAND'].includes(msg.type))sent.push(msg)}catch{}
+  }));
+  const read=page=>page.evaluate(heartbeatTravelView),save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const check=async view=>{for(const page of pages)await expect.poll(()=>read(page)).toEqual(view)};
+  const pending=async()=>{
+   const row=hosted?save().explorationAuthority3305?.pendingByHero?.Aldric:await actor.evaluate(()=>pEnc);
+   if(!row)return null;
+   const tile=row.firstVisitTileKey??row.origin?.firstVisitTileKey??`${row.origin?.x},${row.origin?.y}`;
+   return {id:row.card.id,uid:row.card.uid,source:row.source,tile,severity:row.severity};
+  };
+  const dismissArrival=async()=>{
+   const feature=actor.locator('dialog#firstVisitDialog1061[open]');
+   if(await feature.isVisible()){
+    await feature.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+    await expect(feature).toBeHidden();
+   }
+  };
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const state=await actor.evaluate(prepareOmenTravel,{row,severity,hosted});
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   await dismissArrival();
+   const before=await read(actor),stock=['omen-stock-EN046','omen-stock-EN049'];
+   expect(before).toEqual({position:'0,0',actions:3,lore:0,health:[8,8],inspired:[true,true],
+    actorHand:['paid-omen-shield'],actorDiscard:[],peerHand:peerDiscard?['heartbeat-lyra-quick']:[],peerDiscard:[],
+    stock:['paid-omen-target',...stock],spent:['omen-prior-discard'],active:null,enemies:[],rewardEnemies:[]});
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText(row.name);
+   await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+   const held={...before,position:'1,0',actions:2,stock};
+   await check(held);
+   const expectedPending={id:'EN050',uid:'paid-omen-target',source:'First Visit',tile:'1,0',severity};
+   await expect.poll(pending).toEqual(expectedPending);
+   if(hosted){
+    const move=sent.findIndex(message=>message.type==='HERO_COMMAND'&&message.data.changes?.some(
+     change=>change.hero==='Aldric'&&change.to?.x===1));
+    const draw=sent.findIndex(message=>message.type==='EXPLORATION_COMMAND'&&message.data.op==='ENCOUNTER_DRAW'&&
+     message.data.source==='First Visit');
+    expect(move).toBeGreaterThanOrEqual(0);expect(draw).toBeGreaterThan(move);
+   }
+   await resolve(actor);
+   if(peerDiscard){
+    const picker=encounterPicker(actor,row.name),answer=peer.getByRole('button',{name:'Answer Heartbeat in the Stone',exact:true});
+    await expect(picker.getByRole('button',{name:'Quick Strike',exact:true})).toHaveCount(0);
+    await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect(picker).toBeHidden();
+    expect(await pending()).toEqual(expectedPending);
+    await check(held);
+    await resolve(actor);await picker.getByRole('button',{name:'Shield Bash',exact:true}).click();
+    await expect(answer).toBeVisible();
+    await expect(actor.getByRole('button',{name:'Answer Heartbeat in the Stone',exact:true})).toHaveCount(0);
+    await check(held);
+    await open(peer,server);await join(peer,room,'Lyra');
+    await expect(answer).toBeVisible();await answer.click();
+    await encounterPicker(peer,row.name).getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
+   }
+   await expect.poll(pending).toBeNull();await dismissArrival();
+   const actual=await read(actor),settled={...held,spent:[...held.spent,'paid-omen-target']};
+   if(spawn){
+    const health=17+Number(instability>=6);
+    expect(actual.enemies).toEqual([{key:spawn,id:'E055',hp:health,max:health,identity:expect.any(String)}]);
+    settled.enemies=actual.enemies;settled.rewardEnemies=[actual.enemies[0].identity];settled.active='EN050';
+    if(severity===7)settled.inspired=[false,false];
+   }else settled.lore=1;
+   if(peerDiscard){settled.actorHand=[];settled.actorDiscard=['paid-omen-shield'];settled.health=[8,7];}
+   await check(settled);
+   if(hosted){
+    expect(await actor.evaluate(heartbeatTravelView,save().game)).toEqual(settled);
+    await open(peer,server);await join(peer,room,'Lyra');await check(settled);
+   }else{
+    await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+    await check(settled);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('en050-paid-heartbeat-travel',{contentType:'application/json',
+    body:JSON.stringify({scenario,before,held,pending:expectedPending,settled:await read(actor)})});
+  }finally{await Promise.allSettled(contexts.map(ctx=>ctx.close()))}
  });
 }
 
