@@ -5,7 +5,9 @@ const MIRA_ATTACKS={
  'H010-001':{name:'Precision Bolt',cost:1,range:3,bonus:0,ranged:true},'H010-002':{name:'Repeating Shot',cost:1,range:3,bonus:0,ranged:true},'H010-003':{name:'Shock Cartridge',cost:1,range:2,bonus:0},'H010-004':{name:'Scatter Shot',cost:2,range:0,bonus:0,area:true},
  'H010-005':{name:'Explosive Charge',cost:2,range:2,bonus:2},'H010-006':{name:'Armor Breaker',cost:2,range:3,bonus:1,ignore:2},'H010-007':{name:'Arc Cannon',cost:2,range:3,bonus:2},'H010-008':{name:'Overloaded Reactor',cost:3,range:0,bonus:3,area:true}
 };
+const dashingAssaultCard1061='H015-009',dashingAssaultAttack1061='dashingAssaultAttack1061',dashingAssaultReturn1061='dashingAssaultReturn1061';
 const MOVE_CARDS={
+ [dashingAssaultCard1061]:{hero:'Lucien',name:'Dashing Assault',cost:2,ordinaryMove:true,attackOnEntry:true,entryMarker:'dashingAssaultCardUid1061'},
  'H001-015':{hero:'Aldric',name:'Tactical Advance',cost:1,benefit:'armor'},
  'H002-015':{hero:'Lyra',name:'Shadowstep',cost:1,benefit:'stealth'},
  'H011-013':{hero:'Malachar',name:'Blink',cost:1,ordinaryMove:true,ignoreEngagement:true,arcane:true},
@@ -1748,6 +1750,7 @@ function settleJudgment1061(g,{eventId,cardUid,drawEligible,damage},context={}){
 function resolveChoice(g,actor,args={},context={}){
  const queue=passiveChoices(g,actor),q=queue[0];if(!q||q.id!==args.choiceId||q.actor!==actor||q.round!==g.round)return {error:'Choose the current healing passive owned by this acting Hero.'};
  const done=result=>{queue.shift();return {...result,pendingChoices:queue.length>0,entryPending:!!g.healingEntries33627?.[actor]}};
+ if(isDashingAssaultChoice1061(q))return resolveDashingAssault1061(g,actor,q,args,context,done);
  if(q.type===judgmentChoiceType1061){
   const world=enemyRules1074();
   if(actor!=='Elara'||!alive(g,actor)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
@@ -2373,14 +2376,15 @@ function enterLungingStrikeRubble1061(g,h,plan,{fog,log:write,commandId}={}){
 function moveCardDestinations(g,h,id,cardUid){
  const spec=isMoveCard(id)&&MOVE_CARDS[id];
  if(!spec||spec.hero!==h)return [];
- return moveCardRoute1061(g,h,spec,moveCardPayment1061(g,h,spec,cardUid).cost);
+ const moves=moveCardRoute1061(g,h,spec,moveCardPayment1061(g,h,spec,cardUid).cost);
+ return spec.attackOnEntry?moves.filter(row=>dashingAssaultAttackTargets1061(g,h,row.key).length):moves;
 }
 function moveCardRoute1061(g,h,spec,cost){
  const ordinaryMove=!!(spec.servant||spec.ordinaryMove),ignoreEngagement=spec.ignoreEngagement===true;
  const moves=perfectFinaleMoves(g,h,cost,{
   freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:true,ignoreDifficulty:spec.ignoreDifficulty===true,
  });
- if(!ignoreEngagement&&h!=='Kael'&&!spec.endElsewhere&&!spec.warpath)return moves;
+ if(!ignoreEngagement&&h!=='Kael'&&!spec.endElsewhere&&!spec.warpath&&!spec.attackOnEntry)return moves;
  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
  const from=key(position(g,h));
  return moves.filter(move=>!locations.q027RelayConnectionBlocked(g,from,move.key));
@@ -2394,12 +2398,13 @@ function moveCardBenefitPlan(g,h,args){
   hand.filter(card=>card.uid===args.cardUid):[];
  const card=owned.length===1&&owned[0];
  const index=card?.id===args.cardId?hand.indexOf(card):-1;
- if(index<0||(spec.servant||spec.ordinaryMove||spec.secondStep||h==='Kael')&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
+ if(index<0||(spec.servant||spec.ordinaryMove||spec.secondStep||h==='Kael')&&(card.speed!=='Action'||Number(card.cost)!==spec.cost)||
+    spec.attackOnEntry&&card.category!=='Attack')
   return {error:`Choose the actual ${spec.name} card in your hand.`};
  const payment=moveCardPayment1061(g,h,spec,card.uid);
  const move=moveCardDestinations(g,h,args.cardId,card.uid).find(row=>row.key===args.tileKey);
  if(!move)return {error:'Choose a legal connected revealed Location and pay its full movement costs.'};
- if(spec.ignoreEngagement||spec.secondStep||spec.warpath||h==='Kael'){
+ if(spec.ignoreEngagement||spec.secondStep||spec.warpath||spec.attackOnEntry||h==='Kael'){
   const fog=args.entryChoices?.[h]?.fog;
   if(cardMoveFogChoice1061(g,h,move.t)?!['Hidden','Armor'].includes(fog):fog!==undefined)
    return {error:'Choose the current Foggy Meadow entry benefit before moving.'};
@@ -2413,7 +2418,7 @@ function playMoveCardBenefit(g,h,args,context){
  const plan=moveCardBenefitPlan(g,h,args);if(plan.error)return plan;
  const {spec,index,z,payment,move,follower}=plan,b=body(g,h),card=z.owner[z.hand][index];
  const {cost:cardCost,staff,archmage,wand,conduit}=payment;
- const from=follower?.locationKey,start=spec.endElsewhere?key(position(g,h)):undefined;
+ const from=follower?.locationKey,start=spec.endElsewhere||spec.attackOnEntry?key(position(g,h)):undefined;
  const movedServant=follower&&battlefieldSupport1071().move(g,from,move.key,follower.id);
  if(follower&&!movedServant)return {error:'The chosen Bone Servant is no longer in Mordren’s Location.'};
  b.actions-=cardCost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
@@ -2431,6 +2436,8 @@ function playMoveCardBenefit(g,h,args,context){
   g[warpathField1061]={scope:battleRoarScope1061(g),cardUids:[...new Set([...(prior?.cardUids||[]),card.uid])]};
  }
  if(spec.nextAttackBonus&&alive(g,h))b.nextAttackBonus=(Number(b.nextAttackBonus)||0)+spec.nextAttackBonus;
+ if(spec.attackOnEntry&&alive(g,h))queueChoice(g,h,{type:dashingAssaultAttack1061,owner:h,label:spec.name,key:`${card.id}:${card.uid}`,
+  cardUid:card.uid,tileKey:move.key,start,turn:S.activationToken(g,h)});
  if(spec.secondStep&&alive(g,h)&&secondMoveCardRoute1061(g,h,spec,start).length)
   queueChoice(g,h,{type:spec.secondStep,owner:h,label:spec.name,key:`${card.id}:${card.uid}`,
    cardUid:card.uid,tileKey:move.key,turn:S.activationToken(g,h),...(start?{start}:{})});
@@ -2459,13 +2466,90 @@ function markCardMoveEntry1061(g,h,spec,receipt,uid){
  g.healingEntries33627[h][spec.entryMarker]=uid;
 }
 function moveCardSettlementPending1061(g,h){
- const match=Object.entries(MOVE_CARDS).find(([,spec])=>spec.hero===h&&spec.entryMarker);
- if(!match||g?.phase!=='Hero Phase'||!alive(g,h))return false;
- const [id,spec]=match,current=key(position(g,h)),entry=g.healingEntries33627?.[h],q=passiveChoices(g,h)[0];
- const held=entry?.actor===h&&entry.round===g.round&&entry.tileKey===current?entry[spec.entryMarker]:null;
- const second=spec.secondStep&&q?.type===spec.secondStep&&q.actor===h&&q.round===g.round&&q.tileKey===current&&
-  q.turn===enemyRules1074().S.activationToken(g,h)?q.cardUid:null;
- return !!(held||second)&&body(g,h)?.discard?.some(card=>card.id===id&&(card.uid===held||card.uid===second));
+ if(g?.phase!=='Hero Phase'||!alive(g,h))return false;
+ const current=key(position(g,h)),entry=g.healingEntries33627?.[h],q=passiveChoices(g,h)[0];
+ const currentEntry=entry?.actor===h&&entry.round===g.round&&entry.tileKey===current;
+ const currentChoice=q?.actor===h&&q.round===g.round&&q.tileKey===current&&q.turn===enemyRules1074().S.activationToken(g,h);
+ return (body(g,h).discard||[]).some(card=>{
+  const spec=MOVE_CARDS[card?.id];
+  if(spec?.hero!==h||!spec.entryMarker)return false;
+  return currentEntry&&entry[spec.entryMarker]===card.uid||currentChoice&&q.cardUid===card.uid&&
+   (q.type===spec.secondStep||spec.attackOnEntry&&isDashingAssaultChoice1061(q));
+ });
+}
+function isDashingAssaultChoice1061(q){return q?.type===dashingAssaultAttack1061||q?.type===dashingAssaultReturn1061}
+function dashingAssaultAttackTargets1061(g,h,tileKey){
+ const W=enemyRules1074(),A=heroAttackRules(),unit=body(g,h);
+ if(!unit||W.S.actionError(unit)||W.wargHunterAttackBlocked(g,h)||A.crossbowUnloaded(g,h)||A.arcaneBallistaExhausted(g,h))return [];
+ return W.all(g).filter(({en,key})=>key===tileKey&&Number(en.hp)>0&&!W.S.isConcealed(en));
+}
+function dashingAssaultReturnMoves1061(g,h,q){
+ const W=enemyRules1074(),from=key(position(g,h));
+ const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+ return ordinaryFreeMoves1061(g,h,{caveInMove:true}).filter(row=>row.key===q.start&&
+  W.openRevealedConnection(g,from,row.key)&&!locations.q027RelayConnectionBlocked(g,from,row.key));
+}
+function resolveDashingAssault1061(g,h,q,args,context,done){
+ const W=enemyRules1074(),S=W.S,A=heroAttackRules(),unit=body(g,h),turn=g.roomAuthority3300;
+ const card=(unit?.discard||[]).find(held=>held.id===dashingAssaultCard1061&&held.uid===q.cardUid);
+ if(h!=='Lucien'||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||
+    q.turn!==S.activationToken(g,h)||q.tileKey!==key(position(g,h))||!g.tiles?.[q.start]||!card||g.healingEntries33627?.[h])
+  return {error:'Finish Dashing Assault at Lucien’s entered Location during his Hero turn.'};
+ if(q.type===dashingAssaultReturn1061){
+  if(args.tileKey===null)return done({declined:true,cost:0});
+  const move=dashingAssaultReturnMoves1061(g,h,q).find(row=>row.key===args.tileKey);
+  if(!move)return {error:'Dashing Assault may only return to its original Location by a legal Move.'};
+  const result=advanceAbilityMove(g,h,move.key,args,context,'Dashing Assault',move);
+  if(result.error)return result;
+  if(result.entryReceipt){
+   result.entryReceipt.firstVisit1063=true;g.healingEntries33627[h].firstVisit1063=true;
+   markCardMoveEntry1061(g,h,MOVE_CARDS[dashingAssaultCard1061],result.entryReceipt,card.uid);
+  }
+  return done(result);
+ }
+ const targets=dashingAssaultAttackTargets1061(g,h,q.tileKey);
+ if(args.targetId===null&&!targets.length)return done({skipped:true});
+ const identity=en=>String(en.roomEnemyId3301||W.uid(g,en));
+ const selected=targets.find(row=>identity(row.en)===args.targetId);
+ if(!selected)return {error:'Choose one legal visible Enemy in the Location Lucien entered.'};
+ const equipped=g.equipped?.[h]?.Weapon,weaponId=equipped&&S.wearWeapon(g,h,equipped)&&!S.has(unit,'Disarmed')?equipped:null;
+ const ballista=weaponId&&A.arcaneBallistaCopy(g,h),ranged=!ballista&&/ranged|long range/i.test(A.equipment[weaponId]?.range||'');
+ const eventId=context.commandId||q.id;
+ const attack={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:!!weaponId,ranged,melee:!ranged,
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid,weaponId,eventId,
+  damageType:ballista?'Force':A.basicDamageType(g,h),...(ballista?{arcaneBallista1061:{copy:ballista}}:{})};
+ const redirect=W.A.redirectTarget(W.context(g,selected.en,{attack,preview:true}),attack).redirectUid;
+ const guard=redirect&&W.find(g,redirect,false),actual=guard&&guard.key===q.tileKey&&!S.isConcealed(guard.en)?guard:selected;
+ const enemy=actual.en,enemyId=identity(enemy),hpBefore=Number(enemy.hp);
+ const exposed=S.has(enemy,'Exposed'),shadow=exposed&&g.shadowSignal;
+ const value=A.resolve(g,h,{key:q.tileKey},{enemy}).attackValue+3;
+ const marked=Number(S.has(enemy,'Marked')&&Number(enemy.markedUntilRound||0)>=g.round);
+ const etching=weaponId&&A.etchedWeaponAttack?.(g,h,{tileKey:q.tileKey,card});
+ if(etching)attack.etchedWeapon1061=etching;
+ const damage=value-W.enemyAttackPenalty(g,enemy,attack)-W.effectiveEnemyArmor(g,enemy,attack)+Number(exposed)+Number(!!shadow)+marked;
+ const result=W.damageEnemyFromAttack(g,enemy,damage,1,attack,context);
+ if(result.error)return {error:result.error};
+ const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+ mechanics.markAttack(g,h);
+ if(exposed){S.remove(enemy,'Exposed');delete enemy.exposedExpiresRound}
+ if(unit.openingDraw){if(unit.movedTurn)draw(g,h,1,context);unit.openingDraw=false}
+ if(result.defeated){
+  if(context.credit)context.credit(enemy);
+  else if(context.kill)context.kill(h,enemy,'Dashing Assault');
+  else if(!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){
+   enemy._killOwner32521=enemy._heroKillCredited32519=h;
+   (g.heroKills3259??={})[h]=Number(g.heroKills3259?.[h]||0)+1;
+  }
+  const current=W.find(g,enemy);if(current)current.t.enemies=current.t.enemies.filter(en=>en!==enemy);
+  if(shadow&&!g.shadowSignalDefeatDrawUsed){g.shadowSignalDefeatDrawUsed=true;draw(g,h,1,context)}
+ }
+ const hit={enemyId,hpBefore,hpAfter:Number(enemy.hp),tileBefore:q.tileKey,tileAfter:W.find(g,enemy)?.key||q.tileKey,removed:!!result.defeated};
+ const outcome={dashingAssaultAttack:true,enemyChanged1074:true,enemyDamage:[hit],damage:result.damage};
+ log(g,`Dashing Assault: ${h} deals ${result.damage} damage to ${enemy.name}.`,context);
+ if(!alive(g,h)||!dashingAssaultReturnMoves1061(g,h,q).length)return done(outcome);
+ q.type=dashingAssaultReturn1061;
+ return {...outcome,pendingChoices:true};
 }
 function secondMoveCardRoute1061(g,h,spec,start){
  return moveCardRoute1061(g,h,spec,0).filter(move=>move.key!==start);
@@ -3159,5 +3243,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
 }
 return {isFixedRestoration1061,fixedRestorationTargets1061,fixedRestorationConditions1061,restorationActor1061,shieldEscortOptions1061,masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
  advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
- animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isKaelSupport1061,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,isSecondMoveCardChoice1061,secondMoveCardDestinations1061,moveCardSettlementPending1061,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShield1061,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,judgmentCardId1061,judgmentChoiceType1061,judgmentDrawTarget1061,judgmentAllies1061,settleJudgment1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,warpathReceipt1061,takeWarpath1061,expireWarpath1061,preserveWarpath1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,isKaelAttackCard1061,kaelAttackCardCost1061,innerFocusKeepsTurn1061,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+ animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isKaelSupport1061,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,isSecondMoveCardChoice1061,secondMoveCardDestinations1061,moveCardSettlementPending1061,isDashingAssaultChoice1061,dashingAssaultAttack1061,dashingAssaultReturn1061,dashingAssaultAttackTargets1061,dashingAssaultReturnMoves1061,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShield1061,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,judgmentCardId1061,judgmentChoiceType1061,judgmentDrawTarget1061,judgmentAllies1061,settleJudgment1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,warpathReceipt1061,takeWarpath1061,expireWarpath1061,preserveWarpath1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,isKaelAttackCard1061,kaelAttackCardCost1061,innerFocusKeepsTurn1061,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

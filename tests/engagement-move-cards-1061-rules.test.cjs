@@ -319,3 +319,94 @@ test('H012-015 direct Warpath requires enough general Actions and an open recipr
  assert.deepEqual(custody(g),[2,0,0,['warpath-0',warpathUid],[]]);
  assert.equal(g.warpath1061,undefined);
 });
+
+const dashHero='Lucien',dashId='H015-009',dashUid='physical-dashing-assault';
+function dashingAssaultFixture({actions=3,targetHp=5}={}){
+ const g=fixture(dashHero,'H015-011',{actions});
+ g.heroRuntimeStates[dashHero].hand=[{id:dashId,uid:dashUid,name:'Dashing Assault',category:'Attack',speed:'Action',cost:2}];
+ g.equipped={[dashHero]:{Accessory:[]}};
+ Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004'});
+ Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  rubbleSearch:true,rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,enemies:[]});
+ Object.assign(g.tiles['1,0'],{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],visited:true,
+  enemies:[{id:'E001',name:'Goblin Raider',enemyUid1074:'dashing-legal-raider',hp:targetHp,armor:1,conditions:[]}]});
+ Object.assign(g.tiles['2,0'],{id:'L012',name:'Cave Entrance',terrain:'Cave',visited:true,
+  enemies:[{id:'E001',name:'Offsite Raider',enemyUid1074:'dashing-offsite-raider',hp:6,armor:1,conditions:[]}]});
+ return g;
+}
+const dashingAssault=(g,args={})=>rules.playCard(g,dashHero,{cardId:dashId,cardUid:dashUid,tileKey:'1,0',...args},
+ {commandId:'paid-dashing-assault'});
+const nextDashing=(g,q,args={})=>rules.resolveChoice(g,dashHero,{choiceId:q.id,...args},{commandId:'resolve-dashing-assault'});
+
+test('H015-009 direct Dashing Assault settles paid shared Rubble, one +3 Attack and only its optional origin return',()=>{
+ const g=dashingAssaultFixture(),moved=dashingAssault(g);
+ assert.equal(moved.error,undefined,moved.error);
+ assert.deepEqual([moved.cardUid,moved.cost,moved.tileKey],[dashUid,3,'1,0']);
+ assert.deepEqual(custody(g),[0,1,0,[],[dashUid]]);
+ assert.deepEqual(g.tiles['0,0'].traits,['Underground','Mine']);
+ assert.equal(g.tiles['0,0'].rubbleSearch,undefined);
+ const saved=JSON.parse(JSON.stringify(g));
+ const [stage]=rules.passiveChoices(saved,dashHero);
+ assert.deepEqual([stage.type,stage.start,stage.tileKey,stage.cardUid],['dashingAssaultAttack1061','0,0','1,0',dashUid]);
+ assert.equal(rules.moveCardSettlementPending1061(saved,dashHero),true);
+ assert.match(nextDashing(saved,stage,{targetId:'dashing-offsite-raider'}).error,/legal visible Enemy/);
+ assert.match(nextDashing(saved,stage,{targetId:null}).error,/legal visible Enemy/);
+ assert.equal(saved.tiles['1,0'].enemies[0].hp,5);
+ const hit=nextDashing(saved,stage,{targetId:'dashing-legal-raider'});
+ assert.equal(hit.error,undefined,hit.error);
+ assert.equal(hit.damage,5);
+ assert.deepEqual(hit.enemyDamage.map(({enemyId,hpBefore,hpAfter,removed})=>[enemyId,hpBefore,hpAfter,removed]),
+  [['dashing-legal-raider',5,0,true]]);
+ assert.equal(saved.tiles['2,0'].enemies[0].hp,6);
+ assert.equal(saved.heroKills3259.Lucien,1);
+ assert.equal(stage.type,'dashingAssaultReturn1061');
+ assert.deepEqual(rules.dashingAssaultReturnMoves1061(saved,dashHero,stage).map(row=>[row.key,row.cost]),[['0,0',0]]);
+ assert.match(nextDashing(saved,stage,{tileKey:'2,0'}).error,/original Location/);
+ const decline=structuredClone(saved);
+ assert.equal(nextDashing(decline,stage,{tileKey:null}).declined,true);
+ assert.deepEqual(custody(decline),[0,1,0,[],[dashUid]]);
+ const returned=nextDashing(saved,stage,{tileKey:'0,0'});
+ assert.deepEqual([returned.tileKey,returned.cost],['0,0',0]);
+ assert.deepEqual(custody(saved),[0,0,0,[],[dashUid]]);
+ assert.equal(saved.tiles['0,0'].rubbleSearch,undefined);
+ assert.match(nextDashing(saved,stage,{tileKey:'0,0'}).error,/current/);
+});
+
+test('H015-009 direct Dashing Assault costs all general Actions up front and provides no return out of Engagement',()=>{
+ const g=dashingAssaultFixture({actions:2,targetHp:20}),from=g.tiles['0,0'],to=g.tiles['1,0'];
+ assert.match(dashingAssault(g).error,/full movement costs/);
+ assert.equal(from.rubbleSearch,true);
+ const unit=g.heroRuntimeStates[dashHero];unit.actions=3;
+ assert.match(dashingAssault(g,{cardUid:'foreign-dashing-assault'}).error,/actual Dashing Assault/);
+ to.enemies[0].conditions=['Hidden'];
+ assert.match(dashingAssault(g).error,/full movement costs/);
+ to.enemies[0].conditions=[];
+ from.enemies=[{id:'E001',hp:5}];
+ assert.match(dashingAssault(g).error,/full movement costs/);
+ from.enemies=[];
+ assert.deepEqual(custody(g),[3,0,0,[dashUid],[]]);
+ assert.equal(dashingAssault(g).cost,3);
+ const [stage]=rules.passiveChoices(g,dashHero),weapon=require('../public/enemy-hero-attack-v1074.js');
+ const baseline=structuredClone(g),target=g.tiles['1,0'].enemies[0];
+ const withoutBonus=weapon.resolve(baseline,dashHero,{key:'1,0'},{enemy:baseline.tiles['1,0'].enemies[0]}).attackValue-target.armor;
+ const shot=nextDashing(g,stage,{targetId:'dashing-legal-raider'});
+ assert.equal(shot.damage,Math.max(1,withoutBonus+3));
+ assert.equal(target.hp,20-shot.damage);
+ assert.equal(rules.passiveChoices(g,dashHero).length,0);
+ assert.equal(rules.moveCardSettlementPending1061(g,dashHero),false);
+ assert.deepEqual(custody(g),[0,1,0,[],[dashUid]]);
+});
+
+test('H015-009 direct Dashing Assault can return after its committed Attack with Skullcrusher',()=>{
+ const g=dashingAssaultFixture(),mechanics=require('../public/mechanics-rules-33621.js');
+ g.equipped[dashHero].Weapon='EQ025';
+ assert.equal(mechanics.freeMoveAllowed(g,dashHero),false);
+ assert.equal(dashingAssault(g).cost,3);
+ const [stage]=rules.passiveChoices(g,dashHero);
+ assert.equal(nextDashing(g,stage,{targetId:'dashing-legal-raider'}).damage,5);
+ assert.equal(mechanics.freeMoveAllowed(g,dashHero),true);
+ assert.equal(stage.type,'dashingAssaultReturn1061');
+ const moved=nextDashing(g,stage,{tileKey:'0,0'});
+ assert.deepEqual([moved.tileKey,moved.cost],['0,0',0]);
+ assert.deepEqual(custody(g),[0,0,0,[],[dashUid]]);
+});

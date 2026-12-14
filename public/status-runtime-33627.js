@@ -398,6 +398,10 @@ function install(){
   abortStaleChoice();
   if(message?.from==='SERVER'&&message.room===mpRoom){
    const active=pendingStatusChoice;
+   if(message.type==='TEMPORAL_STASIS_ORB_WAIT1061'){
+    window.ascMechanics33621?.extraTurnAwaitingReaction1061(message.data?.commandId);
+    return;
+   }
    if(message.type==='TEMPORAL_STASIS_HERO_CLAIM_OFFER1061'&&controlledHero()==='Vaelis'){
     const {requestId,commandId,target,cost}=message.data||{};
     if(!requestId||!commandId||!target||!Number.isSafeInteger(cost))return;
