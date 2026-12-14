@@ -3704,11 +3704,12 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    }
   }else if(boltClaim!==undefined)return {error:'Explosive Bolt requires the equipped Explosive Crossbow and its Attack.'};
   const paidWeapon=attack.equipmentBasic1061;
-  const hexwoodBasic=attack.weaponId==='EQ123';
-  if(hexwoodBasic&&(attack.isAttack!==true||attack.weaponAttack!==true||attack.equipmentRider1061||
+  const shadowBasicWeapon=['EQ042','EQ123'].includes(attack.weaponId)?attack.weaponId:null;
+  if(shadowBasicWeapon&&(attack.isAttack!==true||attack.weaponAttack!==true||attack.equipmentRider1061||
      !['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061)||attack.damageType!=='Shadow'||
-     heroAttackValue1074.basicDamageType(trial,attack.attackerId)!=='Shadow'))
-   return {error:'A Hexwood Wand Basic Attack needs the equipped Wand and Shadow damage.'};
+     !statusRules33627.wearWeapon(trial,attack.attackerId,shadowBasicWeapon)))
+   return {error:shadowBasicWeapon==='EQ042'?'A Shadowfang Basic Attack needs the equipped Shadowfang and Shadow damage.':
+    'A Hexwood Wand Basic Attack needs the equipped Wand and Shadow damage.'};
   if(paidWeapon!==undefined){
    const currentHero=attack.attackerId,spend=store.heroActionSpends?.[currentHero];
    const validTarget=paidWeapon===enemyWorld1074.equipmentMeleeReachWeapon(trial,currentHero)&&attack.melee===true&&enemyWorld1074.equipmentMeleeReachTarget(trial,currentHero,q.tileKey);
@@ -4151,7 +4152,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     ...(heroAttackValue1074.paidRecurveBowCard1061(attack.equipmentCard1061)?.minimum?
      {equipmentCard1061:attack.equipmentCard1061}:{}),
     ...(overloadedReactor?{equipmentCard1061:'H010-008'}:{}),
-    ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:
+    ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:shadowBasicWeapon?{weaponId:shadowBasicWeapon}:
      ascendant?{weaponId:'EQ012',equipmentCard1061:'BASIC',ascendantStrike1061:ascendant}:{}),
     damageType:ballista?'Force':String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
     encounterPiercing1061:piercing,...(kindledFocus?{kindledFocus1061:kindledFocus}:{}),eventId},
@@ -6243,16 +6244,21 @@ function steelSpearBraceChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!source||immediate&&W.find(g,job.enemyId,false)?.en!==source.en){decline();return}
  const forced=evidence.forcedEntryId!==undefined;
  const entry=forced&&job.steelSpearPhaseEntries1061?.get(evidence.forcedEntryId);
- const route=forced?(entry?.enemyId===cmd.sourceUid&&isDeepStrictEqual(evidence.route,[entry.from,entry.to])?evidence.route:null):
-  dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,evidence.route);
- const {enemyHpBefore,beforeState,heroConditions,enemyConditions}=evidence;
+ const {enemyHpBefore,beforeState,heroConditions,enemyConditions,veilStep1061}=evidence;
+ let route;
+ if(forced){
+  if(veilStep1061===undefined&&entry?.enemyId===cmd.sourceUid&&isDeepStrictEqual(evidence.route,[entry.from,entry.to]))route=evidence.route;
+ }else if(veilStep1061!==undefined){
+  route=dragonfireOverwatch1061.veilStepEntryRoute(g,cmd.sourceUid,evidence.route,veilStep1061,beforeState);
+ }else route=dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,evidence.route);
  if(!route||!Number.isSafeInteger(enemyHpBefore)||enemyHpBefore<1||forced&&enemyHpBefore>entry.hpAfter||
     enemyHpBefore>Math.max(Number(source.en.hp),Number(source.en.max||0),Number(W.C.get(W.enemyId(source.en))?.hp||0))||
     !beforeState||typeof beforeState!=='object'||Array.isArray(beforeState)||!Array.isArray(heroConditions)||!Array.isArray(enemyConditions)){
   decline();return;
  }
  const attempts=job.steelSpearBraceEntries1061??=new Set();
- const entryKey=JSON.stringify([hero,cmd.sourceUid,route,evidence.forcedEntryId]);
+ const stepKey=veilStep1061?[veilStep1061.from,veilStep1061.to,veilStep1061.activation]:route;
+ const entryKey=JSON.stringify([hero,cmd.sourceUid,stepKey,evidence.forcedEntryId]);
  if(attempts.has(entryKey)){decline();return}
  const trial=projectPhaseReactionEquipment1061(g,job),target=W.find(trial,cmd.sourceUid,false),to=route.at(-1);
  const unit=statusRules33627.body(trial,hero);

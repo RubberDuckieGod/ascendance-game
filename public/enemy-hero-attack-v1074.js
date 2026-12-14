@@ -41,7 +41,11 @@
  }
  const level=(g,h)=>Math.max(1,Math.min(16,num(g.levels?.[h],1)));
  const live=(g,h)=>num(body(g,h)?.hp)>0;
- const basicDamageType=(g,h)=>S.wearWeapon(g,h,'EQ123')?'Shadow':'Physical';
+ const shadowBasicWeapons=new Set(['EQ042','EQ123']);
+ const basicDamageType=(g,h)=>{
+  const weapon=g.equipped?.[h]?.Weapon;
+  return shadowBasicWeapons.has(weapon)&&S.wearWeapon(g,h,weapon)?'Shadow':'Physical';
+ };
  const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
  const same=(g,a,b)=>key(pos(g,a))===key(pos(g,b));
  const inspired=(g,h)=>S.has(body(g,h),'Inspired')||!!body(g,h)?.inspired;

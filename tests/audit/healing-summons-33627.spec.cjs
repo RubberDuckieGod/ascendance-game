@@ -1923,3 +1923,65 @@ for(const hosted of [false,true])test(`H010-010 Mechanical Trap ${hosted?'hosted
   });
  }finally{await room?.close()}
 });
+
+for(const hosted of [false,true])for(const downed of [false,true])test(`H003-021 ${hosted?'hosted':'solo'} Light of Ascendance ${downed?'revives a Downed ally without granting Actions':'gives each allied Hero all three printed benefits'}`,async({browser,page},info)=>{
+ test.setTimeout(75000);
+ const configure=(downed)=>{
+  g.levels.Elara=1;
+  runtimeHeroState('Elara').conditions=['Weakened'];
+  g.conditions=['Guarded','Poisoned'];
+  if(downed){
+   g.hp=0;g.actions=0;
+   (g.campaign.heroFates??={}).Aldric={status:'Downed',quest:g.campaign.currentQuest,day:g.campaign.day};
+  }
+  if(g.partyHeroes.includes('Thorne'))Object.assign(runtimeHeroState('Thorne'),{x:0,y:0,hp:4,conditions:[]});
+  delete g.tiles['0,0'].consecratedUntilRound;
+  render();
+ };
+ const room=hosted?await nativeRoom(browser,'Elara','H003-021',configure,downed):null;
+ if(!room){await solo(page,'Elara','H003-021',['Elara','Aldric','Thorne']);await page.evaluate(configure,downed)}
+ const [elara,aldric=elara]=room?.pages??[page],pages=room?.pages??[page];
+ const read=client=>client.evaluate(()=>{
+  const caster=runtimeHeroState('Elara'),thorne=runtimeHeroState('Thorne');
+  const hasThorne=g.partyHeroes.includes('Thorne');
+  return {actions:caster.actions,ownHp:caster.hp,ownConditions:caster.conditions,allyHp:g.hp,allyConditions:g.conditions,
+   allyActions:g.actions,fate:g.campaign.heroFates?.Aldric?.status??null,
+   thorne:hasThorne?{hp:thorne.hp,conditions:thorne.conditions}:null,held:caster.hand.filter(c=>c.uid==='healing-summon-card').length,
+   discard:caster.discard.filter(c=>c.uid==='healing-summon-card').length,
+   waiting:!!g.restorationChoice1061};
+ });
+ const card=elara.locator('#runtimeHeroHand').getByRole('button',{name:/^Light of Ascendance/});
+ const dialog=aldric.getByRole('dialog',{name:/Light of Ascendance.*choose Condition/});
+ try{
+  const initial=await read(elara);
+  expect(initial).toMatchObject({actions:3,held:1,discard:0,allyConditions:['Guarded','Poisoned']});
+  if(downed){
+   expect(initial).toMatchObject({allyHp:0,allyActions:0,fate:'Downed'});
+   await card.click();
+   if(hosted){
+    await expect(aldric.locator('#restorationAnswer1061')).toBeVisible();
+    await expect.poll(()=>read(aldric)).toEqual({...initial,waiting:true});
+    await elara.locator('#restorationCancel1061').click();
+   }else{
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+   }
+   for(const client of pages)await expect.poll(()=>read(client)).toEqual(initial);
+  }
+  await card.click();
+  if(hosted){
+   await expect(aldric.locator('#restorationAnswer1061')).toBeVisible();
+   for(const client of pages)await expect.poll(()=>read(client)).toEqual({...initial,waiting:true});
+   await reconnectRestorationRecipient(aldric);
+   await aldric.locator('#restorationAnswer1061').click();
+  }
+  await expect(dialog.getByRole('button',{name:'Remove Poisoned',exact:true})).toBeVisible();
+  if(downed)await expect(dialog.getByRole('button',{name:'Remove Downed',exact:true})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Remove Guarded',exact:true}).click();
+  const settled={...initial,actions:1,allyHp:initial.allyHp+2,allyConditions:['Poisoned','Inspired'],fate:downed?'Active':initial.fate,
+   thorne:initial.thorne?{hp:initial.thorne.hp+2,conditions:['Inspired']}:null,held:0,discard:1,waiting:false};
+  for(const client of pages)await expect.poll(()=>read(client)).toEqual(settled);
+  await info.attach('Light of Ascendance physical card, owner choice, and exact Hero changes',{
+   contentType:'application/json',body:JSON.stringify({hosted,downed,initial,settled},null,2),
+  });
+ }finally{await room?.close()}
+});

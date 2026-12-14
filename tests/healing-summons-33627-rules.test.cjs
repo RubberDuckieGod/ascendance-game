@@ -2005,3 +2005,67 @@ for(const mode of ['ordinary','slowed','action floor','decline','downed at start
   assert.equal(actor.hp,mode==='downed at start'?0:7);
   assert.deepEqual(actor.discard,valid?[card]:[]);
  });
+
+test('H003-021 Light of Ascendance applies all three benefits to every local ally and preserves independent Inspired',()=>{
+ const S=require('../public/status-rules-33627.js'),g=game(),elara=g.heroRuntimeStates.Elara;
+ const card={id:'H003-021',uid:'light',speed:'Action',category:'Signature',cost:2};
+ const unit=(x,conditions=[])=>({x,y:0,hp:5,maxHp:10,conditions});
+ g.partyHeroes.push('Lyra','Thorne','Mira');g.activeHero='Elara';g.levels={Elara:1};
+ g.lyra=unit(0,['Inspired','Poisoned']);g.heroRuntimeStates.Thorne=unit(1,['Rooted']);
+ g.heroRuntimeStates.Mira={...unit(0),removed:true};
+ g.conditions=['Guarded','Bleeding'];elara.conditions=['Poisoned'];elara.hand=[card];elara.discard=[];
+ S.recordTemporaryApplication(g.lyra,'Inspired',{source:'earlier-grant',duration:'Until the end of the round.',round:1,wasPresent:false});
+ const input={cardId:card.id,cardUid:card.uid,selections:[{hero:'Aldric',condition:'Guarded'},{hero:'Lyra',condition:'Poisoned'}]};
+ const initial=structuredClone(g);
+ assert.match(R.playCard(g,'Elara',{...input,selections:input.selections.slice(0,1)}).error,/every allied Hero/);
+ assert.match(R.playCard(g,'Elara',{...input,selections:[input.selections[0],{hero:'Elara',condition:'Poisoned'}]}).error,/every allied Hero/);
+ assert.match(R.playCard(g,'Elara',{...input,cardUid:'wrong'}).error,/acting Hero’s hand/);
+ assert.deepEqual(g,initial);
+ const result=R.playCard(g,'Elara',input);
+ assert.equal(result.cost,2);
+ assert.deepEqual(result.effects,[
+  {hero:'Aldric',heal:2,removed:'Guarded',inspired:true},
+  {hero:'Lyra',heal:2,removed:'Poisoned',inspired:true},
+ ]);
+ assert.deepEqual([elara.hp,elara.conditions,elara.actions,elara.discard],[5,['Poisoned'],1,[card]]);
+ assert.deepEqual([g.hp,g.conditions,g.lyra.hp,g.lyra.conditions],[7,['Bleeding','Inspired'],7,['Inspired']]);
+ assert.deepEqual([g.heroRuntimeStates.Thorne.hp,g.heroRuntimeStates.Thorne.conditions],[5,['Rooted']]);
+ assert.equal(g.heroRuntimeStates.Mira.hp,5);
+ assert.equal(elara.supportInnateRound,undefined);
+ S.expire(g.lyra,'source',{source:'earlier-grant'});
+ assert.equal(S.has(g.lyra,'Inspired'),true);
+ assert.deepEqual(g.lyra.statusDurations33628.Inspired.sources.map(({source})=>source),['H003-021']);
+});
+
+test('H003-021 helps on-board Downed allies using normal recovery and never grants Actions',()=>{
+ const g=game(),caster=g.heroRuntimeStates.Elara;
+ const card={id:'H003-021',uid:'light-downed',cost:2,speed:'Action',category:'Signature'};
+ const unit={x:0,y:0,hp:0,maxHp:10,actions:0,conditions:['Guarded']};
+ g.activeHero='Elara';g.levels={Elara:1};caster.hand=[card];caster.discard=[];
+ g.partyHeroes.push('Lyra','Mira','Thorne','Asha','Kael');
+ Object.assign(g,{hp:0,actions:0,conditions:['Bleeding']});
+ g.lyra={...unit,conditions:['Downed','Poisoned'],noHealUntilTurnEnd:true};
+ Object.assign(g.heroRuntimeStates,{
+  Mira:structuredClone(unit),
+  Thorne:{...unit,x:1},
+  Asha:{...unit,temporalStasis33611:{previousLocation:'0,0'}},
+  Kael:structuredClone(unit),
+ });
+ g.campaign.heroFates=Object.fromEntries(['Aldric','Lyra','Thorne','Asha','Kael'].map(hero=>[hero,{status:'Downed'}]));
+ g.campaign.heroFates.Mira={status:'Dead'};
+ g.awayHeroes32534={Kael:{away:true}};
+ assert.deepEqual(R.lightOfAscendanceTargets1061(g),['Aldric','Lyra']);
+ assert.deepEqual(R.lightOfAscendanceConditions1061(g,'Lyra'),['Poisoned']);
+ const selections=[{hero:'Aldric',condition:'Bleeding'},{hero:'Lyra',condition:'Poisoned'}];
+ const args={cardId:card.id,cardUid:card.uid,selections},before=structuredClone(g);
+ assert.match(R.playCard(g,'Elara',{...args,selections:[selections[0],{hero:'Lyra',condition:'Downed'}]}).error,/actual Condition/);
+ assert.deepEqual(g,before);
+ const result=R.playCard(g,'Elara',args);
+ assert.deepEqual(result.effects,[
+  {hero:'Aldric',heal:2,removed:'Bleeding',inspired:true},
+  {hero:'Lyra',heal:0,removed:'Poisoned',inspired:true},
+ ]);
+ assert.deepEqual([g.hp,g.actions,g.campaign.heroFates.Aldric.status,g.conditions],[2,0,'Active',['Inspired']]);
+ assert.deepEqual([g.lyra.hp,g.lyra.actions,g.campaign.heroFates.Lyra.status,g.lyra.conditions],[0,0,'Downed',['Downed','Inspired']]);
+ for(const hero of ['Mira','Thorne','Asha','Kael'])assert.deepEqual(g.heroRuntimeStates[hero],before.heroRuntimeStates[hero]);
+});

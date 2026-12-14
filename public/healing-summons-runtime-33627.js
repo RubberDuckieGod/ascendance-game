@@ -88,7 +88,7 @@ function markers(){
   }
   const name=R.CARDS[restoration.cardId].name,recipient=restoration.recipients[restoration.selections.length];
   const state=document.createElement('span');state.setAttribute('role','status');
-  state.textContent=restorationOffer?`${name}: choose your Hero’s benefit.`:`${name}: waiting for ${heroDisplayName(recipient)}.`;
+  state.textContent=restorationOffer?`${name}: ${restorationOffer.removeCondition?'choose a Condition to remove':'choose your Hero’s benefit'}.`:`${name}: waiting for ${heroDisplayName(recipient)}.`;
   panel.appendChild(state);
   const button=(id,label,handler)=>{
    const control=document.createElement('button');control.type='button';control.id=id;control.textContent=label;
@@ -348,7 +348,7 @@ async function resolveOwnedPassives(h){
  }
  return false;
 }
-function conditionChoice(choices,h,label){const list=R.removable(g,h);if(!list.length)return undefined;return choices.choose(list,label,x=>`Remove ${x}`,true)}
+function conditionChoice(choices,h,label,list=R.removable(g,h)){if(!list.length)return undefined;return choices.choose(list,label,x=>`Remove ${x}`,true)}
 function recoveryLabel(option){return option==='heal'?'Recover Health':option==='cleanse'?'Remove one Condition':'Gain Inspired'}
 async function chooseOptions(choices,h,label,options,max){
  const first=await choices.choose(options,label,recoveryLabel,true);if(!first)return null;
@@ -367,7 +367,10 @@ async function answerRestoration1061(h,offer){
  const choices=actionChoices(h,()=>h===controlledHero()&&R.restorationOffer1061(g,h)?.id===offer.id);
  pending=true;
  try{
-  const choice=await chooseOptions(choices,h,`${name} — ${heroDisplayName(h)}`,offer.options,offer.maximum);
+  const label=`${name} — ${heroDisplayName(h)}`;
+  const choice=offer.removeCondition?
+   {condition:await conditionChoice(choices,h,label+': choose Condition',offer.conditions)}:await chooseOptions(choices,h,label,offer.options,offer.maximum);
+  if(choice?.condition===null)return;
   if(!choice)return;
   const out=await choices.send('ANSWER_RESTORATION_1061',{
    draftId:offer.id,options:choice.options,condition:choice.condition,
@@ -1019,6 +1022,17 @@ async function playChosenCard(card,h,choices){
    args.graceHero=await choose(R.choices(g,h,card.id).heroes,'Divine Grace: Choose a Hero here to recover Health',
     heroDisplayName,true,'Keep Card');
    if(!args.graceHero)return {cancelled:true};
+  }
+ }else if(card.id==='H003-021'){
+  const recipients=R.lightOfAscendanceTargets1061(g);
+  if(!recipients.length){const error='Light of Ascendance needs an allied Hero in Elara’s Location.';log(error);return {error}}
+  if(remote())return send('BEGIN_RESTORATION_1061',args);
+  args.selections=[];
+  for(const hero of recipients){
+   const conditions=R.lightOfAscendanceConditions1061(g,hero);
+   const condition=conditions.length>1?await conditionChoice(choices,hero,card.name+` — ${heroDisplayName(hero)}: choose Condition`,conditions):conditions[0];
+   if(condition===null)return {cancelled:true};
+   args.selections.push({hero,condition});
   }
  }else if(['H003-013','H003-014'].includes(card.id)){
   const holy=R.consecrated(g,`${R.position(g,h).x},${R.position(g,h).y}`),prayer=card.id==='H003-013';args.selections=[];

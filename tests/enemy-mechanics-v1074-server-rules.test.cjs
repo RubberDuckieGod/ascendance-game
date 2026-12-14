@@ -10281,6 +10281,73 @@ for(const guarded of [false,true])test(`Mira’s authenticated Bloodletter Count
  assert.equal(saved[Rule.proofField],undefined);
 });
 
+test('EQ030 room Steel Spear replays Veilspawn’s exact post-Attack Veil Step',async()=>{
+ const {a:worker,b:wearer}=await room('E045',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q023',questStatus:{Q023:'Available'}});
+  g.hero.x=1;g.equipped.Aldric.Weapon='EQ030';
+  g.tiles['0,0'].traits=['Difficult Terrain'];g.tiles['1,0'].edges={W:1};
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const phaseAt=worker.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(phaseAt,message=>message.type==='ROUND_RESOLVE')).data;
+ const initial=copy((await worker.canonical()).data),trial=initial.game,enemy=one(trial),enemyId=enemy.roomEnemyId3301;
+ trial.phase='World Phase';
+ W.activationStart(trial,enemy);
+ const context=W.context(trial,enemy),target=W.B.chooseTarget(context);
+ assert.equal(target.id,'Lyra');
+ const plan=W.run(trial,enemy,'afterAttack',[target]),effect=plan.effects.find(row=>row.ability==='E045.VeilStep');
+ assert.equal(effect?.toKey,'1,0');
+ const {activationToken:activation,fromKey:from,toKey:to}=effect;
+ const witness={route:[from,to],enemyId,copy:'EQ030',enemyHpBefore:enemy.hp,
+  beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:[],veilStep1061:{from,to,activation}};
+ const routes=require('../server/dragonfire-overwatch-1061.js');
+ const base=(await worker.canonical()).data.game,blocked=copy(base);
+ blocked.tiles[to].edges.W={blocked:true};
+ assert.equal(routes.veilStepEntryRoute(blocked,enemyId,witness.route,witness.veilStep1061,witness.beforeState),null);
+ const empty=copy(base);empty.lyra.x=2;
+ assert.equal(routes.veilStepEntryRoute(empty,enemyId,witness.route,witness.veilStep1061,witness.beforeState),null);
+ const request=(sender,id,steelSpearBrace1061)=>sender.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Aldric',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,steelSpearBrace1061});
+ const answer=(sender,id,optionId)=>worker.wait(sender.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),msg=>msg.data?.id===id);
+ for(const [id,evidence] of [
+  ['ordinary-engaged-route',{...witness,veilStep1061:undefined}],
+  ['wrong-veil-activation',{...witness,veilStep1061:{...witness.veilStep1061,activation:'stale'}}],
+  ['veil-no-attack',{...witness,beforeState:{...witness.beforeState,attackCount:0}}],
+  ['veil-closed-jump',{...witness,route:[from,'2,0'],veilStep1061:{...witness.veilStep1061,to:'2,0'}}],
+ ]){
+  const denial=await worker.wait(request(worker,id,evidence),msg=>msg.data?.id===id);
+  assert.equal(denial.type,'ENEMY_CHOICE_RESULT1074');assert.equal(denial.data.optionId,'decline');
+  assert.equal(wearer.messages.some(msg=>msg.type==='ENEMY_CHOICE_OFFER1074'&&msg.data?.id===id),false);
+ }
+ const id='live-veil-step-brace',waiting=wearer.messages.length;
+ request(worker,id,witness);
+ const prompted=await wearer.wait(waiting,msg=>msg.type==='ENEMY_CHOICE_OFFER1074'&&msg.data?.id===id);
+ assert.equal(prompted.data.ability,'EQ030.Brace');
+ assert.equal(prompted.data.fallback,false);
+ assert.equal((await answer(worker,id,'brace')).type,'ENEMY_CHOICE_REJECTED1074');
+ const at=worker.messages.length;
+ wearer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'brace'});
+ const approved=await worker.wait(at,msg=>msg.type==='ENEMY_CHOICE_RESULT1074'&&msg.data?.id===id);
+ const actions=trial.actions,result=W.steelSpearBraceAttack1061(trial,'Aldric',enemy,witness.route,id);
+ assert.deepEqual(approved.data.steelSpearBrace1061,result);
+ assert.equal(trial.actions,actions);assert.ok(result.damage>0);
+ const repeat=await worker.wait(request(worker,'veil-brace-repeat',witness),msg=>msg.data?.id==='veil-brace-repeat');
+ assert.equal(repeat.data.optionId,'decline');
+ Object.assign(trial,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const finish=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:initial}),msg=>/ROUND_RESOLVE_(ACK|REJECTED)/.test(msg.type));
+ enemy.hp=result.hpBefore;
+ assert.match((await finish()).data.reason,/approved Steel Spear Brace damage/);
+ enemy.hp=result.hpAfter;
+ const committed=await finish();
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const after=(await wearer.canonical()).data.game;
+ assert.equal(after.tiles[to].enemies[0].roomEnemyId3301,enemyId);
+ assert.equal(after.tiles[to].enemies[0].hp,result.hpAfter);
+});
+
 for(const brace of [false,true])test(brace?'EQ030 room Steel Spear follows Mira’s exact Enemy-turn Tidal Pull':
  'Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exact owner choice',async()=>{
  const reaction=require('../public/automatic-countermeasure-1061.js'),trident=require('../public/trident-of-the-tides-1061.js');

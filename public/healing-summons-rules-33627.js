@@ -30,6 +30,7 @@ const CARDS={
  'H010-015':{hero:'Mira',name:'Grapple Launcher',cost:1},
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
  'H003-012':{hero:'Elara',name:'Bless',cost:1},'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
+ 'H003-021':{hero:'Elara',name:'Light of Ascendance',cost:2},
  'H003-018':{hero:'Elara',name:'Holy Insight',cost:1},'H003-019':{hero:'Elara',name:'Rite of Purification',cost:1},
  'H012-011':{hero:'Garruk',name:'Battle Roar',cost:1},
  'H012-016':{hero:'Garruk',name:'Break Free',cost:1},
@@ -281,6 +282,19 @@ function finishAegis(g,protection,context={}){
  return recovered;
 }
 function constructs(g){return [...(g.heroCreatedPieces3294||[]).filter(p=>['turret','construct'].includes(p.type)),...(g.campaign?.levelRuntime3360?.constructs||[])]}
+function lightOfAscendanceTargets1061(g){
+ const keyHere=key(position(g,'Elara')),tile=g.tiles?.[keyHere],S=enemyRules1074().S;
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return [];
+ return (g.partyHeroes||[]).filter(hero=>{
+  const unit=body(g,hero),fate=g.campaign?.heroFates?.[hero]?.status;
+  if(hero==='Elara'||key(position(g,hero))!==keyHere||g.awayHeroes32534?.[hero]?.away||
+     !unit||unit.lost||unit.removed||S.offBoard(unit)||['Dead','Death','Lost','Removed'].includes(fate))return false;
+  return fate==='Downed'?Number(unit.hp)===0:alive(g,hero);
+ });
+}
+function lightOfAscendanceConditions1061(g,hero){
+ return [...new Set(removable(g,hero).filter(condition=>condition!=='Downed'))];
+}
 function choices(g,h,cardId){
  const p=position(g,h),t=g.tiles?.[key(p)],local=here(g,key(p));
  const heroes=cardId==='H016-011'||cardId==='H007-010'?ancestorBlessingTargets(g,h):cardId==='H003-012'?
@@ -344,7 +358,7 @@ function previewBase(g,h,args={}){
  if(named(conditions(g,h),'Knocked Down'))return {error:'Stand before playing another card.'};
  if(named(conditions(g,h),'Stunned'))return {error:'Stunned Heroes cannot play cards.'};
  if(hasPending(g,h))return {error:'Resolve the current card entry or passive choice before playing another card.'};
- if(['H003-012','H005-007','H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
+ if(['H003-012','H003-021','H005-007','H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
@@ -457,6 +471,24 @@ function previewBase(g,h,args={}){
   const eligible=conditions(g,args.targetHero).map(c=>typeof c==='string'?c:c?.name).filter(n=>['Bleeding','Burning'].includes(n));
   if(eligible.length&&!eligible.includes(args.condition)||!eligible.length&&args.condition!=null)return {error:'Choose exactly one current Bleeding or Burning Condition to remove.'};
   return {card:hand[index],index,cost,originKey,targetHero:args.targetHero,condition:args.condition||null};
+ }
+ if(args.cardId==='H003-021'){
+  const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+  if(turnHero!==h||g.roomAuthority3300?.resolving||g.roomAuthority3300?.passed?.[h]||g.passedHeroes32521?.[h]||g.campaign?.campaignEnded)
+   return {error:'Play Light of Ascendance during Elara’s own turn.'};
+  const blocked=enemyRules1074().S.actionError(b);if(blocked)return {error:blocked};
+  const card=hand[index],recipients=lightOfAscendanceTargets1061(g),selections=args.selections;
+  if(card.speed!=='Action'||Number(card.cost)!==authored.cost||hand.filter(row=>row.uid===args.cardUid).length!==1)
+   return {error:'Choose the exact held Light of Ascendance card.'};
+  if(!recipients.length||!Array.isArray(selections)||selections.length!==recipients.length||
+     selections.some(selection=>!record(selection))||
+     !recipients.every(hero=>selections.filter(selection=>selection.hero===hero).length===1))
+   return {error:'Light of Ascendance applies to every allied Hero in Elara’s Location.'};
+  if(selections.some(({hero,condition})=>{
+   const eligible=lightOfAscendanceConditions1061(g,hero);
+   return eligible.length?!eligible.includes(condition):condition!=null;
+  }))return {error:'Each allied Hero removes one actual Condition if they have one.'};
+  return {card,index,cost,selections:recipients.map(hero=>selections.find(selection=>selection.hero===hero))};
  }
  if(['H003-013','H003-014'].includes(args.cardId)){
   const selected=Array.isArray(args.selections)?args.selections:[],isPrayer=args.cardId==='H003-013',holy=consecrated(g,originKey),pool=options.heroes;
@@ -1453,7 +1485,7 @@ function replyRousingVerse1061(g,hero,args={},context={}){
 }
 const restorationField1061='restorationChoice1061';
 const restorationReceipts1061='restorationChoiceReceipts1061';
-function isRestorationCard1061(cardId){return cardId==='H003-013'||cardId==='H003-014'}
+function isRestorationCard1061(cardId){return ['H003-013','H003-014','H003-021'].includes(cardId)}
 function restorationScope1061(g){
  const c=g?.campaign,t=g?.roomAuthority3300;
  return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt,g?.round,t?.startSeqByHero?.Elara]);
@@ -1464,7 +1496,12 @@ function currentRestoration1061(g){
 }
 function restorationOffer1061(g,hero){
  const draft=currentRestoration1061(g);
- if(!draft||draft.recipients[draft.selections.length]!==hero||!alive(g,hero))return null;
+ if(!draft||draft.recipients[draft.selections.length]!==hero)return null;
+ if(draft.cardId==='H003-021'){
+  if(!lightOfAscendanceTargets1061(g).includes(hero))return null;
+  return {id:draft.id,cardId:draft.cardId,removeCondition:true,conditions:lightOfAscendanceConditions1061(g,hero)};
+ }
+ if(!alive(g,hero))return null;
  const prayer=draft.cardId==='H003-013';
  return {id:draft.id,cardId:draft.cardId,options:prayer?['heal','cleanse']:['heal','cleanse','inspired'],
   maximum:consecrated(g,draft.tileKey)&&(!prayer||!draft.selections.some(choice=>choice.options.length===2))?2:1};
@@ -1472,6 +1509,16 @@ function restorationOffer1061(g,hero){
 function beginRestoration1061(g,hero,args={},context={}){
  if(hero!=='Elara'||g.roomAuthority3300?.turnHero!==hero||!isRestorationCard1061(args.cardId)||
     currentRestoration1061(g)||!context.commandId||typeof args.cardUid!=='string'||!args.cardUid.trim()||args.cardUid.length>200)return {error:'Choose the current Elara turn and an exact held Restoration card.'};
+ if(args.cardId==='H003-021'){
+  const all=lightOfAscendanceTargets1061(g),selections=all.map(ally=>({hero:ally,condition:lightOfAscendanceConditions1061(g,ally)[0]}));
+  const plan=preview(g,hero,{cardId:args.cardId,cardUid:args.cardUid,selections});
+  if(plan.error)return plan;
+  const recipients=all.filter(ally=>lightOfAscendanceConditions1061(g,ally).length>1);
+  if(!recipients.length)return playCard(g,hero,{cardId:args.cardId,cardUid:plan.card.uid,selections},context);
+  g[restorationField1061]={id:context.commandId,scope:restorationScope1061(g),cardId:args.cardId,cardUid:plan.card.uid,
+   recipients,selections:[],fixedSelections:selections.filter(selection=>!recipients.includes(selection.hero))};
+  return {cardId:args.cardId,awaiting:recipients[0]};
+ }
  const prayer=args.cardId==='H003-013',pool=choices(g,hero,args.cardId).heroes;
  const recipients=prayer?args.recipients:pool;
  if(!Array.isArray(recipients)||recipients.some(who=>typeof who!=='string')||!pool.includes(hero))
@@ -1494,18 +1541,19 @@ function replyRestoration1061(g,hero,args={},context={}){
  }
  const offer=restorationOffer1061(g,hero),opts=args.options;
  if(!offer)return {error:'Only the current recipient may answer this Restoration choice.'};
- if(!Array.isArray(opts)||!opts.length||opts.length>offer.maximum||new Set(opts).size!==opts.length||
-    opts.some(option=>!offer.options.includes(option)))return {error:'Choose the printed number of different Restoration options.'};
- const conditions=opts.includes('cleanse')?removable(g,hero):[];
+ if(offer.removeCondition&&opts!=null)return {error:'Choose the Condition to remove. All printed benefits apply.'};
+ if(!offer.removeCondition&&(!Array.isArray(opts)||!opts.length||opts.length>offer.maximum||new Set(opts).size!==opts.length||
+    opts.some(option=>!offer.options.includes(option))))return {error:'Choose the printed number of different Restoration options.'};
+ const conditions=offer.removeCondition?offer.conditions:opts.includes('cleanse')?removable(g,hero):[];
  if((conditions.length&&!conditions.includes(args.condition))||(!conditions.length&&args.condition!=null))
   return {error:'Choose one actual Condition on your Hero to remove.'};
- const selections=[...draft.selections,{hero,options:[...opts],...(args.condition==null?{}:{condition:args.condition})}];
+ const selections=[...draft.selections,{hero,...(opts?{options:[...opts]}:{}),...(args.condition==null?{}:{condition:args.condition})}];
  if(selections.length<draft.recipients.length){
   draft.selections=selections;
   return {cardId:draft.cardId,awaiting:draft.recipients[selections.length]};
  }
  delete g[restorationField1061];
- const result=playCard(g,'Elara',{cardId:draft.cardId,cardUid:draft.cardUid,graceHero:draft.graceHero,selections},
+ const result=playCard(g,'Elara',{cardId:draft.cardId,cardUid:draft.cardUid,graceHero:draft.graceHero,selections:[...(draft.fixedSelections||[]),...selections]},
   {...context,actor:'Elara',commandId:draft.id});
  if(result.error)g[restorationField1061]=draft;
  return result;
@@ -2754,6 +2802,23 @@ function playCard(g,h,args={},context={}){
   return finish({cardId:args.cardId,cardUid:card.uid,cost:plan.cost,targets:plan.targets,drawn,graceHero,graceHeal,
    pendingChoices:passiveChoices(g,h).length>0});
  }
+ if(args.cardId==='H003-021'){
+  const effects=plan.selections.map(({hero,condition})=>{
+   const recovered=heal(g,hero,2,context,h);
+   const unit=body(g,hero);
+   if(condition){
+    removeCondition(g,hero,condition,context,h);
+    if(unit.statusDurations33628)delete unit.statusDurations33628[condition];
+   }
+   const wasPresent=statuses.has(unit,'Inspired')||unit.inspired===true;
+   grant(g,hero,'Inspired',context,h);
+   const inspired=statuses.recordTemporaryApplication(unit,'Inspired',{
+    wasPresent,source:card.id,duration:'Until removed.',round:g.round,
+   });
+   return {hero,heal:recovered,removed:condition||null,inspired};
+  });
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,effects,pendingChoices:passiveChoices(g,h).length>0});
+ }
  if(['H003-013','H003-014'].includes(args.cardId)){
   const effects=[];for(const selection of plan.selections){const who=selection.hero,record={hero:who,heal:0,removed:null,inspired:false};
    if(selection.options.includes('heal'))record.heal=heal(g,who,args.cardId==='H003-013'?1:2,context,h);
@@ -2922,7 +2987,7 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {shieldEscortOptions1061,masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
+return {lightOfAscendanceTargets1061,lightOfAscendanceConditions1061,shieldEscortOptions1061,masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
  advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
  animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShield1061,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,judgmentCardId1061,judgmentChoiceType1061,judgmentDrawTarget1061,judgmentAllies1061,settleJudgment1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

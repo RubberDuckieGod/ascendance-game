@@ -934,3 +934,15 @@ test('EQ030 Steel Spear stages an actual forced move after entry and rejects sta
  assert.equal(g.actions,0);
  assert.equal(W.steelSpearForcedPending1061(g),null);
 });
+
+test('EQ042 Shadowfang gives the equipped Basic Attack Shadow damage',()=>{
+ const hero='Aldric',g=fixture(hero);
+ g.equipped[hero].Weapon='EQ042';
+ assert.equal(A.basicDamageType(g,hero),'Shadow');
+ b(g,hero).conditions=['Disarmed'];
+ assert.equal(A.basicDamageType(g,hero),'Physical');
+ b(g,hero).conditions=[];
+ g.equipped[hero].Offhand='EQ042';
+ g.equipped[hero].Weapon='EQ002';
+ assert.equal(A.basicDamageType(g,hero),'Physical');
+});
