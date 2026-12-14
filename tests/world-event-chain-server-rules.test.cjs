@@ -219,6 +219,72 @@ test('WE001 authenticated advance holds Inspired until setup and expires it inde
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+
+test('WE001 authenticated Downtime blocks a retained Traveling Merchant Uncommon purchase and pays one stocked Stonebrook Common purchase',{timeout:20000},async t=>{
+ const M=require('../public/merchant-terrain-rules-33627.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we001-merchant-')),port=await freePort(),clients=[];
+ const rooms={travel:'WE001-TRAVELING-STORE',settlement:'WE001-STONEBROOK-STORE'};
+ const file=room=>path.join(dir,room+'.json');
+ const read=room=>JSON.parse(fs.readFileSync(file(room),'utf8')).state.game;
+ const join=async(room,hero,credential)=>{
+  const socket=await client(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',credential?{rejoinToken3321:credential}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const resources=socket=>socket.wait(socket.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE');
+ const purchase=async(socket,item,price)=>{
+  const before=(await resources(socket)).data;
+  const {lore,evidence,partyResources1058,goldLedger1067,firstKingCrown1061,...after}=structuredClone(before.resources);
+  after.inventory.Rowan.push({key:'equipment:'+item,kind:'equipment',id:item,qty:1});
+  after.gold-=price;
+  const cmd={id:'BUY-'+item,hero:'Rowan',round:before.round,baseSeq:before.seq,questEpoch33626:0,resources:after,reason:'Shop purchase'};
+  const reply=await socket.wait(socket.send('RESOURCE_COMMAND',cmd),m=>['RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED'].includes(m.type)&&m.data.id===cmd.id);
+  return {cmd,reply};
+ };
+ const state=(game,inventoryKey='Rowan')=>({gold:game.gold,items:game.inventory[inventoryKey].map(item=>item.id),
+  common:game.equipmentDecks.Common,uncommon:game.equipmentDecks.Uncommon});
+ let proc;
+ try{
+  for(const [kind,room] of Object.entries(rooms)){
+   const game=fixture();
+   game.gold=200;game.reputation=0;
+   game.equipmentDecks={Common:['EQ029'],Uncommon:['EQ004']};
+   if(kind==='travel'){
+    game.tiles['1,0']={id:'L047',terrain:'Road',name:'Merchant Caravan',revealed:true,enemies:[]};
+    M.encounterOffer(game,{card:{id:'EN029',name:'Traveling Merchant'},hero:'Rowan',origin:{x:1,y:0},severity:3});
+    assert.deepEqual(M.access(game,'Rowan').rarities,['Common','Uncommon']);
+   }else game.heroRuntimeStates.Rowan.x=0;
+   fs.writeFileSync(file(room),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  proc=await server(dir,port);
+  const traveler=await join(rooms.travel,'Rowan'),travelerPeer=await join(rooms.travel,'Lyra');
+  const active=read(rooms.travel).activeMerchant;
+  const travelBefore=state(read(rooms.travel));
+  const blocked=await purchase(traveler.socket,'EQ004',125);
+  assert.equal(blocked.reply.type,'RESOURCE_COMMAND_REJECTED');
+  assert.match(blocked.reply.data.reason,/legal shop/);
+  assert.deepEqual(state(read(rooms.travel)),travelBefore);
+  assert.deepEqual(read(rooms.travel).activeMerchant,active);
+  assert.deepEqual(state((await resources(travelerPeer.socket)).data.resources),travelBefore);
+
+  const town=await join(rooms.settlement,'Rowan'),townPeer=await join(rooms.settlement,'Lyra');
+  const townBefore=state(read(rooms.settlement));
+  const otherBlocked=await purchase(town.socket,'EQ004',125);
+  assert.equal(otherBlocked.reply.type,'RESOURCE_COMMAND_REJECTED');
+  assert.deepEqual(state(read(rooms.settlement)),townBefore);
+  const accepted=await purchase(town.socket,'EQ029',40);
+  assert.equal(accepted.reply.type,'RESOURCE_COMMAND_ACK',accepted.reply.data.reason);
+  const settled={gold:160,items:['EQ029'],common:[],uncommon:['EQ004']};
+  assert.deepEqual(state(read(rooms.settlement)),settled);
+  assert.deepEqual(state((await resources(townPeer.socket)).data.resources),settled);
+  for(const c of clients)c.close();await stop(proc);proc=await server(dir,port);
+  const {socket:rejoined}=await join(rooms.settlement,'Rowan',town.credential);
+  assert.deepEqual(state((await resources(rejoined)).data.resources),settled);
+  t.diagnostic(JSON.stringify({travelBefore,travelAfter:state(read(rooms.travel)),active,retainedUncommonRejection:blocked.reply.data.reason,
+   townBefore,settled,rejoined:true}));
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('WE009 hosted all-three settlement records Survey Network openly, saves once and does not grant it for the Main quests alone',{timeout:18000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we009-survey-')),port=await freePort(),clients=[];
  let proc;

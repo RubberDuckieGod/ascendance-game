@@ -3692,6 +3692,60 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`H004-008 ${hosted?'hosted':'solo'} Blink moves to non-Arcane King's Road and the same ranged Attack resolves`,async({browser},info)=>{
+ const hero='Vaelis',id='H004-008';
+ const room=await setup(browser,{quest:'Q013',party:hosted?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{[hero]:2},heroes:{[hero]:{key:'1,0'},Aldric:{key:'3,0'}},
+  cards:{[hero]:[id,id]},deckCards:{[hero]:['H004-001','H004-002','H004-003']},
+  tiles:{
+   '0,0':{id:'L055',name:'Abandoned Coach House',terrain:'Road',traits:['Outdoor','Structure'],edges:{N:1,E:1,S:1}},
+   '1,0':{id:'L053',name:'Waystone Crossing',terrain:'Road',traits:['Outdoor','Road'],edges:{N:1,E:1,S:1,W:1}},
+   '2,0':{id:'L052',name:"King's Road",terrain:'Road',traits:['Outdoor','Road'],edges:{N:1,E:1,W:1}},
+   '3,0':{id:'L054',name:'Old Tollhouse',terrain:'Road',traits:['Outdoor','Structure'],edges:{N:1,E:1,W:1}},
+  },enemies:[{id:'E034',key:'0,0'}]},hosted);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,unit=S.body(g,'Vaelis');
+  return {round:g.round,key:W.key(S.position(g,'Vaelis')),hp:unit.hp,
+   hand:unit.hand.filter(card=>card.id==='H004-008').map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ });
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{
+   window.blinkNativeWitness1061=[];
+   const play=ascBlink1061.play;
+   ascBlink1061.play=function(game){
+    const unit=ascStatusRules33627.body(game,'Vaelis'),actions=unit.actions,deck=unit.deck.map(card=>card.uid);
+    const result=play.apply(this,arguments);
+    if(result)blinkNativeWitness1061.push({actions,after:unit.actions,deck,afterDeck:unit.deck.map(card=>card.uid),result});
+    return result;
+   };
+  });
+  const before=await read(owner),[used,held]=before.hand;
+  expect(before).toMatchObject({key:'1,0',hand:[expect.any(String),expect.any(String)],discard:[]});
+  const label="Blink to King's Road (1 Action)";
+  const choice=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Blink',exact:true});
+  await Promise.all([finishRound(room),choice.getByRole('button',{name:label,exact:true}).click()]);
+  const witness=(await Promise.all(room.pages.map(page=>page.evaluate(()=>window.blinkNativeWitness1061)))).flat();
+  expect(witness).toHaveLength(1);
+  const [cast]=witness;
+  expect(cast).toMatchObject({actions:2,after:1,result:{cardUid:used,from:'1,0',tileKey:'2,0',cost:1,arcane:false}});
+  expect(cast.deck.length).toBeGreaterThan(0);
+  expect(cast.afterDeck).toEqual(cast.deck);
+  const attacks=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.attacks)))).flat()
+   .filter(attack=>attack.enemy==='E034');
+  expect(attacks).toHaveLength(1);
+  expect(attacks[0]).toMatchObject({hero,key:'0,0'});
+  const after=await read(owner);
+  expect(after).toEqual({round:before.round+1,key:'2,0',hp:after.hp,hand:[held],discard:[used]});
+  expect(after.hp).toBeLessThan(before.hp);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(after);
+  await reload(room,0,{claimTurn:false});
+  expect(await read(owner)).toEqual(after);
+  await info.attach('h004-008-blink-keeps-valid-ranged-attack',{body:JSON.stringify({hosted,before,cast,attacks,after,reloaded:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis prevents Drowning Toll defeat and returns Lyra at Vaelis’s turn`,async({browser},info)=>{
  const fixture={party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:multi?2:1},
   heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},

@@ -8,6 +8,65 @@ function fixture(id,quest='Q024'){
  return {g,enemy};
 }
 
+
+test('WE001 gives only the first actual Goblin activation each Round one Movement and retains the use through reload',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ g.campaign.activeEvent='WE001';g.phase='World Phase';g.round=3;
+ assert.equal(enemy.move,1);
+ assert.equal(W.goblinRaidsMovement(g,enemy),0);
+ W.activationStart(g,enemy);
+ assert.equal(W.goblinRaidsMovement(g,enemy),1);
+ assert.equal(enemy.move,1);
+ W.activationEnd(g,enemy);
+ const restored=JSON.parse(JSON.stringify(g)),raider=restored.tiles['0,0'].enemies[0];
+ W.activationStart(restored,raider);
+ assert.equal(W.goblinRaidsMovement(restored,raider),0);
+ W.activationEnd(restored,raider);
+ restored.round=4;
+ W.activationStart(restored,raider);
+ assert.equal(W.goblinRaidsMovement(restored,raider),1);
+ assert.equal(raider.move,1);
+ W.activationEnd(restored,raider);
+});
+
+test('WE001 first-activation Movement respects Goblin traits, existing activation receipts, and Time Stop',()=>{
+ const beast=fixture('E020','Q003');
+ beast.g.campaign.activeEvent='WE001';beast.g.phase='World Phase';
+ W.activationStart(beast.g,beast.enemy);
+ assert.equal(W.goblinRaidsMovement(beast.g,beast.enemy),0);
+ W.activationEnd(beast.g,beast.enemy);
+
+ const goblin=fixture('E001','Q003');
+ goblin.g.campaign.activeEvent='WE001';goblin.g.phase='World Phase';
+ goblin.g.timeStop32525={round:goblin.g.round};
+ W.activationStart(goblin.g,goblin.enemy);
+ assert.equal(W.goblinRaidsMovement(goblin.g,goblin.enemy),0);
+ W.activationEnd(goblin.g,goblin.enemy);
+ delete goblin.g.timeStop32525;
+ delete goblin.enemy.enemyState1074.we001GoblinMovement1074;
+ W.activationStart(goblin.g,goblin.enemy);
+ assert.equal(W.goblinRaidsMovement(goblin.g,goblin.enemy),0);
+ W.activationEnd(goblin.g,goblin.enemy);
+ goblin.g.round++;
+ goblin.g.campaign.activeEvent='WE002';
+ W.activationStart(goblin.g,goblin.enemy);
+ assert.equal(W.goblinRaidsMovement(goblin.g,goblin.enemy),0);
+ W.activationEnd(goblin.g,goblin.enemy);
+});
+
+test('WE001 legacy fallback recognizes the printed Goblin trait in saved arrays and semicolon text',()=>{
+ const {g}=fixture('E001','Q003');
+ g.campaign.activeEvent='WE001';g.phase='World Phase';
+ for(const traits of [['Humanoid','Goblin'],'Humanoid; Goblin']){
+  const enemy={name:'Untyped saved Enemy',hp:6,move:1,traits};
+  W.beginGoblinRaidsMovement(g,enemy);
+  assert.equal(W.goblinRaidsMovement(g,enemy),1);
+  W.beginGoblinRaidsMovement(g,enemy);
+  assert.equal(W.goblinRaidsMovement(g,enemy),0);
+  assert.equal(enemy.move,1);
+ }
+});
+
 test('EQ033 Charge counts actual voluntary connected crossings and resets with the current turn',()=>{
  const {g,enemy}=fixture('E001','Q003'),hero='Aldric',S=W.S;
  g.equipped={[hero]:{Weapon:'EQ033'}};

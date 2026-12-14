@@ -62,7 +62,7 @@
  function buyPlan(g,hero,def,id=def?.id){
   const access=merchant(g,hero);if(!access||!def||!access.rarities.includes(def.rarity)||number(def.value)<=0)return null;
   const settlement=access.source==='Settlement Shop';
-  if(settlement&&g.campaign?.activeEvent==='WE001'&&def.rarity!=='Common')return null;
+  if(!merchantRules().equipmentRarityAvailable(g,def.rarity))return null;
   // Legacy setup fills plain starter slots for every Hero before a campaign chooses its party.
   const ownsEquippedHero=owner=>g.partyHeroes?.includes(owner)||g.awayHeroes32534?.[owner]?.away===true;
   const encounters=typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
