@@ -1631,6 +1631,10 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  const executioner=/^executioner-basic-attack-payment:([a-f0-9-]{36})$/.exec(String(command.reason||''))?.[1];
  if(amount===1&&executioner&&enemyWorld1074.executionerAxe(g,h))row.executionerBasic1061=executioner;
  else delete row.executionerBasic1061;
+ const stormBow=/^storm-bow-chain-shot-attack-payment:([a-f0-9-]{36})$/.exec(String(command.reason||''))?.[1];
+ const stormBowCopy=stormBow&&amount===1&&enemyWorld1074.stormBowBasicCopy1061(g,h);
+ if(stormBowCopy)row.stormBowBasic1061={attackId:stormBow,copyId:stormBowCopy};
+ else delete row.stormBowBasic1061;
  const lance=command.dragonLanceBasic1061;
  if(amount===1&&typeof lance==='string'&&/^[a-f0-9-]{36}$/.test(lance)&&statusRules33627.wearWeapon(g,h,'EQ033'))
   row.dragonLanceBasic1061=lance;
@@ -1678,7 +1682,7 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(maulOfTheMountain1061.weapon(g,h)&&(command.combatPending33621===true||['maul-attack-payment','consecrating-attack-payment','runic-weapon-attack-payment','whetstone-attack-payment'].includes(command.reason)))
   row.maulAttackPaid1061=Number(row.maulAttackPaid1061||0)+amount;
  if(maulOfTheMountain1061.weapon(g,h)&&command.reason==='maul-attack-payment')row.maulAttackWaiting1061=true;
- if(enemyWorld1074.carriesDragonfire(g,h)&&(command.combatPending33621===true||resolutionId||[
+ if(enemyWorld1074.carriesDragonfire(g,h)&&(command.combatPending33621===true||resolutionId||stormBowCopy||[
     'dragonfire-attack-payment','runic-weapon-attack-payment','titan-basic-attack-payment','skullcrusher-attack-payment','whetstone-attack-payment','equipment-basic-attack-payment',
     'quick-strike-combat-payment','living-arrow-attack-payment','deep-quiver-attack-payment','rowan-quarry-attack-payment',
     'volcanic-burst-attack-payment','goblinbane-oil-attack-payment','nights-whisper-basic-attack','explosive-crossbow-attack-payment',
@@ -2880,8 +2884,20 @@ function nextOverloadedReactorTarget1061(g,plan){
  }
  return null;
 }
+function acceptStormBowBasic1061(g,hero,target,attack,store){
+ const payment=store.heroActionSpends?.[hero];
+ const proof=attack.stormBowBasic1061;
+ if(attack.attackerId!==hero||g.roomAuthority3300?.turnHero!==hero||
+    !enemyWorld1074.stormBowBasicReady1061(g,attack)||statusRules33627.actionError(statusRules33627.body(g,hero))||
+    !owlbearFletching1061.rangedAttack(g,hero,{tileKey:target.tileKey,basic:true})||
+    statusRules33627.isConcealed(target.enemy)||payment?.activation!==enemyGrantActivation1074(g,hero)||
+    !payment.stormBowBasic1061||!isDeepStrictEqual(payment.stormBowBasic1061,proof))return false;
+ delete payment.stormBowBasic1061;
+ return true;
+}
 function arcLightningAttackSource1061(g,attack,tileKey){
  const hero=attack.attackerId,id=attack.equipmentCard1061;
+ if(attack.stormBowBasic1061!==undefined)return true;
  if(statusRules33627.wearWeapon(g,hero,'EQ018'))return g.phase==='Hero Phase'&&attack.attackerKind==='hero';
  if(attack.isAttack!==true&&statusRules33627.wearWeapon(g,hero,'EQ070'))return true;
  if(!id||id==='BASIC'||id==='BASIC-EQ')
@@ -3967,6 +3983,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     return {error:'Executioner’s Axe needs the current paid Basic Attack against a visible Enemy in the Hero’s Location.'};
    delete paid.executionerBasic1061;
   }
+  if(attack.stormBowBasic1061!==undefined&&!acceptStormBowBasic1061(trial,hero,q,attack,store))
+   return {error:'Chain Shot needs the current paid Basic Attack with the equipped Storm Bow and a legal primary Enemy.'};
   const lanceBasic=attack.dragonLanceBasic1061;
   if(lanceBasic!==undefined){
    const paid=store.heroActionSpends?.[hero];
@@ -4625,6 +4643,9 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  const stormcleaverChain=prior.receipts?.stormcleaverChain1061;
  if(prior.scope===store.scope&&stormcleaverChain)(store.receipts??={}).stormcleaverChain1061=stormcleaverChain;
  else if(store.receipts)delete store.receipts.stormcleaverChain1061;
+ const stormBowChain=prior.receipts?.stormBowChain1061;
+ if(prior.scope===store.scope&&stormBowChain)(store.receipts??={}).stormBowChain1061=clone3301(stormBowChain);
+ else if(store.receipts)delete store.receipts.stormBowChain1061;
  const stormcleaverCrash=prior.receipts?.stormcleaverCrash1061;
  if(prior.scope===store.scope&&stormcleaverCrash)(store.receipts??={}).stormcleaverCrash1061=clone3301(stormcleaverCrash);
  else if(store.receipts)delete store.receipts.stormcleaverCrash1061;
@@ -15381,6 +15402,7 @@ wss.on('connection',ws=>{
    const explosiveBoltClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.explosiveBolt1061!==undefined);
    const arcLightningCombat=Array.isArray(cmd.enemyEvents1074)&&(
     cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined||
+     event?.attack?.stormBowBasic1061!==undefined||
      statusRules33627.wearWeapon(g,event?.attack?.attackerId,'EQ018')||
      event?.attack?.damageType==='Lightning'&&enemyWorld1074.secondaryLightningAbility(g,event.attack))||
     cmd.enemyEvents1074.length>0&&party3300(g).some(wearer=>g.equipped?.[wearer]?.Armor==='EQ090'&&
@@ -15826,7 +15848,9 @@ wss.on('connection',ws=>{
      if(enemyProof1074.arcLightningChanged1061){
       const weapons=cmd.enemyEvents1074.map(event=>enemyWorld1074.secondaryLightningWeapon(g,event?.attack?.attackerId));
       const arcTarget=cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined);
-      const ability=weapons.includes('EQ018')?(arcTarget?'Chain Lightning':'Thunder Crash'):weapons.includes('EQ122')?'Static Focus':'Arc Lightning';
+      const bow=cmd.enemyEvents1074.some(event=>event?.attack?.stormBowBasic1061!==undefined);
+      const ability=bow?'Chain Shot':weapons.includes('EQ018')?(arcTarget?'Chain Lightning':'Thunder Crash'):
+       weapons.includes('EQ122')?'Static Focus':'Arc Lightning';
       rejectPerfectForm(`${ability} could not be saved. Try the same Attack.`);return;
      }
      if(ordersAward1061){rejectPerfectForm('The Lookout Captain defeat could not be saved. Try it again.');return}

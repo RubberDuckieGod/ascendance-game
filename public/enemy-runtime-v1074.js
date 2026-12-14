@@ -459,6 +459,7 @@ function settleSecondaryLightning(effect){
  const targets=W.arcLightningTargets(gg,tileKey,en,event,damage);
  if(!targets.length)return;
  const ability=W.secondaryLightningAbility(gg,event),item=W.secondaryLightningItem(ability);
+ if(ability==='Chain Shot')return;
  const choice=targets.length===1?1:Number(prompt(item+' — choose another Enemy in this Location:\n'+
   targets.map((enemy,index)=>`${index+1}. ${enemy.name} — ${enemy.hp} HP`).join('\n'),'1'));
  return applySecondaryLightning(effect,targets[choice-1]||targets[0]);
@@ -526,16 +527,19 @@ function namedBasicWandFollowUpType1061(hero,card){
      window.extraCardActionCost32611?.(hero,card,S.body(game,hero))!==1))return null;
   return 'wand-of-curses-card';
  }
+ if(W.stormBowBasicCopy1061(game,hero)&&!W.stormBowLegacyChainSpent1061(game,hero))return 'storm-bow-chain-shot';
  if(weapon==='EQ070')return 'wand-of-sparks';
  if(weapon==='EQ018'&&W.secondaryLightningAbility(game,{attackerId:hero})==='Chain Lightning')return 'stormcleaver';
  return W.wandCurseReady(game,hero)?'wand-of-curses':null;
 }
 async function namedBasicWandFollowUp1061(hero,resolve,followUp){
- const game=G(),lightningWeapon=W.secondaryLightningWeapon(game,hero);
+ const game=G(),bow=followUp.kind==='storm-bow-chain-shot';
+ const lightningWeapon=bow?'EQ049':W.secondaryLightningWeapon(game,hero);
  const copyId=window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
  const cards=window.ascHealingSummonsRules33627;
  const paidCard=followUp.kind==='shock-cartridge-lightning'?cards?.grandReceipt(game,hero):null;
- const capture={game,hero,followUp,lightningWeapon,copyId,paidCard};
+ const capture={game,hero,followUp,lightningWeapon,copyId,paidCard,
+  ...(bow?{stormBowBasic1061:{attackId:crypto.randomUUID(),copyId}}:{})};
  let result;
  basicWandCapture1061=capture;
  try{result=resolve()}finally{basicWandCapture1061=null}
@@ -590,7 +594,7 @@ async function settleNamedLightning1061(capture,finish){
  try{
   if(!followUp.isCurrent())return false;
   const choices=targets.map(target=>({id:W.arcLightningTargetId(game,target),label:target.name,description:`${target.hp} Health`}));
-  const id=choices.length===1?choices[0].id:await window.ascGameChoice.choose({title:`${item} — ${ability}`,
+  const id=choices.length===1&&ability!=='Chain Shot'?choices[0].id:await window.ascGameChoice.choose({title:`${item} — ${ability}`,
    message:'Choose another Enemy in this Location.',options:choices,cancelLabel:null,signal:followUp.controller.signal});
   if(!followUp.isCurrent()||!choices.some(choice=>choice.id===id))return false;
   const selected=available().find(target=>W.arcLightningTargetId(game,target)===id);
@@ -617,11 +621,12 @@ function captureNamedLightning1061(capture,effect){
  const {game,enemy,tileKey,event,damage}=effect;
  if(capture?.game!==game||capture.hero!==event.attackerId||!capture.lightningWeapon||!event.isAttack||
     event.equipmentRider1061||event.grant)return false;
- const basic=heroAttack?.owlbearBasic1061&&(event.weaponAttack||capture.lightningWeapon==='EQ018');
+ const bow=Boolean(event.stormBowBasic1061);
+ const basic=bow||heroAttack?.owlbearBasic1061&&(event.weaponAttack||capture.lightningWeapon==='EQ018');
  const card=capture.paidCard?.card;
  if(!basic&&(!card||event.equipmentCard1061!==card.id||event.arcLightningCardUid1061!==card.uid))return false;
  const candidates=W.arcLightningTargets(game,tileKey,enemy,event,damage);
- if(candidates.length<2)return false;
+ if(candidates.length<(bow?1:2))return false;
  capture.lightning={...effect,candidates};
  capture.frame=heroAttack;
  return true;
@@ -629,6 +634,7 @@ function captureNamedLightning1061(capture,effect){
 function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightning){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  const wargHunterAttackId=wargHunterFrames.get(heroAttack);
+ if(event.stormBowBasic1061&&!W.stormBowBasicReady1061(gg,event))delete event.stormBowBasic1061;
  if(event.isAttack&&!event.equipmentRider1061&&W.wargHunterAttackBlocked(gg,event.attackerId,wargHunterAttackId)){
   log(W.wargHunterSlowReload);return 0;
  }
@@ -699,6 +705,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(online())event.sacrificialPower1061=sacrifice;
  }
  const rawAmount=amount;
+ if(event.stormBowBasic1061&&basicWandCapture1061?.stormBowBasic1061===event.stormBowBasic1061)
+  basicWandCapture1061.followUp.stormBowBasic1061=event.stormBowBasic1061;
  const roomBound=boundObjectiveRoom();
  const overwatchHit=overwatchStrike?.enemy===en&&event.attackerId==='Rowan'&&event.isAttack&&!overwatchStrike.receipt;
  const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
@@ -4992,6 +5000,9 @@ function wrapAttack(name,identify){
   if(ballista&&gear.arcaneBallistaExhausted(G(),info.hero)){log(gear.arcaneBallistaError);return false}
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
+  const bowCapture=basicWandCapture1061;
+  const stormBowBasic1061=name==='attack'&&!activeGrant&&bowCapture?.game===G()&&bowCapture.hero===info.hero?
+   bowCapture.stormBowBasic1061:undefined;
   const bladeBasic=name==='attack'&&!activeGrant&&W.ascendantStrikeWeapon(G(),info.hero);
   const glaiveBasic=name==='attack'&&!activeGrant&&info.equipmentBasic==='EQ035';
   const glaiveCard=name==='lyraAttackEnemy'&&!activeGrant&&
@@ -5011,12 +5022,13 @@ function wrapAttack(name,identify){
    cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:frostLens;
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
+   ...(stormBowBasic1061?{stormBowBasic1061}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
    ...(glaiveCard?{glaiveSweepingCard1061:glaiveCard}:{}),
-   ...((wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||stormBowBasic1061||hexwoodBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||stormBowBasic1061||hexwoodBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
    executionerBasic1061:executionerBasic||(!printedId||printedId==='BASIC'?prior?.executionerBasic1061:undefined),
    dragonLanceBasic1061:lanceBasic||inheritedLanceBasic,dragonLanceCard1061:lanceCard,
    ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
@@ -5029,7 +5041,7 @@ function wrapAttack(name,identify){
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
     !!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
-    wandBasic||hexwoodBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
+    wandBasic||!!stormBowBasic1061||hexwoodBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
@@ -7068,7 +7080,10 @@ window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepin
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,canDeferArcaneMissile1061,queueArcaneMissileChoice1061,reserveArcaneMissile1061,arcaneMissileRoomPending1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishNamedLightning1061,hasNamedLightningDefeat1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
+Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,
+ handlesStormBowChainShot1061:hero=>[basicWandCapture1061,basicWandPending1061].some(
+  capture=>capture?.game===G()&&capture.hero===hero&&!!capture.followUp.stormBowBasic1061),
+ finishNamedLightning1061,hasNamedLightningDefeat1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrostNova1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;

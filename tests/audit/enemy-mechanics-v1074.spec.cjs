@@ -303,11 +303,16 @@ async function connectAuditPeer(code,hero){
  catch(error){socket.terminate();throw error;}
  return {state:()=>state('REQUEST_STATE'),close:()=>socket.terminate()};
 }
-async function setup(browser,options={},multi=false){
+async function setup(browser,options={},multi=false,observeOwner){
  const contexts=[],pages=[];
  const socketPeer=multi&&options.allowSocketPeer&&process.env.ASC_AUDIT_SOCKET_PEER==='1';
  const clients=multi&&!socketPeer?(options.threeClients?3:2):1;
- for(let i=0;i<clients;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
+ for(let i=0;i<clients;i++){
+  const context=await browser.newContext();contexts.push(context);
+  const page=await context.newPage();pages.push(page);
+  if(i===0)observeOwner?.(page);
+  await open(page);
+ }
  const code='ENEMY1074'+Date.now()+Math.floor(Math.random()*100000),{save,party,actor}=await pages[0].evaluate(fixture,options);
  if(multi){
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
@@ -17991,5 +17996,93 @@ for(const multi of [false,true])test(`H005-013 Rowan Scout Ahead pays one physic
   expect(prompts).toEqual([]);
   await info.attach('rowan-scout-ahead-physical-reveal',{body:JSON.stringify({mode:multi?'hosted':'solo',before,pending,settled,beforeArmor,revealArmor,revealEffects:await armorEffects(owner),savedReveal,prompts}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot names a different Enemy after the paid Basic Attack`,async({browser},info)=>{
+ const hero='Lyra',weapon='EQ049',copyId='native-physical-storm-bow';
+ const names=['Storm Bow Primary Raider','Storm Bow Secondary Raider','Storm Bow Distant Raider'];
+ const outgoing=[],incoming=[];
+ const collect=(frame,destination,types)=>{
+  const payload=String(frame.payload);
+  if(!payload.startsWith('{'))return;
+  const packet=JSON.parse(payload);
+  if(types.includes(packet.type))destination.push(packet);
+ };
+ const observeOwner=multi?page=>page.on('websocket',socket=>{
+  if(new URL(socket.url()).pathname!=='/ws')return;
+  socket.on('framesent',frame=>collect(frame,outgoing,['TURN_COMMAND','COMBAT_COMMAND']));
+  socket.on('framereceived',frame=>collect(frame,incoming,['TURN_COMMAND_ACK','COMBAT_COMMAND_ACK']));
+ }):undefined;
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],turnActions:{[hero]:4},
+  equipped:{[hero]:{Weapon:weapon}},equippedInstances:{[hero]:{Weapon:{id:weapon,instanceId:copyId}}},
+  enemies:names.map((name,index)=>({id:'E001',key:index===2?'1,0':'0,0',patch:{name,hp:25,max:25}})),
+ },multi,observeOwner);
+ const [owner,peer]=room.pages;
+ const dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,names})=>{
+  const world=ascEnemyWorld1074,all=world.all(g,true);
+  return {actions:ascStatusRules33627.body(g,hero).actions,
+   hp:names.map(name=>all.find(({en})=>en.name===name)?.en.hp??0),
+   copy:ascEquipmentInstances1061.equippedAt(g,hero,'Weapon'),
+   chain:g.enemyRules1074?.receipts?.stormBowChain1061?.[hero]?.turn??null};
+ },{hero,names});
+ const attack=async name=>{
+  await owner.locator('#attack').evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Choose attack target',exact:true})
+   .getByRole('button',{name,exact:true}).click();
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:4,hp:[25,25,25],copy:{id:weapon,instanceId:copyId},chain:null});
+  const boundary={commands:outgoing.length,packets:incoming.length};
+  await attack(names[0]);
+  const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(1);
+  await expect(chain.getByRole('button',{name:names[1],exact:true})).toBeVisible();
+  const during=await read(owner);
+  expect(during.hp[0]).toBeLessThan(25);
+  expect(during.hp.slice(1)).toEqual([25,25]);
+  if(peer)expect(await read(peer)).toEqual(before);
+  await chain.getByRole('button',{name:names[1],exact:true}).click();
+  const firstHealth=[during.hp[0],24,25];
+  await expect.poll(()=>read(owner)).toMatchObject({actions:3,hp:firstHealth,chain:expect.any(String)});
+  const paid=await read(owner);
+  let roomReceipt;
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(paid);
+   const receipts=()=>{
+    const commands=outgoing.slice(boundary.commands),packets=incoming.slice(boundary.packets);
+    const acknowledged=(type,id)=>packets.filter(packet=>packet.type===type&&packet.data?.id===id).length;
+    return commands.filter(message=>message.type==='COMBAT_COMMAND')
+     .flatMap(({data})=>(data.enemyEvents1074||[]).flatMap(event=>{
+      const claim=event.attack?.stormBowBasic1061;
+      if(claim?.copyId!==copyId||!event.attack.arcLightningTarget1061)return [];
+      const payments=commands.filter(message=>message.type==='TURN_COMMAND'&&
+       message.data.reason==='storm-bow-chain-shot-attack-payment:'+claim.attackId);
+      return [{attackId:claim.attackId,combatId:data.id,secondaryId:event.attack.arcLightningTarget1061,
+       payments:payments.map(({data:paid})=>({id:paid.id,delta:paid.delta,acks:acknowledged('TURN_COMMAND_ACK',paid.id)})),
+       combatAcks:acknowledged('COMBAT_COMMAND_ACK',data.id)}];
+     }));
+   };
+   await expect.poll(receipts).toEqual([{
+    attackId:expect.any(String),combatId:expect.any(String),secondaryId:expect.any(String),
+    payments:[{id:expect.any(String),delta:-1,acks:1}],combatAcks:1,
+   }]);
+   roomReceipt=receipts();
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(paid);
+  await attack(names[0]);
+  await expect.poll(async()=>{
+   const state=await read(owner);
+   return {actions:state.actions,damaged:state.hp[0]<paid.hp[0],others:state.hp.slice(1),chain:state.chain};
+  }).toEqual({actions:2,damaged:true,others:[24,25],chain:paid.chain});
+  await expect(chain).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+  await info.attach('storm-bow-chain-shot-native',{contentType:'application/json',
+   body:JSON.stringify({before,during,paid,after:await read(owner),roomReceipt},null,2)});
  }finally{await room.close()}
 });

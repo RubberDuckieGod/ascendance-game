@@ -2147,14 +2147,15 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
       if(!window.ascCombat33621?.flush('recurve-bow-card-attack'))followUp.abandoned=true;
      }else if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
     }else{
-     window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
+     const id=followUp.stormBowBasic1061?.attackId;
+     window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment'+(id?':'+id:''));
      window.ascCombat33621?.flush(kind+'-attack');
     }
     window.ascHeroLedger33621?.flush(kind+'-attack');
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
+   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','storm-bow-chain-shot','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
