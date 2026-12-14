@@ -36,17 +36,9 @@ test.afterAll(async()=>{
 });
 
 async function open(page){
- const choices=[];
- page.on('dialog',async dialog=>{
-  const target=choices[0],message=dialog.message();
-  const line=target&&message.split(/\r?\n|\\n/).find(row=>row.includes(target));
-  const index=line?.match(/^\s*(\d+)\./)?.[1];
-  if(dialog.type()==='prompt'&&index){choices.shift();return dialog.accept(index);}
-  return dialog.dismiss();
- });
+ page.on('dialog',dialog=>dialog.dismiss());
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEnemyWorld1074.steelWarhammerField);
- return choices;
 }
 async function seed(page,{room=false,travel=false}={}){
  return page.evaluate(({room,travel,names})=>{
@@ -101,11 +93,12 @@ async function join(page,room,hero){
  },{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-async function basic(page,choices,target){
- if(target)choices.push(target);
+async function basic(page,target){
  const button=page.locator('#attack');
  await expect(button).toBeEnabled();
  await button.click();
+ if(target)await page.getByRole('dialog',{name:'Choose attack target',exact:true})
+  .getByRole('button',{name:target,exact:true}).click();
 }
 async function pass(page){
  const control=page.locator('#pass32521');
@@ -114,9 +107,9 @@ async function pass(page){
 }
 
 test('Steel Warhammer in solo spends its lethal first use and refreshes after a real Travel Encounter',async({page},info)=>{
- const choices=await open(page);await seed(page,{travel:true});
+ await open(page);await seed(page,{travel:true});
  const before=await page.evaluate(view);
- await basic(page,choices);
+ await basic(page);
  await expect.poll(()=>page.evaluate(view)).toMatchObject({actions:2,enemies:{}});
  const first=await page.evaluate(view);
  expect(first.enemies).toEqual({});
@@ -128,7 +121,7 @@ test('Steel Warhammer in solo spends its lethal first use and refreshes after a 
  const next=await page.evaluate(view);
  expect(next.encounter).toBeTruthy();
  expect(next.encounter).not.toBe(before.encounter);
- await basic(page,choices);
+ await basic(page);
  try{
   await expect.poll(()=>page.evaluate(view)).toMatchObject({actions:0,enemies:{'Goblin Raider':{staggered:true,attack:1}}});
  }catch(error){
@@ -139,17 +132,19 @@ test('Steel Warhammer in solo spends its lethal first use and refreshes after a 
  const applied=await page.evaluate(view);
  expect(Object.values(applied.uses)).toHaveLength(2);
  expect(Object.values(applied.uses).filter(row=>row.applied)).toHaveLength(1);
+ await info.attach('steel-warhammer-fresh-travel',{contentType:'application/json',
+  body:JSON.stringify({before,first,next,applied})});
 });
 
 test('Steel Warhammer applies one durable Staggered in multiplayer and the actual next Enemy Attack spends it',async({browser},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
  try{
-  const [choices]=await Promise.all([open(owner),open(peer)]);
+  await Promise.all([open(owner),open(peer)]);
   const state=await seed(owner,{room:true}),room='STEELWARHAMMER'+Date.now();
   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
-  await basic(owner,choices,names[0]);
+  await basic(owner,names[0]);
   await expect.poll(()=>peer.evaluate(view)).toMatchObject({actions:2,
    enemies:{[names[0]]:{staggered:true,attack:1},[names[1]]:{hp:22,staggered:false,attack:2}}});
   const first=await peer.evaluate(view);
@@ -160,7 +155,7 @@ test('Steel Warhammer applies one durable Staggered in multiplayer and the actua
   await expect.poll(async()=>(await owner.evaluate(view)).uses).toEqual(first.uses);
   await owner.evaluate(()=>{if(ascRoomTurn33618.state()?.turnHero!=='Aldric')ascRoomTurn33618.claim()});
   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  await basic(owner,choices,names[1]);
+  await basic(owner,names[1]);
   await expect.poll(()=>peer.evaluate(view)).toMatchObject({actions:1,
    enemies:{[names[0]]:{staggered:true,attack:1},[names[1]]:{staggered:false,attack:2}}});
   const second=await peer.evaluate(view);

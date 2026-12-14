@@ -34,7 +34,8 @@ async function open(page,wire=[],role='solo'){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascAutomaticCountermeasure1061);
 }
-function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trident=false,spear=false,weapon='EQ007',miraHp=4,enemyArmor}={}){
+function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trident=false,spear=false,
+ weapon='EQ007',miraHp=4,enemyArmor,barrier=false}={}){
  const aldricActing=room||earthbreaker||drivingAssault||trident;
  init('Q003',aldricActing?['Aldric','Mira']:['Mira']);lobbyClose();
  const hero='Mira',stock=g.equipmentDecks[['EQ007','EQ019','EQ034'].includes(weapon)?'Epic':'Uncommon'],index=stock.indexOf(weapon);
@@ -48,6 +49,7 @@ function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trid
  if(tiles.some(tile=>!tile))throw Error('Missing a printed Location.');
  const original={...encounterEnemy320(earthbreaker?'E025':'E001'),enemyUid1074:'native-countermeasure-entrant',hp:enemyHp};
  if(enemyArmor!==undefined)original.armor=enemyArmor;
+ if(barrier)(original.conditions??=[]).push({name:'Barrier',remaining:2});
  g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index},0`,{...tile,edges:edges[index],enc:false,revealed:true,visited:true,
   revealResolved:true,enemies:index===(drivingAssault?1:0)?[original]:[]} ]));
  g.campaign.instanceId32537='native-automatic-countermeasure';
@@ -276,24 +278,32 @@ function steelView({uid,field}){
  return {round:g.round,weapon:g.equipped.Mira?.Weapon,held:actor.hand.some(card=>card.uid===uid),
   discarded:actor.discard.filter(card=>card.uid===uid).length,uses:Object.values(g[field]?.uses||{}),
   enemy:enemy&&{id:enemy.roomEnemyId3301,hp:enemy.hp,armor:enemy.armor,effectiveArmor:effArmor(enemy),
-   staggered:W.S.has(enemy,'Staggered')},log:g.adventureLog.slice(0,25)};
+   staggered:W.S.has(enemy,'Staggered'),barrier:W.S.has(enemy,'Barrier')},log:g.adventureLog.slice(0,25)};
 }
-for(const [weapon,field,rider] of [
- ['EQ015','steelBattleAxe1061','sunderingBlow'],['EQ022','steelWarhammer1061','concussiveStrike'],
-])test(`Enemy phase Countermeasure credits ${weapon} before the entrant attacks`,async({browser},info)=>{
+for(const [weapon,field,rider,barrier] of [
+ ['EQ015','steelBattleAxe1061','sunderingBlow',false],
+ ['EQ022','steelWarhammer1061','concussiveStrike',false],
+ ['EQ022','steelWarhammer1061','concussiveStrike',true],
+])test(barrier?'Enemy phase Countermeasure pays through Barrier without using EQ022':
+ `Enemy phase Countermeasure credits ${weapon} before the entrant attacks`,async({browser},info)=>{
  test.setTimeout(60000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  let uid;
  try{
   await Promise.all([open(aldric,wire,'Aldric'),open(mira,wire,'Mira')]);
-  const seeded=await aldric.evaluate(seed,{room:true,enemyHp:6,enemyArmor:3,miraHp:9,weapon});
+  const seeded=await aldric.evaluate(seed,{room:true,enemyHp:6,enemyArmor:3,miraHp:9,weapon,barrier});
   uid=seeded.uid;
   const room='STEELCOUNTER'+Date.now()+weapon;
   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
   await join(aldric,room,'Aldric');
   await join(mira,room,'Mira');
   const original=(await aldric.evaluate(view,uid)).enemies[0].id;
+  const entrantBefore=await aldric.evaluate(()=>{
+   const enemy=g.tiles['0,0'].enemies[0],W=ascEnemyWorld1074;
+   return {hp:enemy.hp,barrier:W.S.has(enemy,'Barrier'),used:Object.values(g.steelWarhammer1061?.uses||{})};
+  });
+  expect(entrantBefore).toEqual({hp:6,barrier,used:[]});
   for(const page of [aldric,mira])await page.evaluate(()=>{Math.random=()=>0.01});
   await pass(aldric);
   await mira.evaluate(()=>ascRoomTurn33618.claim());
@@ -301,21 +311,30 @@ for(const [weapon,field,rider] of [
   await pass(mira);
   await mira.locator('#reactionOverlay').getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)'}).click();
   const receipt={hero:'Mira',enemyId:original,eventId:null,applied:true};
-  const opened={round:2,weapon,held:false,discarded:1,uses:[receipt],
-   enemy:{id:original,hp:4,armor:3,effectiveArmor:weapon==='EQ015'?2:3,staggered:false}};
+  const damage=barrier?0:2,uses=barrier?[]:[receipt];
+  const opened={round:2,weapon,held:false,discarded:1,uses,
+   enemy:{id:original,hp:6-damage,armor:3,effectiveArmor:weapon==='EQ015'?2:3,staggered:false,barrier:false}};
   await expect.poll(()=>aldric.evaluate(steelView,{uid,field}),{timeout:20000}).toMatchObject(opened);
   await expect.poll(()=>mira.evaluate(steelView,{uid,field})).toMatchObject(opened);
   const final=await aldric.evaluate(steelView,{uid,field});
   const attack=final.log.find(line=>line.includes('ENEMY ATTACK — Goblin Raider → Mira'));
-  expect(attack).toContain(weapon==='EQ022'?'Enemy Attack 2':'Enemy Attack 3');
+  expect(attack).toContain(weapon==='EQ022'&&!barrier?'Enemy Attack 2':'Enemy Attack 3');
   const steel=final.log.findIndex(line=>line.includes(weapon==='EQ022'?'Concussive Strike':'Sundering Blow'));
-  expect(steel).toBeGreaterThan(final.log.indexOf(attack));
   const proof=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.automaticCountermeasure1061)?.data.automaticCountermeasure1061;
-  expect(proof).toMatchObject({cardUid:uid,enemyId:original,hpBefore:6,hpAfter:4,damage:2,[rider]:receipt});
+  expect(proof).toMatchObject({cardUid:uid,enemyId:original,hpBefore:6,hpAfter:6-damage,damage});
+  if(barrier){
+   expect(steel).toBe(-1);
+   expect(proof).not.toHaveProperty(rider);
+  }else{
+   expect(steel).toBeGreaterThan(final.log.indexOf(attack));
+   expect(proof[rider]).toMatchObject(receipt);
+  }
   await mira.reload({waitUntil:'domcontentloaded'});
   await join(mira,room,'Mira');
   await expect.poll(()=>mira.evaluate(steelView,{uid,field})).toMatchObject(opened);
-  await info.attach('steel-countermeasure-room',{contentType:'application/json',body:JSON.stringify({weapon,proof,final,attack})});
+  const restored=await mira.evaluate(steelView,{uid,field});
+  await info.attach('steel-countermeasure-room',{contentType:'application/json',
+   body:JSON.stringify({weapon,entrantBefore,proof,final,attack,restored})});
  }catch(error){
   const views=await Promise.all([aldric,mira].map(page=>page.evaluate(steelView,{uid,field}).catch(()=>null)));
   await info.attach('steel-countermeasure-failure',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});

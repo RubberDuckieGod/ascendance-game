@@ -3319,6 +3319,11 @@ function damageEnemy(g,en,amount,attack={},options={}){
    require('./party-resource-sources-v1058.js'):globalThis.ascPartyResourceSources1058;
   source?.recordBoundSpiritDefeat(g,en,before);
  }
+ if(before>0&&en.hp===0&&enemyId(en)==='E110'){
+  const source=typeof module==='object'&&module.exports?
+   require('./party-resource-sources-v1058.js'):globalThis.ascPartyResourceSources1058;
+  source?.recordMirageCityDefeat?.(g,en,before);
+ }
  if(before>0&&en.hp===0&&q024Proof)q024RecordSovereign(g,q024Proof);
  if(before>0&&en.hp===0&&enemyId(en)==='E010'){
   q004Journal()?.recordChiefDefeat(g,en,{hpBefore:before});
