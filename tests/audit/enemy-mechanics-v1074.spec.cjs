@@ -4703,6 +4703,64 @@ for(const multi of [false,true])for(const [hero,cardId,name] of [['Lucien','H015
   await info.attach('eq011-attack-move-cards',{body:JSON.stringify({hero,cardId,multi,snapshots}),contentType:'application/json'});
  });
 
+for(const hosted of [false,true])for(const [hero,id,name,weapon,attackValue] of [
+ ['Lucien','H015-006','Passing Strike','EQ003',6],['Cassian','H008-002','Rapier Flourish','EQ045',4],
+])test(`${id} ${hosted?'hosted':'solo'}: ${name} hits one co-located Enemy with its exact printed Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:hosted?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:3},
+  equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[id]},heroes:{Aldric:{key:'-2,0'}},enemies:[
+   {id:'E001',key:'0,0',patch:{name:'Selected Raider',hp:12,max:12,armor:1}},
+   {id:'E001',key:'0,0',patch:{name:'Other local Raider',hp:12,max:12,armor:1}},
+   {id:'E002',key:'-1,0',patch:{name:'Connected Archer',hp:12,max:12,armor:1}},
+  ]},hosted);
+ const [owner,peer]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(hero=>{
+  const unit=runtimeHeroState(hero),rows=ascEnemyWorld1074.all(g);
+  return {position:[unit.x,unit.y],actions:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   moves:ascHealingSummonsRules33627.passiveChoices(g,hero).filter(row=>row.type==='attackMoveCard1061').length,
+   health:Object.fromEntries(rows.map(({en})=>[en.name,en.hp]))};
+ },hero);
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · 1`,exact:true});
+ const picker=page=>page.getByRole('dialog',{name:`${name}: choose an Enemy`,exact:true});
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toEqual({position:[0,0],actions:3,hand:[expect.any(String)],discard:[],moves:0,
+   health:{'Selected Raider':12,'Other local Raider':12,'Connected Archer':12}});
+  const attack=await owner.evaluate(hero=>({base:heroAttackValueFor(hero),armor:effArmor(g.tiles['0,0'].enemies[0]),
+   weapon:g.equipped[hero].Weapon,connectedBow:ascGoblinbaneOil1061.equippedWeaponAttack(g,hero,{tileKey:'-1,0',basic:true})?.weaponId??null}),hero);
+  expect(attack).toEqual({base:attackValue-Number(hero==='Lucien'),armor:1,weapon,connectedBow:hero==='Cassian'?weapon:null});
+  await card.click();
+  await expect(picker(owner).getByRole('button',{name:/^Other local Raider/})).toBeVisible();
+  await expect(picker(owner).getByRole('button',{name:/Connected Archer/})).toHaveCount(0);
+  if(peer)await expect(picker(peer)).toHaveCount(0);
+  expect(await read(owner)).toEqual(before);
+  await picker(owner).getByRole('button',{name:/^Selected Raider/}).click();
+  const damage=attackValue-1,after={...before,actions:2,hand:[],discard:[uid],health:{...before.health,'Selected Raider':12-damage}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(!hosted){
+   const actorLabel=hero==='Lucien'?'Lucien Valestrike':'Cassian Vale';
+   const bonus=hero==='Lucien'?' [Bonuses: Card/ability +1]':'';
+   await expect(owner.locator('#log')).toContainText(`ATTACK: ${actorLabel} → Selected Raider · Attack ${attackValue}${bonus} − Armor 1 = ${damage} damage.`);
+  }
+  let receipt=null;
+  if(peer){
+   const packet=await owner.evaluate(uid=>enemyAudit1074.commands.map(row=>row.message).find(message=>message.type==='COMBAT_COMMAND'&&
+    message.data.enemyEvents1074?.some(event=>event.attack?.attackMoveCard1061?.cardUid===uid)),uid);
+   const hit=packet.data.enemyEvents1074.find(event=>event.attack?.attackMoveCard1061?.cardUid===uid);
+   expect(hit).toMatchObject({incoming:damage,afterDamage:damage,attack:{equipmentCard1061:id,attackMoveCard1061:{cardUid:uid,selectedEnemyId:hit.enemyId}}});
+   const readReceipt=()=>owner.evaluate(commandId=>enemyAudit1074.packets.find(row=>row.type==='COMBAT_COMMAND_ACK'&&row.data?.id===commandId)?.data,packet.data.id);
+   await expect.poll(readReceipt).toMatchObject({applied:[{enemyId:hit.enemyId,hpBefore:12,hpAfter:12-damage,removed:false}]});
+   receipt=await readReceipt();
+  }
+  await expect(owner.getByRole('dialog',{name:`${name}: choose a connected revealed Location`,exact:true})).toHaveCount(0);
+  await reload(room,0);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(prompts).toEqual([]);
+  await info.attach('post-attack-move-printed-strike',{body:JSON.stringify({id,hosted,attack,before,after,receipt}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])test(`SD058 ${hosted?'hosted':'solo'}: Rapier Flourish can decline or pay for its Cave-In Move`,async({browser},info)=>{
  test.setTimeout(120000);
  const results=[];
@@ -7316,6 +7374,47 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E019 create
   await reload(room,room.multi?1:0);await finishRound(room);
   for(const page of room.pages){expect(await totems(page)).toEqual([]);expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001').hp)).toBe(3)}
   await evidence(info,room,[{enemy:'E019',clauses:['Totem of the Tribe creates one stationary 5 Health / 0 Armor hostile piece','existing Totem heals Goblins 1 at World Phase start','actual attack-piece UI spends Actions and removes destroyed piece','destroyed Totem does not return or heal after save/rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`H011-015 ${multi?'hosted two-copy':'solo'} native Tribal Totem Attack settles exactly one Volatile Magic recoil`,async({browser},info)=>{
+ const hero='Malachar',copies=multi?2:1;
+ const room=await setup(browser,{quest:'Q012',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  equipped:{Malachar:{Weapon:'EQ121'}},heroes:{Malachar:{hp:18,maxHp:18},Aldric:{key:'2,0'}},
+  cards:{Malachar:Array(copies).fill('H011-015')},deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  tiles:{'0,0':{id:'L021',name:'Goblin Throne Room',revealed:true,revealResolved:true}},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:4}}},
+  enemies:[{id:'E019'}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Malachar'),piece=ascEnemyWorld1074.state(g).pieces.find(row=>row.kind==='TribalTotem');
+  return {round:g.round,health:unit.hp,actions:heroActionCount('Malachar'),bonus:unit.nextAttackBonus||0,
+   armed:unit.volatileMagic1061?.bonus??0,piece:piece?{id:piece.id,key:piece.key,hp:piece.hp,armor:piece.armor}:null,
+   hand:unit.hand.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H011-015').map(card=>card.uid)};
+ });
+ try{
+  await finishRound(room);
+  await claim(room,hero);
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,bonus:0,armed:0,piece:{id:expect.any(String),key:'0,0',hp:5,armor:0},discard:[]});
+  expect(before.health).toBeGreaterThan(1);
+  expect(before.hand).toHaveLength(copies);
+  const hand=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/});
+  for(let i=0;i<copies;i++){
+   await hand.first().click();
+   const armed={...before,actions:2-i,bonus:3,armed:3,hand:before.hand.slice(i+1),discard:before.hand.slice(0,i+1)};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+  }
+  const ready=await read(owner);
+  const attack=owner.locator('[data-enemy-action1074="attackPiece"]').filter({hasText:'Totem'});
+  await expect(attack).toHaveCount(1);
+  await attack.click();
+  const after={...ready,actions:ready.actions-1,health:ready.health-1,bonus:0,armed:0,piece:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('volatile-tribal-totem-native',{body:JSON.stringify({multi,copies,before,ready,after}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -19516,5 +19615,43 @@ for(const [hosted,actualGrant] of [[false,false],[true,false],[true,true]])test(
   await info.attach('quick-shot-same-location-hidden-clears',{contentType:'application/json',
    body:JSON.stringify({source:actualGrant?'canonical Keep of a saved Q015 Hunters roll':'seeded authored Low Ward post-placement state',
     placement,before,shown,settled,enemyAttacks:actions})});
+ }finally{await room.close()}
+});
+
+test('H005-002 hosted Quick Shot keeps its chosen copy across a canonical room refresh',async({browser},info)=>{
+ const hero='Rowan',named='Refresh target',decoy='Refresh bystander';
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,startingWeapon:hero,
+  cards:{[hero]:['H005-002','H005-002']},enemies:[
+   {id:'E001',key:'1,0',patch:{name:named,hp:15,max:15,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:decoy,hp:15,max:15,armor:0}},
+  ]},true);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(names=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const enemies=g.tiles['1,0'].enemies;
+  const controls=names.map(name=>enemies.find(enemy=>enemy.name===name));
+  return {actions:heroActionCount('Rowan'),hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   hp:controls.map(enemy=>enemy.hp),identities:controls.map(enemy=>enemy.roomEnemyId3301)};
+ },[named,decoy]);
+ const picker=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+ const target=picker.getByRole('button',{name:named,exact:true});
+ try{
+  const before=await read(owner),[first,chosen]=before.hand;
+  expect(before).toMatchObject({actions:3,hp:[15,15],discard:[],identities:[expect.any(String),expect.any(String)]});
+  expect(before.hand).toHaveLength(2);
+  expect(chosen).not.toBe(first);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/}).nth(1).click();
+  await expect(target).toBeVisible();
+  await owner.evaluate(()=>{window.quickShotBeforeRefresh1074=g});
+  await canonical(owner);
+  await expect.poll(()=>owner.evaluate(()=>g!==window.quickShotBeforeRefresh1074)).toBe(true);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+  await info.attach('quick-shot-hosted-refresh',{contentType:'application/json',body:JSON.stringify({before,chosen,
+   targetOpenAfterSnapshot:await target.isVisible()})});
+  await expect(target).toBeVisible({timeout:3000});
+  await target.click();
+  const settled={...before,actions:2,hand:[first],discard:[chosen],hp:[11,15]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('quick-shot-hosted-refresh-resolution',{contentType:'application/json',body:JSON.stringify(settled)});
  }finally{await room.close()}
 });

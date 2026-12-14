@@ -372,3 +372,48 @@ test('Passing Strike automatically opens the current owner’s named Move once a
  assert.equal(p.body.actions,0);
  assert.deepEqual(p.body.discard,[played]);
 });
+
+test('H015-006 applies one printed Attack before Armor and H008-002 keeps a connected decoy out of range',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const section=(from,to)=>{
+  const start=html.indexOf(from),end=html.indexOf(to,start+from.length);
+  assert.ok(start>=0&&end>start,`Expected the runtime section ${from}`);
+  return html.slice(start,end);
+ };
+ const stats=require('../public/hero-reference-33628.js'),gear=require('../public/enemy-hero-attack-v1074.js');
+ const cards=require('../audit/catalog.json')['Hero Deck Cards'];
+ const card=id=>{
+  const row=cards.find(row=>row['Card ID']===id);
+  return {id,name:row.Name,rules:row['Rules Text'],range:row['Target Range'],category:row.Category,traits:row.Traits};
+ };
+ const unit={x:0,y:0,hp:9,actions:3,conditions:[]},make=name=>({...finaleWorld.C.get('E001'),enemyId:'E001',name,hp:12,max:12,armor:1,conditions:[]});
+ const target=make('Selected Raider'),other=make('Other local Raider'),decoy=make('Connected decoy');
+ const tiles={'0,0':{id:'L001',edges:{E:true},enemies:[target,other]},'1,0':{id:'L003',edges:{W:true},enemies:[decoy]}};
+ const g={tiles,round:2,phase:'Hero Phase',activeHero:'Lucien',partyHeroes:['Lucien','Cassian'],
+  equipped:{Lucien:{Weapon:'EQ003'},Cassian:{Weapon:'EQ045'}},heroRuntimeStates:{Lucien:unit,Cassian:{...unit}}};
+ const logs=[];
+ const context=vm.createContext({g,HERO_RUNTIME_DATA:{Lucien:{baseAttack:stats.get('Lucien',1).attack}},
+  key:(x,y)=>`${x},${y}`,graphDistance:(x,y,tx,ty)=>Math.abs(tx-x)+Math.abs(ty-y),
+  livingEnemies:tile=>tile.enemies.filter(enemy=>enemy.hp>0),runtimeHeroState:h=>g.heroRuntimeStates[h],
+  equipmentById:id=>gear.equipment[id],ensureLootState(){},heroHasCondition:(h,status)=>finaleWorld.S.has(g.heroRuntimeStates[h],status),
+  effArmor:enemy=>finaleWorld.effectiveEnemyArmor(g,enemy),log:line=>logs.push(line),
+  ascHealingSummonsRules33627:finaleRules,ascStatusRules33627:finaleWorld.S});
+ context.window=context;
+ vm.runInContext([
+  section('function equippedDefinitions(', 'function equipmentArmor('),section('function extraBaseAttack(', 'function extraArmor('),
+  section('function extraAttack(', 'function runtimeHeroMove('),section('function runtimeHeroAttackEnemy(', 'function heroesAt('),
+  section('function caveCardRange(', 'function extraLocationTargets('),
+  'function atk(h,c,q,bonus,ignore){return runtimeHeroAttackEnemy(h,c,q,bonus,ignore)}',
+  'function resolvePassing(h,c,q){const id=c.id;let b=0,ignore=0;',
+  section("     const fixed={'H011-001':2",'     if(ar.damage>0){'),'return ar;}',
+ ].join('\n'),context);
+ const attack=card('H015-006'),rapier=card('H008-002');
+ assert.equal(context.extraAttack('Lucien'),5);
+ assert.equal(context.resolvePassing('Lucien',attack,{en:target,t:tiles['0,0']}),false);
+ assert.equal(target.hp,7);
+ assert.deepEqual(logs,['Passing Strike: Lucien Attack 6 − Selected Raider Armor 1 = 5 damage.']);
+ assert.equal(finaleRules.attackMoveCardDestinations1061(g,'Lucien',attack.id).length,0);
+ assert.equal(context.equipmentAttack('Cassian'),2);
+ assert.deepEqual(Array.from(context.extraLegalEnemyTargets('Cassian',rapier),({en})=>en.name),['Selected Raider','Other local Raider']);
+ assert.equal(decoy.hp,12);
+});

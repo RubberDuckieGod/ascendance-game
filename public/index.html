@@ -10980,12 +10980,18 @@ if(typeof addHeroCondition==='function'){
   if(!chooser?.choose)return false;
   const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
   const hostedEcho=missile&&mpMode==='remote'&&mpRoom&&window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,card);
-  // An authenticated Echo offer survives a room snapshot for the same turn and exact held card.
-  const currentCard=()=>hostedEcho?st(h)?.hand.find(held=>held.id===card.id&&held.uid===card.uid&&
-   window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,held)):g===game?card:null;
+  const hostedQuickShot=card.id==='H005-002'&&mpMode==='remote'&&room;
+  const shotOrigin=hostedQuickShot&&locKey(h),shotScope=hostedQuickShot&&ascEnemyWorld1074.scope(game);
+  // Hosted Echo and Quick Shot keep the exact held copy across room snapshots.
+  const currentCard=()=>{
+   if(!hostedEcho&&!hostedQuickShot)return g===game?card:null;
+   return st(h)?.hand.find(held=>held.id===card.id&&held.uid===card.uid&&
+    (!hostedEcho||window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,held)));
+  };
   const controller=new AbortController();
   const stillMine=()=>g.round===round&&mpRoom===room&&heroActionCount(h)===actions&&
-   window.ascStatusRules33627.activationToken(g,h)===turn&&handAttackAvailable(h,currentCard());
+   window.ascStatusRules33627.activationToken(g,h)===turn&&
+   (!hostedQuickShot||locKey(h)===shotOrigin&&ascEnemyWorld1074.scope(g)===shotScope)&&handAttackAvailable(h,currentCard());
   const pending={controller,isCurrent:stillMine};
   pendingHandAttack=pending;
   try{
@@ -10999,6 +11005,12 @@ if(typeof addHeroCondition==='function'){
    }
    const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel',controller.signal);
    if(!first||!stillMine())return false;
+   if(hostedQuickShot){
+    const held=currentCard(),enemyId=first.en.roomEnemyId3301;
+    const target=handAttackTargets(h,held).find(candidate=>sameHandAttackTarget(candidate,first)||
+     (enemyId&&candidate.key===first.key&&candidate.en.roomEnemyId3301===enemyId));
+    return !!target&&playAgainstHandTargets(h,held,[target]);
+   }
    const current=handAttackTargets(h,card);
    if(!current.some(target=>sameHandAttackTarget(target,first)))return false;
    const picked=[first];

@@ -1783,3 +1783,55 @@ test('H005-002 Quick Shot finds only visible Enemies across open, revealed conne
  assert.equal(targets().some(([name])=>name===unrevealed.name),false);
  assert.deepEqual(W.quickShotTargets1061(g,'Aldric'),[]);
 });
+
+test('H011-015 repeated named copies grant one +3 and retain separately named next-Attack bonuses',()=>{
+ const {g,hero,unit}=volatileFortress1061();
+ unit.hand.push({...unit.hand[0],uid:'physical-volatile-2'});
+ unit.nextAttackBonus=2; // A separately named pending effect is already active.
+ payVolatileFortress1061(g,hero,unit);
+ payVolatileFortress1061(g,hero,unit);
+ assert.equal(unit.nextAttackBonus,5);
+ assert.equal(unit.volatileMagic1061.bonus,3);
+ const hit=W.q010AttackFortress(g,hero,fortressGate1061);
+ assert.deepEqual([hit.attack,hit.damage,unit.hp,unit.actions],[9,5,6,0]);
+ assert.deepEqual(unit.discard.map(card=>card.uid),['physical-volatile-1','physical-volatile-2']);
+});
+
+test('H011-015 legacy double receipts normalize on quote, preserved save, and accepted Attack',()=>{
+ const {g,hero,unit}=volatileFortress1061();
+ payVolatileFortress1061(g,hero,unit);
+ unit.volatileMagic1061.bonus=6;
+ unit.nextAttackBonus=8;
+ const attackRules=require('../public/enemy-hero-attack-v1074.js');
+ assert.equal(attackRules.preview(g,hero,{key:'0,0'}).attackValue,9);
+ assert.equal(unit.nextAttackBonus,8);
+ const reopened=structuredClone(g),reopenedUnit=W.S.body(reopened,hero);
+ W.S.preserveVolatileMagic1061(g,reopened);
+ assert.equal(reopenedUnit.nextAttackBonus,5);
+ assert.equal(reopenedUnit.volatileMagic1061.bonus,3);
+ const hit=W.q010AttackFortress(g,hero,fortressGate1061);
+ assert.deepEqual([hit.attack,hit.damage,unit.hp,unit.actions],[9,5,6,1]);
+ assert.equal(unit.volatileMagic1061,undefined);
+});
+
+test('H011-015 consumes the pending bonus and recoil only when the actual hostile Tribal Totem Attack succeeds',()=>{
+ const {g,hero,unit}=volatileFortress1061();
+ const {enemy}=fixture('E019','Q012');
+ Object.assign(g.campaign,{currentQuest:'Q012',genericQuest:undefined});
+ Object.assign(g.tiles['0,0'],{id:'L021',revealed:true,enemies:[enemy]});
+ W.activationStart(g,enemy);
+ W.activationEnd(g,enemy);
+ const [piece]=W.state(g).pieces;
+ assert.deepEqual([piece.kind,piece.hp,piece.armor],['TribalTotem',5,0]);
+ payVolatileFortress1061(g,hero,unit);
+ const before=structuredClone(g);
+ const action={kind:'attackPiece',id:piece.id};
+ assert.match(W.interact(g,hero,action,{attackValue:()=>NaN}).error,/Attack value is unavailable/);
+ assert.deepEqual(g,before);
+ const fletching=require('../public/owlbear-fletching-1061.js');
+ const result=W.interact(g,hero,action,{attackValue:(h,target)=>fletching.resolvePieceAttack(g,h,target).value});
+ assert.deepEqual([result.cost,result.damage,result.defeated,unit.hp,unit.actions],[1,7,true,6,1]);
+ assert.deepEqual(W.state(g).pieces,[]);
+ assert.equal(unit.volatileMagic1061,undefined);
+ assert.equal(unit.nextAttackBonus,0);
+});
