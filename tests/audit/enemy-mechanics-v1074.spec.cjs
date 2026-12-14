@@ -2158,6 +2158,51 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
   }
  }finally{await room.close()}
 });
+for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle Roar reopens in the paid turn and expires before Garruk’s next Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',turnActions:{Garruk:4},
+  cards:{Garruk:['H012-011']},deckCards:{Garruk:['H012-001','H012-003','H012-004','H012-006','H012-007']},
+  enemies:[{id:'E001',patch:{hp:40,max:40,armor:0}}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  round:g.round,actions:heroActionCount('Garruk'),enemyHp:g.tiles['0,0'].enemies[0]?.hp??null,
+  health:heroCurrentHp('Garruk'),
+  bloodrage:g.heroAbilityRuntime3362?.buffs?.['Garruk::Bloodrage']??0,
+  held:runtimeHeroState('Garruk').hand.filter(card=>card.id==='H012-011').map(card=>card.uid),
+  discard:runtimeHeroState('Garruk').discard.filter(card=>card.id==='H012-011').map(card=>card.uid),
+  bonus:ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'),
+  receipt:ascHealingSummonsRules33627.battleRoarReceipt1061(g,'Garruk'),
+ }));
+ try{
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({actions:4,enemyHp:40,bloodrage:0,bonus:0,receipt:null,discard:[]});
+  expect(cardUid).toEqual(expect.any(String));
+  const basic=await owner.evaluate(()=>activeAttackValue());
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Battle Roar\b/}).click();
+  const expected={...before,actions:3,held:[],discard:[cardUid],bonus:1,
+   receipt:expect.objectContaining({cardUid,scope:expect.any(String)})};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const paid=await read(owner);
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(paid);
+  const reopened=await read(owner);
+  await owner.locator('#attack').click();
+  await expect.poll(()=>read(owner)).toEqual({...reopened,actions:2,enemyHp:40-basic-1});
+  const boosted=await read(owner);
+  await finishRound(room);
+  if(multi)await claim(room,'Garruk');
+  await expect.poll(()=>read(owner)).toMatchObject({round:before.round+1,bonus:0,receipt:null,discard:[cardUid]});
+  const expired=await read(owner),ordinary=await owner.evaluate(()=>activeAttackValue());
+  expect(expired.actions).toBeGreaterThan(1);
+  const bloodrage=expired.health<before.health?2:0;
+  expect(expired.bloodrage).toBe(bloodrage);
+  expect(expired.enemyHp).toBeGreaterThan(ordinary+bloodrage);
+  await owner.locator('#attack').click();
+  const settled={...expired,actions:expired.actions-1,enemyHp:expired.enemyHp-ordinary-bloodrage,bloodrage:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('battle-roar-turn-boundary',{body:JSON.stringify({multi,before,paid,reopened,boosted,expired,settled}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
@@ -4587,6 +4632,58 @@ for(const multi of [false,true])for(const phase of ['before','after'])test(
    contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])for(const [hero,cardId,name] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']])
+ test(`EQ011 ${name} preserves its paid Attack and checks named free movement in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const snapshots=[];
+  for(const blocked of [false,true]){
+   const weapon=blocked?'EQ011':null;
+   const expectedBase=require('../../public/hero-reference-33628.js').get(hero,1).attack;
+   const targetHealth=hero==='Lucien'?expectedBase+1:1;
+   const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:3},
+    equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[cardId]},heroes:{Aldric:{key:'-2,0'}},
+    tiles:{'1,0':{name:'Free departure road'}},enemies:[{id:'E001',key:'0,0',patch:{name:'Selected Raider',hp:targetHealth,max:targetHealth,armor:0}},
+     {id:'E002',key:'-1,0',patch:{name:'Distant Archer',hp:25,max:25,armor:0}}]},multi);
+   const [owner]=room.pages,prompts=[];
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+   const read=page=>page.evaluate(hero=>{
+    const unit=ascStatusRules33627.body(g,hero),pos=ascStatusRules33627.position(g,hero);
+    return {position:[pos.x,pos.y],actions:unit.actions,weapon:g.equipped[hero].Weapon,
+     hand:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid),
+     foes:ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]),
+     offer:ascHealingSummonsRules33627.passiveChoices(g,hero).find(row=>row.type==='attackMoveCard1061')?.cardUid??null};
+   },hero);
+   const observe=async expected=>{
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+   };
+   try{
+    const before=await read(owner),[uid]=before.hand;
+    expect(before).toMatchObject({position:[0,0],actions:3,weapon,hand:[expect.any(String)],discard:[]});
+    const attackValues=await owner.evaluate(()=>({base:activeAttackValue(),armor:effArmor(g.tiles['0,0'].enemies[0]),
+     targetHealth:g.tiles['0,0'].enemies[0].hp}));
+    expect(attackValues).toMatchObject({armor:0,targetHealth});
+    if(!blocked)expect(attackValues.base).toEqual(expectedBase);
+    const attack=owner.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · 1`,exact:true});
+    const choice=owner.getByRole('dialog',{name:`${name}: choose a connected revealed Location`,exact:true});
+    await attack.click();
+    const paid={position:[0,0],actions:2,weapon,hand:[],discard:[uid],foes:[['Distant Archer',25]],offer:blocked?null:uid};
+    await observe(paid);
+    if(blocked){
+     await expect(choice).toHaveCount(0);
+     await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+    }else{
+     if(multi)await reload(room,1,{claimTurn:false});
+     await choice.getByRole('button',{name:'Free departure road',exact:true}).click();
+    }
+    const settled={...paid,position:[1,0],actions:blocked?1:2,offer:null};
+    await observe(settled);
+    expect(prompts).toEqual([]);
+    snapshots.push({blocked,attackValues,before,paid,settled});
+   }finally{await room.close()}
+  }
+  await info.attach('eq011-attack-move-cards',{body:JSON.stringify({hero,cardId,multi,snapshots}),contentType:'application/json'});
+ });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser},info)=>{
  const hero='Lucien',tiles={
@@ -11431,6 +11528,46 @@ for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(
    await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
    expect((await canonical(host)).heroRuntimeStates.Malachar).toMatchObject({hp:5,armorDefense1061:{rounds:{EQ083:3}}});
   }
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`H011-015 ${multi?'hosted':'solo'} native Volatile Magic expires unused after the paid turn`,async({browser},info)=>{
+ const hero='Malachar';
+ // Keep Malachar alive through the real Enemy Phase and leave two ordinary cards above the discard.
+ const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],actor:hero,quest:'Q003',
+  heroes:{Malachar:{hp:20,key:'0,0'},Lyra:{key:'2,0'}},turnActions:{Malachar:3},
+  equipped:{Malachar:{Armor:null,Accessory:[]}},cards:{Malachar:['H011-015']},
+  deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40,move:0,armor:0}}]},multi);
+ const [owner]=room.pages;
+ const snapshot=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Malachar');
+  return {round:g.round,phase:g.phase,actions:heroActionCount('Malachar'),health:heroCurrentHp('Malachar'),
+   enemyHealth:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
+   bonus:Number(body.nextAttackBonus||0),volatile:body.volatileMagic1061?.bonus??0,
+   discard:body.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   hand:body.hand.filter(card=>card.id==='H011-015').map(card=>card.uid)};
+ });
+ try{
+  const open=await snapshot(owner),[uid]=open.hand;
+  expect(open).toMatchObject({phase:'Hero Phase',actions:3,health:20,bonus:0,volatile:0,discard:[]});
+  expect(uid).toEqual(expect.any(String));
+  const paid={...open,actions:open.actions-1,bonus:3,volatile:3,hand:[],discard:[uid]};
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  await expect.poll(()=>snapshot(owner)).toEqual(paid);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>snapshot(owner)).toEqual(paid);
+  await finishRound(room);
+  await claim(room,hero);
+  await expect.poll(()=>snapshot(owner)).toMatchObject({round:open.round+1,phase:'Hero Phase',
+   bonus:0,volatile:0,hand:[],discard:[uid]});
+  const expired=await snapshot(owner),damage=await owner.evaluate(()=>Math.max(1,activeAttackValue()));
+  expect(expired.health).toBeGreaterThan(0);
+  expect(expired.enemyHealth).toBeGreaterThan(damage);
+  await owner.locator('#attack').click();
+  const struck={...expired,actions:expired.actions-1,enemyHealth:expired.enemyHealth-damage};
+  await expect.poll(()=>snapshot(owner)).toEqual(struck);
+  await info.attach('volatile-magic-unused-turn',{body:JSON.stringify({multi,open,paid,expired,struck}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -18704,6 +18841,59 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Hunter’s S
  }finally{await room.close()}
 });
 
+for(const opensWithQuickShot of [false,true])test(`LT147 hosted ${opensWithQuickShot?'Quick Shot':'Hunter’s Shot'} settles Ember before separate EQ049 Chain Shot`,async({browser},info)=>{
+ const hero='Rowan';
+ const quick={id:'H005-002',button:/^Quick Shot\b/,title:/^Quick Shot: choose an Enemy$/,penalty:1};
+ const hunter={id:'H005-001',button:/^Hunter.s Shot\b/,title:/^Hunter.s Shot: choose an Enemy$/,penalty:0};
+ const [first,second]=opensWithQuickShot?[quick,hunter]:[hunter,quick];
+ const names=['Ember opening target','Named Chain Shot target','Enemy outside Chain Shot'];
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,emberOwner:hero,
+  equipped:{[hero]:{Weapon:'EQ049'}},cards:{[hero]:[first.id,second.id]},
+  enemies:names.map((name,index)=>({id:'E001',key:index===2?'2,0':'1,0',patch:{name,hp:25,max:25,armor:0}}))},true);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(({hero,names})=>{
+  const unit=runtimeHeroState(hero),all=ascEnemyWorld1074.all(g,true);
+  const targets=names.map(name=>all.find(({en})=>en.name===name)?.en);
+  return {round:g.round,actions:unit.actions,hand:unit.hand.map(({uid})=>uid),discard:unit.discard.map(({uid})=>uid),
+   hp:targets.map(enemy=>enemy?.hp??0),ownerUid:targets[0]&&ascEnemyWorld1074.uid(g,targets[0]),
+   chain:g.enemyRules1074?.receipts?.stormBowChain1061?.[hero]?.turn??null,
+   ember:g.dragonfireEmber1061?.[hero]??null,held:g.inventory[hero].find(row=>row.id==='LT147')?.qty??0,
+   stock:g.lootDeck.filter(id=>id==='LT147').length};
+ },{hero,names});
+ const choose=async(page,card)=>{
+  await page.locator('#runtimeHeroHand').getByRole('button',{name:card.button}).click();
+  await page.getByRole('dialog',{name:card.title}).getByRole('button',{name:names[0],exact:true}).click();
+ };
+ try{
+  const before=await read(owner),[firstUid,secondUid]=before.hand;
+  const attack=await owner.evaluate(()=>heroAttackValueFor('Rowan'));
+  expect(before).toMatchObject({actions:3,hp:[25,25,25],held:1,stock:0,ember:null,chain:null});
+  await choose(owner,first);
+  const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(1);
+  const opening=25-(attack-first.penalty)-1;
+  const during=await read(owner);
+  expect(during).toMatchObject({hp:[opening,25,25],ember:{enemyUid:before.ownerUid,round:before.round}});
+  expect(await read(peer)).toEqual(before);
+  await chain.getByRole('button',{name:names[1],exact:true}).click();
+  const paid={...before,actions:2,hp:[opening,24,25],hand:[secondUid],discard:[firstUid],
+   ember:{enemyUid:before.ownerUid,round:before.round},chain:expect.any(String)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paid);
+  const settled=await read(peer);
+  await reload(room,0,{claimTurn:false});
+  const rejoined=room.pages[0];
+  await expect.poll(()=>read(rejoined)).toEqual(settled);
+  await rejoined.getByRole('button',{name:'Start My Turn',exact:true}).click();
+  await rejoined.waitForFunction(actor=>ascRoomTurn33618.state()?.turnHero===actor,hero);
+  await expect.poll(()=>read(rejoined)).toEqual(settled);
+  await choose(rejoined,second);
+  const finished={...settled,actions:1,hp:[opening-(attack-second.penalty),24,25],hand:[],discard:[firstUid,secondUid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(finished);
+  await expect(rejoined.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true})).toHaveCount(0);
+  await info.attach('lt147-storm-bow-paid',{contentType:'application/json',body:JSON.stringify({before,during,settled,finished})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Static Charge remembers a prevented hit and reapplies after Ward across true turns`,async({browser},info)=>{
  const hero='Lyra',weapon='EQ049',copyId='native-storm-bow-static',target='Storm Bow Warded Saboteur';
  const outgoing=[],incoming=[];
@@ -19035,5 +19225,45 @@ for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penal
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(saved);
   expect(dialogs).toEqual([]);
   await info.attach('eq049-quick-shot-native',{contentType:'application/json',body:JSON.stringify({moveFirst,initial,before,choice,saved,wire})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H005-002 ${hosted?'hosted':'solo'} Quick Shot honors the Armor minimum before explicit prevention`,async({browser},info)=>{
+ const hero='Rowan',guard='Throne Room Bodyguard',protectedGuard='Barrier Bodyguard';
+ const room=await setup(browser,{quest:'Q012',party:hosted?[hero,'Aldric']:[hero],actor:hero,startingWeapon:hero,
+  cards:{[hero]:['H005-002','H005-002']},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:4}}},
+  tiles:{'2,0':{id:'L021',name:'Goblin Throne Room'}},enemies:[
+   {id:'E018',key:'2,0',patch:{name:guard}},
+   {id:'E018',key:'2,0',patch:{name:protectedGuard,conditions:['Barrier']}},
+   {id:'E032',key:'2,0'},
+  ]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(({guard,protectedGuard})=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const targets=[guard,protectedGuard].map(name=>g.tiles['2,0'].enemies.find(enemy=>enemy.name===name));
+  const king=g.tiles['2,0'].enemies.find(enemy=>enemyId322(enemy)==='E032');
+  return {actions:heroActionCount('Rowan'),weapon:g.equipped.Rowan.Weapon,attack:heroAttackValueFor('Rowan')-1,
+   armor:targets.map(enemy=>effArmor(enemy)),hp:targets.map(enemy=>enemy.hp),king:king.hp,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ },{guard,protectedGuard});
+ const quickShot=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+ const select=target=>chooseAttackTarget(owner,'Quick Shot: choose an Enemy',target);
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({weapon:'EQ045',attack:4,armor:[4,4],hp:[16,16],actions:3,discard:[]});
+  expect(before.king).toBeGreaterThan(0);
+  expect(before.hand).toHaveLength(2);
+  await quickShot.first().click();
+  await select(guard);
+  const hit={...before,actions:2,hp:[15,16],hand:before.hand.slice(1),discard:before.hand.slice(0,1)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(hit);
+  await quickShot.click();
+  await select(protectedGuard);
+  const stopped={...hit,actions:1,hand:[],discard:before.hand};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(stopped);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(stopped);
+  await info.attach('quick-shot-armor-floor',{contentType:'application/json',body:JSON.stringify({before,hit,stopped})});
  }finally{await room.close()}
 });

@@ -1182,6 +1182,20 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
    else if(S.recordDefensiveSlash1061(gg,localCard.uid,event.eventId))log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
   }
  }
+ const moveStrike=heroAttack?.attackMoveFrame1061;
+ delete event.attackMoveFrame1061;
+ if(moveStrike&&!result.error&&event.isAttack&&!event.equipmentRider1061&&!event.grant&&heroAttack.targetUid===W.uid(gg,en)){
+  if(online()&&en.roomEnemyId3301){
+   event.attackMoveCard1061={cardUid:moveStrike.uid,selectedEnemyId:moveStrike.selectedEnemyId};
+   paidLocalStrikePending1061={game:gg,eventId:event.eventId,id:null,enemy:en};
+  }else if(!boundObjectiveRoom()){
+   const turn=S.activationToken(gg,event.attackerId);
+   queueMicrotask(()=>{
+    if(G()===gg&&S.activationToken(gg,event.attackerId)===turn&&globalThis.ascHealingSummonsRules33627?.offerAttackMoveCard1061(
+      gg,event.attackerId,moveStrike.id,moveStrike.uid,event.eventId)){render();mpScheduleState()}
+   });
+  }
+ }
  const lyraCard=heroAttack?.paidLyraLocalCard1061;
  delete event.paidLyraLocalCard1061;
  if(lyraCard&&event.isAttack&&event.attackerId==='Lyra'&&heroAttack.targetUid===W.uid(gg,en)&&online()&&en.roomEnemyId3301){
@@ -1593,6 +1607,8 @@ async function moveEnemy(en,to,opts={}){
  const loot=entryLoot(en);
  if(loot?.stopMovement)en.enemyMovementEnded1074=true;
  if(loot?.defeated){
+  if(!opts.forced&&loot.mechanicalTrap?.at(-1)?.hpAfter===0)
+   await moveArcaneWard1061(gg,en,q.key,to,route,{trapDefeatBeforeHp:loot.mechanicalTrap[0].hpBefore});
   if(loot.caltrops?.hpBefore>0){
    if(boundObjectiveRoom())recordImmediatePatienceDefeat(en,to,loot.caltrops.hpBefore,'Caltrops');
    else window.ascMechanicsRules33621?.resolveDeathPatience?.(gg,to);
@@ -4099,10 +4115,12 @@ function resolveArcaneWard1061(game,enemy,fromKey,toKey,context){
  damageDepth++;
  try{return rules.enter(game,enemy,fromKey,toKey,options(context))}finally{damageDepth--}
 }
-async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}={}){
+async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false,trapDefeatBeforeHp}={}){
  const rules=window.ascArcaneWard1061;
  if(!rules||G()!==game)return null;
+ const trapDefeat=Number.isSafeInteger(trapDefeatBeforeHp);
  if(!boundObjectiveRoom()){
+  if(trapDefeat)return null;
   const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
   if(result?.killed)window.ascMechanicsRules33621?.resolveDeathPatience?.(game,toKey);
   if(result?.credited)window.ascHealingSummonsRules33627.divineResolve(game,rules.hero,enemy,{log});
@@ -4112,9 +4130,18 @@ async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}=
  const phaseTxnId=equipmentPhaseId(),ward=rules.active(game);
  if(!online()||!phaseTxnId||forced||!enemy.roomEnemyId3301||!ward||!rules.ready(game,fromKey,toKey))return null;
  const reply=await roomEquipmentDamage(rules.hero,phaseTxnId,'arcaneWardEntry1061',{
-  wardId:ward.id,enemyId:enemy.roomEnemyId3301,tileKey:toKey,route,beforeHp:Number(enemy.hp),
+  wardId:ward.id,enemyId:enemy.roomEnemyId3301,tileKey:toKey,route,
+  beforeHp:trapDefeat?trapDefeatBeforeHp:Number(enemy.hp),...(trapDefeat?{trapDefeat:true}:{}),
  });
- if(G()!==game||!reply.wardEntry)return null;
+ if(G()!==game)return null;
+ if(trapDefeat){
+  const receipt=reply.wardTrapDefeat;
+  if(receipt&&(receipt.enemyId!==enemy.roomEnemyId3301||receipt.tileKey!==toKey||
+      receipt.remaining!==W.mechanicalTrapCount1061(game.tiles[toKey])))
+   throw Error('The Mechanical Trap defeat changed during the Enemy phase.');
+  return null;
+ }
+ if(!reply.wardEntry)return null;
  const result=resolveArcaneWard1061(game,enemy,fromKey,toKey,{sunderingBlow:!!reply.wardEntry.sunderingBlow});
  if(!result||result.enemyId!==reply.wardEntry.enemyId||result.afterHp!==reply.wardEntry.afterHp||result.credited!==reply.wardEntry.credited||
     JSON.stringify(result.vampiricDefeat1061)!==JSON.stringify(reply.wardEntry.vampiricDefeat1061)||
@@ -5104,6 +5131,8 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
+   if(name==='runtimeHeroAttackEnemy'&&!activeGrant&&cardUid&&finaleRules?.attackMoveCard1061(printedId)?.hero===info.hero)
+    frame.attackMoveFrame1061={id:printedId,uid:cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
    const namedBowCard=typeof legacyAttackFollowUp1061!=='undefined'&&legacyAttackFollowUp1061;
    const bowClaim=globalThis.ascEnemyHeroAttack1074.paidRecurveBowCard1061(printedId)?.claim;
    if(name==='runtimeHeroAttackEnemy'&&info.hero==='Rowan'&&bowClaim&&info.card?.uid&&

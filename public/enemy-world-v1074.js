@@ -2930,7 +2930,9 @@ function damageEnemy(g,en,amount,attack={},options={}){
  }
  const reactorAttack=hero==='Mira'&&attack.attackerKind==='hero'&&attack.isAttack===true&&!attack.equipmentRider1061&&
   attack.equipmentCard1061==='H010-008';
- const hit=Math.max(reactorAttack?1:0,num(amount)),reactorBonus=reactorAttack&&S.has(en,'Burning')?1:0;
+ const rowanCard=hero==='Rowan'&&attack.attackerKind==='hero'&&attack.isAttack===true&&!attack.equipmentRider1061?
+  heroAttacks()?.paidRecurveBowCard1061(attack.equipmentCard1061):null;
+ const hit=Math.max(reactorAttack?1:rowanCard?.minimum??0,num(amount)),reactorBonus=reactorAttack&&S.has(en,'Burning')?1:0;
  if(reactorBonus)log(options,`Overloaded Reactor: +1 damage after Armor against ${en.name}.`);
  const sunhammer=sunhammerWielder(g,attack);
  const consecratedBlow=sunhammer&&(attack.isAttack===true||hit>0)&&healingRules()?.consecrated(g,key(pos(g,hero)))?1:0;

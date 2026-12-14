@@ -612,6 +612,58 @@ test('actual room: each stocked gem and LT113 Royal Seal come from one paid sour
  }
 });
 
+test('LT127, LT128, LT132 and LT133 remain reserved after paid Hidden Caches at their printed source terrain', {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-story-quest-items-')),p=await port(),sockets=[];
+ const cases=[
+  {quest:'Q004',event:'WE002',tile:{id:'L022',name:'Hidden Grove',terrain:'Forest',type:'Sacred Grove',traits:['Outdoor','Sacred Grove']},
+   reserved:['LT127']},
+  {quest:'Q006',event:'WE002',tile:{id:'L024',name:'Ritual Circle',terrain:'Ruins',type:'Ritual Site',traits:['Outdoor','Ritual Site']},
+   reserved:['LT128']},
+  {quest:'Q003',event:'WE001',tile:{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins']},
+   reserved:['LT132','LT133']},
+ ];
+ const ordinary='LT001';
+ let child;
+ try{
+  for(const {quest,event,tile,reserved} of cases){
+   const g=game(false);
+   g.activeHero='Aldric';g.hero={x:1,y:0};
+   Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+   g.tiles['1,0']={...tile,edges:{W:1},revealed:true,visited:true,revealResolved:true,enemies:[],ritualTokens:0,
+    searchCount:0,searchLimit:1};
+   g.lootDeck=[...reserved,ordinary];
+   g.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
+   fs.writeFileSync(path.join(dir,quest+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  child=await start(dir,p);
+  for(const {quest,tile:{id:tileId},reserved} of cases){
+   const actor=await client(p,quest,'Aldric'),peer=await client(p,quest,'Rowan');
+   sockets.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.result.pending.card.id,'SD001');
+   const args={id:'story-reserved-'+quest,canonicalHiddenCache1061:true};
+   const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
+   assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
+   assert.equal(reward.data.result.hiddenCacheReward.itemId,ordinary);
+   const replay=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
+   assert.equal(replay.data.duplicate,true);
+   const shown=(await peer.canonical()).data.game,saved=JSON.parse(fs.readFileSync(path.join(dir,quest+'.json'),'utf8')).state.game;
+   for(const current of [shown,saved]){
+    assert.equal(current.tiles['1,0'].id,tileId);
+    assert.equal(current.tiles['1,0'].searchCount,1);
+    assert.equal(current.actions,2);
+    assert.deepEqual(current.lootDeck,reserved);
+    assert.deepEqual(current.partyQuestItems,[]);
+    assert.deepEqual(current.inventory,{Aldric:[{id:ordinary,key:'loot:'+ordinary,kind:'loot',qty:1}],Rowan:[]});
+   }
+   t.diagnostic(JSON.stringify({quest,tileId,reserved,draw:ordinary,actions:[3,2],saved:true,replayed:true}));
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 function authoredCampaignLocations(file, registry){
  const data=fs.readFileSync(path.join(__dirname,'../public',file),'utf8');
  const line=data.split('\n').find(row=>row.trimStart().startsWith(`const ${registry}=`));

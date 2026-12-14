@@ -170,3 +170,33 @@ test('Perfect Finale treats a legacy Location without traits as ordinary terrain
  assert.equal(use(game).cost,3);
  assert.deepEqual([b.x,b.y,b.actions],[1,0,0]);
 });
+
+for(const [actor,cardId,name] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']]){
+ test(`${name} needs the spent physical card and keeps free movement separate from Heavy Swing`,()=>{
+  const game=setup(),b=game.heroRuntimeStates[actor]=R.body(game,hero);
+  game.activeHero=actor;game.partyHeroes=[actor];b.actions=0;
+  const spent={id:cardId,uid:'physical-move-card',name,cost:1};
+  b.hand=[spent];b.discard=[];
+  game.equipped={[actor]:{Weapon:'EQ003'}};
+  const offer=()=>R.offerAttackMoveCard1061(game,actor,cardId,spent.uid,'attack-1');
+  assert.equal(offer(),null);
+  b.discard.push(b.hand.pop());
+  game.equipped[actor].Weapon='EQ011';
+  assert.equal(offer(),null);
+  assert.deepEqual(R.passiveChoices(game,actor),[]);
+  game.equipped[actor].Weapon='EQ003';
+  game.tiles['0,0'].enemies=[enemy('E001','living-foe')];
+  assert.equal(offer(),null);
+  game.tiles['0,0'].enemies=[];
+  const choice=offer();assert.ok(choice);
+  assert.equal(offer(),null);
+  assert.match(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'2,0'}).error,/legal connected/);
+  game.equipped[actor].Weapon='EQ011';
+  assert.match(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).error,/legal connected/);
+  game.equipped[actor].Weapon='EQ003';
+  assert.equal(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).cost,0);
+  assert.deepEqual([b.actions,b.x,b.discard[0].uid],[0,1,spent.uid]);
+  if(actor==='Lucien')assert.equal(b.nextAttackBonus,1);
+  assert.match(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).error,/current healing passive/);
+ });
+}

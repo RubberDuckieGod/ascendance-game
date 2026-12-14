@@ -7,6 +7,7 @@ const Momentum=require('../public/garruk-reckless-momentum-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const A=require('../public/enemy-hero-attack-v1074.js');
 const D=require('../public/downtime-rules-33622.js');
+const H=require('../public/healing-summons-rules-33627.js');
 
 const hero='Garruk',context={turnHero:hero};
 const enemy=(id,hp)=>({id:'E001',roomEnemyId3301:id,name:id,hp,max:hp,armor:0,conditions:[]});
@@ -52,6 +53,32 @@ test('Relentless Fury triggers only on the first actual low-Health defeat and ap
  assert.equal(Fury.pending(g),null);
  assert.match(Fury.resolve(g,hero,quote,context).error,/actual defeat/);
  assert.equal(Fury.qualifies(g,hero),false);
+});
+test('H012-011 Battle Roar adds exactly one Attack to an eligible zero-Action Relentless Fury Basic',()=>{
+ const {g}=fixture(),unit=g.heroRuntimeStates.Garruk;
+ const card={id:'H012-011',uid:'paid-level-nine-roar',name:'Battle Roar',cost:1,speed:'Action',category:'Support'};
+ unit.hand=[card];unit.discard=[];unit.deck=[];unit.actions=1;
+ const paid=H.playCard(g,hero,{cardId:card.id,cardUid:card.uid});
+ assert.equal(paid.error,undefined);
+ assert.equal(paid.cost,1);
+ assert.equal(unit.actions,0);
+ assert.deepEqual(unit.hand,[]);
+ assert.deepEqual(unit.discard,[card]);
+ assert.equal(H.battleRoarBonus1061(g,hero),1);
+ const noBonus=structuredClone(g);
+ H.expireBattleRoar1061(noBonus,hero);
+ const follow=game=>{
+  const offer=defeat(game).offer;
+  const answer=Fury.resolve(game,hero,{offerId:offer.id,targetId:'extra'},context);
+  assert.equal(answer.error,undefined);
+  assert.equal(answer.attack.etched,true);
+  assert.equal(game.heroRuntimeStates.Garruk.actions,0);
+  assert.equal(W.find(game,'distant').en.hp,30);
+  assert.equal(Fury.pending(game),null);
+  return answer.attack.damage;
+ };
+ assert.equal(follow(g),follow(noBonus)+1);
+ assert.equal(H.battleRoarBonus1061(g,hero),1);
 });
 test('Relentless Fury uses exact half Health, preserves decline on rejoin and resets on a new Round',()=>{
  const odd=fixture({hp:7,maxHp:13}).g;

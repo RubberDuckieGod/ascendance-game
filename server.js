@@ -1244,6 +1244,7 @@ function stageExtraTurn33621(g,t,hero,source,key){
  const extra=extraTurnState33621(g);
  extra.used[key]=true;extra.active[hero]=source;t.started[hero]=false;t.passed[hero]=false;
  const st=heroState3300(g,hero);
+ statusRules33627.expireVolatileMagic1061(g,hero);
  if(st)for(const flag of ['turnAttackBonus','nextAttackBonus','connectedAttackThisTurn','movedTurn'])st[flag]=0;
 }
 function beginExtraTurn33621(r,hero,source,{earnedKey,reaction,side}={}){
@@ -1906,6 +1907,8 @@ const paidLocalStrikes1061={
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
  'H002-016':{hero:'Lyra',name:'Hit and Run',claim:'hitAndRunCard1061'},
  'H002-020':{hero:'Lyra',name:'Death from the Shadows',claim:'deathFromShadowsCard1061',cost:2},
+ 'H008-002':{hero:'Cassian',name:'Rapier Flourish',claim:'attackMoveCard1061',attackMove:true},
+ 'H015-006':{hero:'Lucien',name:'Passing Strike',claim:'attackMoveCard1061',attackMove:true},
  ...heroAttackValue1074.paidRecurveBowCards1061,
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
@@ -1957,7 +1960,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const stormBowCard=enemyWorld1074.stormBowCardProof1061(attack);
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
- const cost=card?.cost??1,followUp=card&&healingSummons33627.lyraStrikeFollowUp1061(cardId);
+ const cost=card?.cost??1,followUp=card&&(healingSummons33627.lyraStrikeFollowUp1061(cardId)||card.attackMove);
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
  const location=card?.recurveBow?'a revealed Location within three connections':card?.connected?'a connected revealed Location':'your Location';
  const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in ${location}.`};
@@ -1967,12 +1970,12 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     typeof uid!=='string'||!uid||uid.length>200||attack.attackerId!==hero||
     localStrikeClaims1061.some(key=>key!==card.claim&&attack[key]!==undefined)||
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
-    typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
+    typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<(card.attackMove?0:1))return refuse;
  const held=heroCardZones3310(g,hero).hand.find(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost);
  if(!held||stormBowCard!==undefined&&(!enemyWorld1074.stormBowCardReady1061(g,attack)||
     !isDeepStrictEqual(stormBowCard,{copyId:enemyWorld1074.stormBowBasicCopy1061(g,hero),cardUid:uid})))return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
- const lyra=hero==='Lyra',chosen=lyra||card.recurveBow?map.get(claim.selectedEnemyId):target;
+ const lyra=hero==='Lyra',chosen=lyra||card.recurveBow||card.attackMove?map.get(claim.selectedEnemyId):target;
  if(!target||!chosen||!card.connected&&!card.recurveBow&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     chosen.tile.revealed===false||chosen.tile.unrevealed||chosen.tile.faceDown||
     !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy)||
@@ -1987,7 +1990,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
    recurveBow={weaponId:equipped.weaponId,instanceId:equipped.instanceId};
   }
  }
- if(lyra||card.recurveBow){
+ if(lyra||card.recurveBow||card.attackMove){
   const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
   const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
   const unit=statusRules33627.body(g,hero);
@@ -2002,7 +2005,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  if(status&&Array.isArray(command.changes)&&command.changes.some(row=>
     Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
- return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
+ return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,attackMove:card.attackMove,
   ...(recurveBow?{recurveBow}:{}),...(stormBowCard?{stormBowCard}:{}),
   ...(cardId==='H005-001'&&statusRules33627.has(chosen.enemy,'Marked')?{huntersShotDraw:true}:{}),
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
@@ -2057,7 +2060,9 @@ function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming,mastersHuntPaid=
  }else{
   const z=heroCardZones3310(g,hero);
   const card=[...z.hand,...z.discard].find(row=>row.uid===claim.cardUid&&row.id===attack.equipmentCard1061);
-  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'&&!(mastersHuntPaid&&card.id==='H005-019')||card.speed!=='Action'||expected.minimum!==0)return fail;
+  const minimum=heroAttackValue1074.paidRecurveBowCard1061(card?.id)?.minimum??0;
+  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'&&!(mastersHuntPaid&&card.id==='H005-019')||
+     card.speed!=='Action'||expected.minimum!==minimum)return fail;
   const range=String(card.range||''),ranged=/\bRanged\b/i.test([card.traits,card.keywords].join(';'));
   const printedRange=Number(range.match(/\d+/)?.[0]??Number(/connected/i.test(range)));
   if(distance>(ranged?lightingLoot1061.attackRange(g,hero,printedRange,origin,q.tile):printedRange))return fail;
@@ -3907,6 +3912,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   // target falls, the selected held Attack it waives in this same transaction.
   const huntEmber=!!mastersHuntPlan&&(eventIndex===mastersHuntPlan.primary&&attack.mastersHunt1061===mastersHuntPlan.original.uid||
    mastersHuntPlan.defeated&&mastersHuntPlan.followIndices.includes(eventIndex)&&attack.mastersHunt1061===mastersHuntPlan.follow?.uid);
+  const paidStormBowCard=!!localStrike?.stormBowCard&&localStrike.eventId===eventId&&localStrike.enemyId===id;
   const authorizedAlternate=emberHero===hero&&(paidFinaleStrike||freeSpell&&freeSpell.id===attack.equipmentCard1061||
    etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid)||freeMordrenAttack||freeArcaneMissile||huntEmber);
   if(dragonfire&&(attack.isAttack!==true||attack.equipmentRider1061||!enemyWorld1074.dragonfireAvailable(trial,emberHero)||
@@ -3952,7 +3958,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    recordStormcleaverRoll1061:(enemyId,kind,roll)=>{(usedStormcleaverRolls[enemyId]??={})[kind]=roll}};
   const bloodletterDamage=(attack.attackerKind==null||attack.attackerKind==='hero')&&enemyWorld1074.bloodletterAxe(trial,attack.attackerId);
   const stormBowStaticRolls=attack.stormBowStaticRolls1061,usedStormBowStaticRolls={};
-  const stormBowAttack=attack.stormBowBasic1061||localStrike?.stormBowCard&&localStrike.eventId===eventId;
+  const stormBowAttack=attack.stormBowBasic1061||paidStormBowCard;
   if(stormBowStaticRolls!==undefined&&(!stormBowAttack||!stormBowStaticRolls||typeof stormBowStaticRolls!=='object'||
      Array.isArray(stormBowStaticRolls)||Object.entries(stormBowStaticRolls).some(([kind,value])=>
       !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
@@ -4038,6 +4044,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     ...(lanceBasic?{dragonLanceBasic1061:lanceBasic,equipmentCard1061:'BASIC',weaponId:'EQ033'}:{}),
     ...(lanceCard||lanceGrant?{weaponId:'EQ033',equipmentCard1061:attack.equipmentCard1061,grant:attack.grant}:{}),
     ...(ev===mordrenSpell?.hit?{equipmentCard1061:mordrenSpell.cardId}:{}),
+    ...(heroAttackValue1074.paidRecurveBowCard1061(attack.equipmentCard1061)?.minimum?
+     {equipmentCard1061:attack.equipmentCard1061}:{}),
     ...(overloadedReactor?{equipmentCard1061:'H010-008'}:{}),
     ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:
      ascendant?{weaponId:'EQ012',equipmentCard1061:'BASIC',ascendantStrike1061:ascendant}:{}),
@@ -4047,7 +4055,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     guidingLightApplied1061:!!guide,spiritMarkApplied1061:!!spiritMark,
     mordrenLifeDrain1061:ev===mordrenSpell?.hit&&mordrenSpell.cardId==='H014-008',
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
-    dragonfireAttack:dragonfire||emberEquipment!==undefined||huntEmber,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+    dragonfireAttack:dragonfire||emberEquipment!==undefined||huntEmber||paidStormBowCard,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
     ...(rotCloudEvent?
      {holdTheLineDamage:(effect,context)=>context.rotCloudDefeat?.attacker===hero&&context.rotCloudDefeat.eventId===eventId?
       rotCloudChoice(trial,effect,context):null}:{}),
@@ -4117,6 +4125,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    return {error:'This weapon follow-up requires the exact Dragonfire Ember result.'};
   if(huntEmber&&!!result.dragonfire!==dragonfire)
    return {error:'Master’s Hunt needs the exact Dragonfire Ember result.'};
+  if(paidStormBowCard&&!!result.dragonfire!==dragonfire)
+   return {error:'This paid Storm Bow Attack needs the exact Dragonfire Ember result.'};
   if(result.dragonfire&&!attack.grant&&paidEmber&&!huntEmber)emberPayment.dragonfirePaid1061--;
   const recurvePayment=store.heroActionSpends?.[hero];
   const paidRecurveBasic=(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&cmd.weaponAttack33621?.enemyId===id;
@@ -5859,8 +5869,11 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!job||cmd.targetId!==hero||!hit||typeof hit.enemyId!=='string'||!Array.isArray(hit.route)){
   reject('Arcane Ward requires the current room rules worker and an actual Enemy entry.');return;
  }
- const answer=play=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,
-  wardEntry:play?.result??null,divineResolve:play?.reward??null}});
+ const answer=(play,trapDefeat=null)=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,
+  wardEntry:play?.result??null,divineResolve:play?.reward??null,...(trapDefeat?{wardTrapDefeat:trapDefeat}:{})}});
+ const trapDefeats=job.arcaneWardTrapDefeats1061||[];
+ const previousTrap=trapDefeats.find(entry=>entry.result.enemyId===hit.enemyId);
+ if(previousTrap){answer(null,isDeepStrictEqual(previousTrap.hit,hit)?previousTrap.result:null);return;}
  const previous=job.arcaneWardEntry1061;
  if(previous){answer(isDeepStrictEqual(previous.hit,hit)?previous:null);return;}
  const ward=arcaneWard1061.active(g),source=enemyMap3301(g).get(hit.enemyId);
@@ -5879,10 +5892,19 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  const from=route.at(-2),trial=clone3301(g),enemy=enemyMap3301(trial).get(hit.enemyId).enemy;
  trial.tiles[source.tileKey].enemies=trial.tiles[source.tileKey].enemies.filter(other=>other!==enemy);
  (trial.tiles[hit.tileKey].enemies??=[]).push(enemy);
- const snare=trial.tiles[hit.tileKey].snare32526;
- if(snare)snares33622.enter(trial,hit.tileKey,enemy,{fromKey:from});
- if(enemy.hp>0&&trial.tiles[hit.tileKey].caltrops>0)
-  withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,enemy));
+ const destination=trial.tiles[hit.tileKey],spent=trapDefeats.at(-1)?.result;
+ if(spent?.tileKey===hit.tileKey)destination.miraTrap=spent.remaining;
+ if(destination.snare32526)snares33622.enter(trial,hit.tileKey,enemy,{fromKey:from});
+ // The movement worker has already run these Entry effects before requesting the Ward quote.
+ const entry=enemy.hp>0&&(destination.caltrops>0||enemyWorld1074.mechanicalTrapCount1061(destination))?
+  withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,enemy)):null;
+ if(hit.trapDefeat===true){
+  const traps=entry?.mechanicalTrap;
+  if(traps?.[0]?.hpBefore!==hit.beforeHp||traps.at(-1).hpAfter!==0){answer(null);return;}
+  const result={enemyId:hit.enemyId,tileKey:hit.tileKey,remaining:enemyWorld1074.mechanicalTrapCount1061(destination)};
+  (job.arcaneWardTrapDefeats1061??=[]).push({hit:clone3301(hit),result});
+  answer(null,result);return;
+ }
  if(Number(enemy.hp)!==hit.beforeHp){answer(null);return;}
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,g))enemyWorld1074.rememberSteelDamage(trial,{sunderingBlow});
  const result=withEnemyRules1074(trial,()=>arcaneWard1061.enter(trial,enemy,from,hit.tileKey,{sunderingBlow:true}));
@@ -5892,6 +5914,13 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  job.arcaneWardEntry1061=play;answer(play);
 }
 function validateArcaneWardPhase1061(job,before,next){
+ const trapDefeats=job?.arcaneWardTrapDefeats1061||[],lastTrap=trapDefeats.at(-1)?.result;
+ if(lastTrap){
+  const enemies=enemyMap3301(next);
+  if(trapDefeats.some(({result})=>Number(enemies.get(result.enemyId)?.enemy.hp||0)>0)||
+     enemyWorld1074.mechanicalTrapCount1061(next.tiles[lastTrap.tileKey])>lastTrap.remaining)
+   return 'The phase must retain the approved Mechanical Trap defeats and token depletion before Arcane Ward.';
+ }
  const play=job?.arcaneWardEntry1061,expected=play?play.result.ward:arcaneWard1061.active(before);
  if(!isDeepStrictEqual(next[arcaneWard1061.field]??null,expected))return 'The phase must apply exactly the approved Arcane Ward entry.';
  if(!play)return null;
@@ -9530,6 +9559,7 @@ function condKey3303(v){try{return typeof v==='string'?v:JSON.stringify(v)}catch
 function mergeCanonicalHeroes3303(r,incoming){
  if(!incoming?.game||!r?.latestState?.game)return incoming;
  const canonical=r.latestState.game;
+ statusRules33627.preserveVolatileMagic1061(canonical,incoming.game);
  for(const h of party3300(canonical)){
    const s=heroSnapshot3303(canonical,h);if(!s)continue;
    heroHpWrite3303(incoming.game,h,s.hp);heroPosWrite3303(incoming.game,h,s.x,s.y);
@@ -15579,7 +15609,7 @@ wss.on('connection',ws=>{
     if(!localStrike.lungingRubble?.moveOnly)recordEnemyActionSpend1074(combatInput,hero,
      localStrike.lungingRubble?1:localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
-    if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
+    if(localStrike.lyra||localStrike.attackMove)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
     if(localStrike.followUp||localStrike.recurveBow||localStrike.stormBowCard||localStrike.cardId==='H002-006'||
        localStrike.lungingRubble&&!localStrike.lungingRubble.moveOnly)
      statusRules33627.breakConcealment(unit);
@@ -15657,6 +15687,14 @@ wss.on('connection',ws=>{
       {actor:hero,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
+    if(localStrike.attackMove){
+     const unit=statusRules33627.body(settled,hero);
+     if(hero==='Lucien'){
+      unit.nextAttackBonus=0;
+      if(unit.openingDraw){if(unit.movedTurn)drawHeroStartCards33621(settled,hero,1);unit.openingDraw=false;}
+     }
+     healingSummons33627.offerAttackMoveCard1061(settled,hero,localStrike.cardId,localStrike.cardUid,localStrike.eventId);
+    }
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
     if(enemy&&localStrike.wasExposed&&(glaiveBackstab||['H002-006','H002-020'].includes(localStrike.cardId)||
        ['H002-002','H002-003','H002-005'].includes(twinfangLyraCard?.cardId))){
@@ -15791,6 +15829,7 @@ wss.on('connection',ws=>{
     result.changed=true;
    }
    if(enemyProof1074.resolvedVolatileAttack1061&&!g.reinforcedVolatile1061.attackId){
+    statusRules33627.expireVolatileMagic1061(g,hero);
     g.reinforcedVolatile1061.attackId=id;
     result.changed=true;
    }
@@ -16247,7 +16286,10 @@ wss.on('connection',ws=>{
     statusRules33627.damageArmor1061(g,hero,1);
     if(overloadCard)delete g.reinforcedOverloadAttack1061;
    }
-   if(armedVolatile)g.reinforcedVolatile1061={activation:enemyGrantActivation1074(g,hero),cardUid:armedVolatile.uid};
+   if(armedVolatile){
+    statusRules33627.armVolatileMagic1061(g,hero);
+    g.reinforcedVolatile1061={activation:enemyGrantActivation1074(g,hero),cardUid:armedVolatile.uid};
+   }
    const settledWandPayment=!!paid&&!!wandClaim?.cardUid;
    if(settledWandPayment)delete spend.wandSpellPaid1061[wandClaim.cardUid];
    if(timeStopCard){delete g.runicTimeStopOffer1061;runicTimeStopLog1061(g,`Time Stop: ${timeStopCard.name} was played without spending an Action.`);r.revision++}
