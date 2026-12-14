@@ -104,6 +104,11 @@ function fixture(options={}){
    g.equipped[hero]={Weapon:options.startingWeapon===hero?startingWeapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};
    g.inventory[hero]=[];
   }
+  if(options.carryTempoInstead===hero){
+   if(!g.equipped[hero].Accessory.includes('EQ143'))throw Error('Expected the starting Duelist’s Token.');
+   g.equipped[hero].Accessory=g.equipped[hero].Accessory.filter(id=>id!=='EQ143');
+   if(!g.inventory[hero].some(item=>item.id==='EQ143'))addInventoryItem(hero,'EQ143','equipment',1);
+  }
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
@@ -5217,6 +5222,85 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging S
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ133 and EQ143 native ${multi?'room':'solo'} keep separate eligibility after a real Lunging Strike`,async({browser},info)=>{
+ const hero='Lucien';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{Lucien:3,Aldric:3},keepStartingEquipment:hero,
+  cards:{Lucien:['H015-002','H015-001','H015-001']},heroes:{Aldric:{key:'-1,0'}},
+  tiles:{'0,0':{edges:{W:true,E:true}},'-1,0':{name:'West road',edges:{E:true}},'1,0':{name:'East road',edges:{W:true}}},
+  enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Wounded Raider',hp:1,max:6,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:'Standing Raider',hp:24,max:24,armor:1}},
+   {id:'E002',key:'-1,0',patch:{name:'Offsite Archer',hp:8,max:8,armor:1}},
+  ],
+ },multi);
+ const [owner,peer]=room.pages;
+ function snapshot(game=g){
+  const body=ascStatusRules33627.body(game,'Lucien'),store=game.enemyRules1074?.receipts;
+  const used=store?.starterAttackBonuses1061?.Lucien;
+  return {round:game.round,actions:body.actions,pos:[body.x,body.y],
+   equipment:game.equipped.Lucien,
+   hand:body.hand.map(card=>[card.id,card.uid]),discard:body.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies)
+    .filter(enemy=>enemy.hp>0).map(enemy=>[enemy.name,enemy.hp])),
+   foil:used?.EQ133??null,tempo:used?.EQ143??null};
+ }
+ const on=page=>page.evaluate(snapshot),name='Quick Thrust';
+ const target=owner.getByRole('dialog',{name:`${name}: choose an Enemy`});
+ const card=id=>owner.locator('#runtimeHeroHand').getByRole('button',{name:id,exact:true});
+ const read=async()=>peer?peer.evaluate(snapshot,await canonical(peer)):on(owner);
+ try{
+  const before=await on(owner);
+  expect(before).toMatchObject({actions:3,pos:[0,0],equipment:{Weapon:'EQ133',Accessory:['EQ143']},foil:null,tempo:null,
+   enemies:{'Wounded Raider':1,'Standing Raider':24,'Offsite Archer':8}});
+  const [lunging]=before.hand.filter(([id])=>id==='H015-002'),quick=before.hand.filter(([id])=>id==='H015-001');
+  expect(quick).toHaveLength(2);
+  expect(new Set([lunging[1],...quick.map(([,uid])=>uid)]).size).toBe(3);
+  await card('Lunging Strike · 1').click();
+  await owner.getByRole('dialog',{name:'Lunging Strike: choose a destination'}).getByRole('button',{name:'East road',exact:true}).click();
+  const choice=owner.getByRole('dialog',{name:'Lunging Strike: choose an Enemy'});
+  await expect(choice.getByRole('button',{name:/^Standing Raider/})).toBeVisible();
+  await choice.getByRole('button',{name:/^Wounded Raider/}).click();
+  await expect.poll(()=>on(owner)).toMatchObject({actions:2,pos:[1,0],discard:[lunging[1]],foil:null,
+   tempo:{round:before.round,eventId:expect.any(String)},enemies:{'Standing Raider':24,'Offsite Archer':8}});
+  const moved=await on(owner);
+  expect(moved.enemies).toEqual({'Standing Raider':24,'Offsite Archer':8});
+  await expect.poll(read).toEqual(moved);
+
+  let first;
+  for(const [index,[,uid]] of [...quick].reverse().entries()){
+   await card('Quick Thrust · 1').last().click();
+   await expect.poll(async()=>await target.isVisible()||(await on(owner)).actions===1-index).toBe(true);
+   if(await target.isVisible())await target.getByRole('button',{name:/^Standing Raider/}).click();
+   const expectedDiscards=[lunging[1],...quick.slice().reverse().slice(0,index+1).map(([,copy])=>copy)];
+   await expect.poll(()=>on(owner)).toMatchObject({actions:1-index,pos:[1,0],tempo:moved.tempo,
+    discard:expectedDiscards,foil:{round:before.round,eventId:expect.any(String)}});
+   const exact=await on(owner);
+   expect(exact.discard.at(-1)).toBe(uid);
+   await expect.poll(read).toEqual(exact);
+   if(index===0){
+    expect(exact.foil.eventId).not.toBe(moved.tempo.eventId);
+    first=exact;
+   }
+  }
+  const settled=await on(owner);
+  expect(settled.foil).toEqual(first.foil);
+  expect(settled.tempo).toEqual(moved.tempo);
+  expect(moved.enemies['Standing Raider']-first.enemies['Standing Raider']).toBe(
+   first.enemies['Standing Raider']-settled.enemies['Standing Raider']+1);
+  expect(settled.enemies['Offsite Archer']).toBe(8);
+  if(peer){
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(snapshot,disk)).toEqual(settled);
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(read).toEqual(settled);
+  }else{
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(read).toEqual(settled);
+  }
+  await info.attach('starter-equipment-physical-eligibility',{body:JSON.stringify({before,moved,first,settled}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const smoke of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike settles shared Cave-In ${smoke?'when the selected Assassin escapes':'before attacking the named Enemy'}`,async({browser},info)=>{
  const hero='Lucien',tiles={
   '0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',edges:{W:true,E:true},
@@ -8871,6 +8955,79 @@ test('Two clients: actual Heroic Charge commits both Heroes movement before its 
   expect(await actor.evaluate(()=>enemyAudit1074.packets.filter(m=>m.type==='COMBAT_COMMAND_REJECTED'||m.type==='HERO_COMMAND_REJECTED'))).toEqual([]);
   await evidence(info,room,[{enemy:'E015',clauses:['Heroic Charge commits both chosen Heroes to the selected connected Location','one explicit card play grants Aldric and exactly one ally an Attack','each owner accepts their Attack and both canonical proofs use the real same card resolution','Enemy damage and Hero movement survive rejoin without rejected gameplay commands']}]);
  }finally{await room.close()}
+});
+
+async function playHeroicChargeWithTempo1061(browser,multi,worn){
+ const hero='Lucien',cardId='H001-020';
+ const room=await setup(browser,{party:['Aldric',hero],actor:'Aldric',cards:{Aldric:[cardId]},turnActions:{Aldric:3,Lucien:0},
+  keepStartingEquipment:hero,carryTempoInstead:worn?null:hero,enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Charge Raider',hp:24,max:24,armor:1}},
+   {id:'E002',key:'1,0',patch:{name:'Other Raider',hp:24,max:24,armor:1}},
+  ]},multi);
+ const [sponsor,guest]=room.pages,ally=guest||sponsor;
+ function view(game=g){
+  const W=ascEnemyWorld1074,body=W.S.body(game,'Lucien');
+  const use=game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Lucien;
+  return {actions:[game.actions,body.actions],positions:[W.key(game.hero),W.key(body)],equipment:game.equipped.Lucien,
+   copies:game.inventory.Lucien.filter(item=>item.id==='EQ143').map(item=>item.qty),
+   turnOwner:game.roomAuthority3300?.turnHero??game.activeHero,
+   held:game.heroHand.filter(card=>card.id==='H001-020').map(card=>card.uid),
+   spent:game.heroDiscard.filter(card=>card.id==='H001-020').map(card=>card.uid),
+   health:game.tiles['1,0'].enemies.map(enemy=>[enemy.name,enemy.hp]),
+   charge:ascHeroicCharge1061.current(game)?.stage??null,tempo:use?.EQ143??null,foil:use?.EQ133??null};
+ }
+ const read=page=>page.evaluate(view);
+ try{
+  const before=await read(sponsor);
+  expect(before).toMatchObject({actions:[3,0],positions:['0,0','0,0'],equipment:{Weapon:'EQ133',Accessory:worn?['EQ143']:[]},copies:worn?[]:[1],
+   turnOwner:'Aldric',held:[expect.any(String)],spent:[],health:[['Charge Raider',24],['Other Raider',24]],charge:null,tempo:null,foil:null});
+  await sponsor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(sponsor,[hero]);
+  const paid={...before,actions:[1,0],positions:['1,0','1,0'],held:[],spent:before.held,charge:'self-choice'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await declineCoordinatedChoice(sponsor);
+  if(guest){
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+   await expect(coordinatedOverlay(ally).getByRole('button',{name:'Attack Charge Raider',exact:true})).toBeVisible();
+   await reload(room,1,{claimTurn:false});
+  }
+  const movement=await sponsor.evaluate(()=>({
+   moves:ascStatusRules33627.equipmentLocationsMoved1061(g,'Lucien'),round:g.round,
+  }));
+  expect(movement.moves).toBe(1);
+  await coordinatedOverlay(ally).getByRole('button',{name:'Attack Charge Raider',exact:true}).click();
+  await expect.poll(async()=>(await read(sponsor)).charge).toBeNull();
+  const settled=await read(sponsor),damage=paid.health[0][1]-settled.health[0][1];
+  expect(damage).toBeGreaterThan(0);
+  expect(settled).toMatchObject({...paid,charge:null,health:[['Charge Raider',24-damage],['Other Raider',24]],
+   tempo:worn?{round:movement.round,eventId:expect.any(String)}:null,foil:null});
+  let attackCommands=[];
+  if(guest){
+   attackCommands=await sponsor.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND'&&message.data?.reason==='heroic-charge')
+    .flatMap(message=>message.data.enemyEvents1074)
+    .filter(event=>event.attack?.grant?.cardId==='H001-020'));
+   expect(attackCommands).toMatchObject([{incoming:damage,afterDamage:damage,attack:{
+    attackerId:hero,equipmentMelee1061:true,grant:{byHero:'Aldric',cardUid:before.held[0]},
+   }}]);
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  if(guest){
+   expect(await guest.evaluate(view,await canonical(guest))).toEqual(settled);
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await sponsor.evaluate(view,disk)).toEqual(settled);
+   await reload(room,1,{claimTurn:false});
+  }else await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  return {before,paid,movement,settled,damage,attackCommands};
+ }finally{await room.close()}
+}
+
+for(const multi of [false,true])test(`EQ143 ${multi?'hosted':'solo'} Heroic Charge grants Tempo to Lucien’s same-turn Basic Attack`,async({browser},info)=>{
+ const carried=await playHeroicChargeWithTempo1061(browser,multi,false);
+ const worn=await playHeroicChargeWithTempo1061(browser,multi,true);
+ await info.attach('heroic-charge-tempo-ally-same-turn',{body:JSON.stringify({carried,worn}),contentType:'application/json'});
+ expect(worn.damage).toBe(carried.damage+1);
 });
 
 for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Heroic Charge fires ${multi?'Lyra’s':'Aldric’s'} Ballista`,async({browser},info)=>{
@@ -22405,6 +22562,59 @@ test(`SD043 ${hosted?'hosted':'solo'} Q063 Solar Breath protects both Heroes fro
   await reload(room,hosted?1:0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
   await info.attach('sd043-q063-solar-breath-native',{body:JSON.stringify({hosted,before,pushed,after:await read(rowan),uses,strikes}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ133 Flashing Blades ${multi?'hosted':'solo'} keeps Single Combat for the next separate Attack`,async({browser},info)=>{
+ const hero='Lucien',card='H015-004',first='Flashing opener',second='Flashing survivor',distant='Distant witness';
+ const room=await setup(browser,{party:[hero,'Aldric'],keepStartingEquipment:hero,
+  turnActions:{[hero]:3},heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[card]},enemies:[
+   {id:'E001',patch:{name:first,hp:1,max:1,armor:0}},
+   {id:'E001',patch:{name:second,hp:30,max:30,armor:2}},
+   {id:'E001',key:'1,0',patch:{name:distant,hp:30,max:30,armor:0}},
+  ]},multi);
+ const [owner,peer]=room.pages;
+ function measure({game,targets}){
+  const live=game??g,body=live.heroRuntimeStates.Lucien;
+  const hp=Object.fromEntries(Object.values(live.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])));
+  const receipts=live.enemyRules1074?.receipts?.starterAttackBonuses1061?.Lucien;
+  return {weapon:live.equipped.Lucien.Weapon,actions:body.actions,
+   hand:body.hand.map(row=>row.uid),discard:body.discard.map(row=>row.uid),
+   hp:targets.map(name=>hp[name]??0),singleCombat:receipts?.EQ133??null,tempo:receipts?.EQ143??null};
+ }
+ const targets=[first,second,distant],read=page=>page.evaluate(measure,{targets});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({weapon:'EQ133',actions:3,discard:[],hp:[1,30,30],singleCombat:null,tempo:null});
+  expect(before.hand).toHaveLength(1);
+  const ordinary=await owner.evaluate(()=>heroAttackValueFor('Lucien'));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Flashing Blades · 2',exact:true}).click();
+  await chooseAttackTarget(owner,'Flashing Blades: choose the first Enemy',first);
+  expect(await read(owner)).toEqual(before);
+  await chooseAttackTarget(owner,'Flashing Blades: choose a second Enemy',second);
+  const groupedHp=30-Math.max(0,ordinary+1-2);
+  const grouped={...before,actions:1,hand:[],discard:before.hand,hp:[0,groupedHp,30]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(grouped);
+  if(peer){
+   expect(measure({game:await canonical(peer),targets})).toEqual(grouped);
+   const batches=await owner.evaluate(card=>enemyAudit1074.commands.map(row=>row.message).filter(message=>
+    message.type==='COMBAT_COMMAND'&&message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061===card)),card);
+   expect(batches).toHaveLength(1);
+   expect(batches[0].data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===card)).toHaveLength(2);
+  }
+  await owner.locator('#attack').click();
+  const finished={...grouped,actions:0,hp:[0,groupedHp-Math.max(1,ordinary+1-2),30],
+   singleCombat:{round:3,eventId:expect.any(String)}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(finished);
+  const after=await read(owner);
+  if(peer){
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(measure({game:disk,targets})).toEqual(after);
+  }
+  await reload(room,peer?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer??owner)).toEqual(after);
+  await info.attach('eq133-flashing-blades-single-combat',{body:JSON.stringify({before,ordinary,grouped,after}),
    contentType:'application/json'});
  }finally{await room.close()}
 });

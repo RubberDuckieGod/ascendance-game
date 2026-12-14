@@ -3222,6 +3222,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  if(twinBlades?.error)return twinBlades;
  const duelistTempo=planDuelistTempo1061(g,cmd,hero,events);
  if(duelistTempo?.error)return duelistTempo;
+ const remainingFlashingBladesTargets=new Set(hero==='Lucien'?events.filter(event=>
+  (!event?.kind||event.kind==='damage')&&event?.attack?.attackerId===hero&&event.attack.isAttack===true&&
+  !event.attack.grant&&!event.attack.equipmentRider1061&&event.attack.equipmentCard1061==='H015-004').slice(1):[]);
  let arcaneMissile1061;
  const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
  const glaiveSweepingHits=events.filter(event=>event?.attack?.glaiveSweepingArc1061!==undefined);
@@ -3764,7 +3767,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    statusRules33627.takeRootedStance(trial,attacker,melee);
    const range=heroAttackValue1074.equipment[trial.equipped?.[attacker]?.Weapon]?.range;
    const starterMelee=!!paidWeapon||(attackCard?enemyWorld1074.starterMeleeCard(attackCard,local):melee&&!/ranged|long range/i.test(range||''));
-   const starterBonuses=enemyWorld1074.starterAttackBonuses(trial,attacker,q.enemy,{...attack,melee:starterMelee});
+   const starterBonuses=enemyWorld1074.starterAttackBonuses(trial,attacker,q.enemy,{...attack,melee:starterMelee})
+    .filter(item=>item!=='EQ133'||!remainingFlashingBladesTargets.has(ev));
    if(finaleTempo&&starterBonuses.includes('EQ143'))starterBonuses.splice(starterBonuses.indexOf('EQ143'),1);
    const starterCard=attack.equipmentCardUid1061&&zones&&[...zones.hand,...zones.discard].find(row=>
     row.id===attack.equipmentCard1061&&row.uid===attack.equipmentCardUid1061);

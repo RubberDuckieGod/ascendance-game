@@ -2227,6 +2227,19 @@ function duelistTempoGroupedCard(hero,card){
  return typeof card?.uid==='string'&&!!card.uid&&duelistTempoGroupedCards[hero]===card.id&&
   card.cost===2&&card.speed==='Action';
 }
+function heroicChargeTempoAttack1061(g,hero,enemy,attack){
+ const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ const charge=g.enemyRules1074?.heroicCharge1061;
+ if(g.phase!=='Hero Phase'||turnHero!=='Aldric'||hero===turnHero||charge?.scope!==scope(g)||
+    charge.round!==Number(g.round)||charge.stage!=='attack'||charge.attacker!==hero||
+    !charge.movers?.includes(hero)||!S.equipmentLocationsMoved1061(g,hero))return false;
+ const target=enemy&&find(g,enemy,false);
+ if(!target||target.key!==charge.destination||target.key!==key(pos(g,hero))||
+    charge.enemyId!==target.uid&&charge.enemyId!==target.en.roomEnemyId3301)return false;
+ const grant=attack.grant;
+ return !grant||grant.cardId==='H001-020'&&grant.byHero===turnHero&&
+  grant.resolutionId===charge.id&&grant.cardUid===charge.cardUid;
+}
 function starterAttackBonuses(g,hero,enemy,attack){
  const unit=body(g,hero),round=Number(g.round),store=g.enemyRules1074;
  const slots=g.equipped?.[hero],foil=slots?.Weapon==='EQ133',daggers=slots?.Weapon==='EQ134';
@@ -2241,9 +2254,9 @@ function starterAttackBonuses(g,hero,enemy,attack){
  if(daggers&&target&&S.wearWeapon(g,hero,'EQ134')&&!used('EQ134')&&!party(g).some(other=>
     other!==hero&&num(body(g,other)?.hp)>0&&!S.offBoard(body(g,other))&&key(pos(g,other))===target.key))bonus.push('EQ134');
  const turn=token&&attack.melee&&duelistTempoTurn(g,hero);
- if(turn&&!used('EQ143')&&
-    (store?.scope===scope(g)&&store.receipts?.duelistTempoMoves1061?.[hero]===turn||
-     unit.equipmentLoot33612?.tempoRound===round&&S.movedThisActivation(g,hero)))bonus.push('EQ143');
+ const ownTurnMove=turn&&(store?.scope===scope(g)&&store.receipts?.duelistTempoMoves1061?.[hero]===turn||
+  unit.equipmentLoot33612?.tempoRound===round&&S.movedThisActivation(g,hero));
+ if(token&&attack.melee&&!used('EQ143')&&(ownTurnMove||heroicChargeTempoAttack1061(g,hero,enemy,attack)))bonus.push('EQ143');
  return bonus;
 }
 function starterSpellBonuses(g,hero,card){
