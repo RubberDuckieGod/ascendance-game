@@ -2109,6 +2109,38 @@ test('Ordinary Evasive Maneuver offers only legal branches and consumes one phys
  }
 });
 
+test('Ordinary Sidestep offers exact paid legal moves without an Arrows Encounter',()=>{
+ const game=fixture(card('EN040'));
+ const physical={id:'H015-014',uid:'ordinary-sidestep',cost:1,speed:'Reaction',name:'Sidestep'};
+ game.partyHeroes.push('Lucien');
+ const lucien={x:0,y:0,hp:6,maxHp:10,actions:2,conditions:[],hand:[physical],deck:[],discard:[]};
+ game.heroRuntimeStates.Lucien=lucien;
+ Object.assign(game.tiles['0,0'],{id:'L053',visited:true,revealed:true});
+ Object.assign(game.tiles['1,0'],{id:'L052',name:'King’s Road',visited:true,revealed:true});
+ assert.deepEqual(E.arrowsMoveState(game),{});
+ const choices=options=>E.arrowsReactionChoices(game,'Lucien',physical.uid,0,options);
+ assert.deepEqual(choices().map(row=>[row.id,row.cost]),[['move:1,0',1]]);
+ game.tiles['1,0'].visited=false;
+ assert.deepEqual(choices(),[]);
+ assert.deepEqual(choices({includeUnvisited:true}).map(row=>row.id),['move:1,0']);
+ game.tiles['1,0'].visited=true;
+ game.tiles['1,0'].edges.W={blocked:true};
+ assert.deepEqual(choices(),[]);
+ game.tiles['1,0'].edges.W=1;
+ lucien.conditions=['Rooted'];
+ assert.deepEqual(choices(),[]);
+ lucien.conditions=[];
+ const [approved]=choices();
+ assert.equal(E.applyArrowsReaction(game,'Lucien',physical.uid,{...approved,to:'2,0'}),null);
+ assert.equal(lucien.actions,2);
+ assert.deepEqual(lucien.hand,[physical]);
+ assert.deepEqual(E.applyArrowsReaction(game,'Lucien',physical.uid,approved),{beforeActions:2,afterActions:1,to:'1,0'});
+ assert.deepEqual([lucien.x,lucien.y],[1,0]);
+ assert.deepEqual(lucien.hand,[]);
+ assert.deepEqual(lucien.discard,[physical]);
+ assert.deepEqual(E.arrowsMoveState(game),{});
+});
+
 test('Sidestep requires the exact held card and pays the first voluntary Move to a visited Location',()=>{
  const W=require('../public/enemy-world-v1074.js'),ambush=card('EN040'),before=fixture(ambush);
  const physical={id:'H015-014',uid:'lucien-sidestep',cost:1,speed:'Reaction',name:'Sidestep'};

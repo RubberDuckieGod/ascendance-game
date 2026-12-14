@@ -169,6 +169,7 @@ function recordTemporaryApplication(unit,status,options={}){
  const base=prior?Object.fromEntries(Object.entries(prior).filter(([key])=>key!=='sources')):options.wasPresent?{appliedToken:unit.statusActivation33627?.start??null,round:Number(options.round||0),duration:String(definition.Duration||'Until removed.')} :null;
  const entries=options.wasPresent?(Array.isArray(prior?.sources)?prior.sources.map(entry=>({...entry})):base?[base]:[]):[];
  const next={source,appliedToken:options.token??unit.statusActivation33627?.start??null,round:Number(options.round||0),duration:String(options.duration||'')};
+ if(options.sourceHero)next.sourceHero=options.sourceHero;
  if(!next.duration)throw Error('A temporary status grant needs its printed duration.');
  const sources=entries.filter(entry=>entry.source!==source).concat(next);
  all[n]={...(base||next),sources};return true;

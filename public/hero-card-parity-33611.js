@@ -442,7 +442,7 @@ function install(){
   if(h==='Garruk'){bonus+=Number(s.turnAttackBonus)===1?0:Number(s.turnAttackBonus||0);if(Number(s.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))bonus+=3;if(s.challengeTarget===en&&s.challengeBonus){bonus+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}}
   if(h==='Malachar'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
   if(h==='Veyra'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
-  if(h==='Lucien'){if(s.tauntTarget===en){bonus+=Number(s.tauntBonus||0);s.tauntTarget=null;s.tauntBonus=0}if(s.duelTarget===en)bonus+=2}
+  if(h==='Lucien'&&s.duelTarget===en)bonus+=2;
   let m=globalThis.ascHeroRuntime3362?.attackMods?.(h,en,{id:'BASIC',name:'Basic Attack'});if(m){bonus+=Number(m.bonus||0);ignore=Math.max(ignore,Number(m.ignore||0))}
   return{bonus,ignore,volatileMagic};
  };

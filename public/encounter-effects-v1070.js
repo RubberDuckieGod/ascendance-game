@@ -849,7 +849,7 @@ function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={
  const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'&&row.cost===1),rule=arrowsReactions[card?.id];
  const smoke=card?.id==='H002-008',lyraChoice=rule?.hero==='Lyra';
  if(!rule||rule.hero!==hero||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
-    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!lyraChoice&&!armedArrows(g).length)return [];
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1)return [];
  const W=enemyRules(),from=at(pos(g,hero));
  // Smoke Bomb grants Stealth before its optional Move, including when Lyra begins Engaged.
  const movementGame=smoke?{...g,lyra:{...g.lyra,stealth:true}}:g;
@@ -857,7 +857,7 @@ function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={
  for(const move of H.perfectFinaleMoves(movementGame,hero,1+spent,lyraChoice?{freeAbilityMove:true}:{})){
   if(!W.openRevealedConnection(g,from,move.key))continue;
   const firstVisit=lyraChoice&&!includeUnvisited&&!move.t.visited?lyraTrailFirstVisit(g,move.key):null;
-  if(!move.t.visited&&!(lyraChoice&&includeUnvisited)&&!firstVisit)continue;
+  if(!move.t.visited&&!includeUnvisited&&!firstVisit)continue;
   options.push({id:'move:'+move.key,label:`Move to ${move.t.name} (${1+move.cost} Action${move.cost?'s':''})`,from,to:move.key,cost:1+move.cost,
    arrows:move.arrows||null,sureFooting:move.sureFooting,hazards:move.hazards,
    ...(lyraChoice?{moveActions:move.moveActions}:{}),...(firstVisit?{firstVisit}:{})});

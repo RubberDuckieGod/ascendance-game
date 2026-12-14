@@ -17258,23 +17258,32 @@ test('EQ074 Temporal Shift also follows an authenticated Hero’s automatic last
  assert.equal(W.key(S.position(after,timeShiftFinisher)),'1,0');
 });
 
-test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{
+for(const ordinary of [false,true])test(ordinary?
+ 'Ordinary Sidestep commits Lucien’s exact authenticated one-Action move without EN040':
+ 'EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async t=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const physical={id:'H015-014',uid:'room-arrows-sidestep',name:'Sidestep',cost:1,speed:'Reaction'};
- const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lucien',setup(g){
-  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',enemies:[]});
+ const {a,b,name}=await room(ordinary?'E034':'E041',{owner:'Aldric',peer:'Lucien',setup(g){
+  Object.assign(g.campaign,ordinary?{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}}:
+   {currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],ordinary?{id:'L055',name:'Abandoned Coach House',terrain:'Road'}:
+   {id:'L079',name:'Forgotten Crypt',terrain:'Crypt',enemies:[]});
   g.partyHeroes=['Aldric','Lucien'];g.activeHero='Aldric';g.xp.Lucien=0;g.levels.Lucien=1;
   g.equipped.Lucien={Accessory:[]};g.inventory.Lucien=[];
   g.heroRuntimeStates={Lucien:{x:0,y:0,hp:10,maxHp:10,actions:0,conditions:[],hand:[physical],deck:[],discard:[]}};
-  const card=D.catalog(g).find(row=>row.id==='EN040');
-  const pending={card,hero:'Lucien',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
-  const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
-  assert.equal(outcome.error,undefined);
-  Object.assign(g,outcome.game);g.heroRuntimeStates.Lucien.x=2;g.hero.x=4;
-  Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
-  g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
-  g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
+  if(!ordinary){
+   const card=D.catalog(g).find(row=>row.id==='EN040');
+   const pending={card,hero:'Lucien',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
+   const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
+   assert.equal(outcome.error,undefined);
+   Object.assign(g,outcome.game);g.heroRuntimeStates.Lucien.x=2;g.hero.x=4;
+  }else{
+   g.heroRuntimeStates.Lucien.x=2;g.hero.x=4;
+   Object.assign(g.tiles['1,0'],{id:'L053',name:'Waystone Crossing'});
+  }
+  Object.assign(g.tiles['2,0'],{id:ordinary?'L052':'L082',name:ordinary?'King’s Road':'Buried Plaza',edges:{W:1,E:1}});
+  g.tiles['3,0']={id:ordinary?'L054':'L084',name:ordinary?'Old Tollhouse':'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
+  g.tiles['4,0']={id:ordinary?'L051':'L085',name:ordinary?'Valewatch':'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -17291,17 +17300,19 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
  const invalid=await a.wait(request(a,'SIDESTEP-WRONG-TARGET',{...witness,enemyKey:'4,0'}),message=>message.data?.id==='SIDESTEP-WRONG-TARGET');
  assert.equal(invalid.data.optionId,'decline');
  const at=b.messages.length,sent=request(a,'SIDESTEP-REAL-DECLARED-ATTACK',witness);
- const offer=await b.wait(at,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id==='SIDESTEP-REAL-DECLARED-ATTACK');
+ const offer=await Promise.race([b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SIDESTEP-REAL-DECLARED-ATTACK'),
+  a.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id==='SIDESTEP-REAL-DECLARED-ATTACK')]);
+ assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',`Ordinary Attack must route Sidestep to Lucien; received ${offer.data.optionId}`);
  assert.equal(offer.data.ability,'H015-014.Sidestep');
  assert.equal(offer.data.responderRole,'Lucien');
- assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith('(2 Actions)')));
+ assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith(ordinary?'(1 Action)':'(2 Actions)')));
  const selection={id:offer.data.id,optionId:'move:3,0'};
  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',selection),message=>message.type==='ENEMY_CHOICE_REJECTED1074')).data.id,offer.data.id);
  b.send('ENEMY_CHOICE_RESPONSE1074',selection);
  const approved=(await a.wait(sent,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===offer.data.id)).data.sidestepOption;
- assert.equal(approved.cost,2);
+ assert.equal(approved.cost,ordinary?1:2);
  const state=copy(prior),used=E.applyArrowsReaction(state.game,'Lucien',physical.uid,approved);
- assert.deepEqual(used,{beforeActions:3,afterActions:1,to:'3,0'});
+ assert.deepEqual(used,{beforeActions:3,afterActions:ordinary?2:1,to:'3,0'});
  state.game.sidestepReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:selection.optionId,discardUid:null}};
  Object.assign(state.game,{phase:'Hero Phase',round:2});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
@@ -17309,7 +17320,7 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
  assert.match((await commit()).data.reason,/Sidestep must pay/);
  const settle=(id,sidestepResult)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,sidestepStage:'settle',priorId:offer.data.id,sidestepResult}),
   message=>message.data?.id===id);
- assert.equal((await settle('SIDESTEP-INCOMPLETE-PAYMENT',{...used,afterActions:2})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('SIDESTEP-INCOMPLETE-PAYMENT',{...used,afterActions:3})).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await settle('SIDESTEP-APPROVED-PAYMENT',used)).data.sidestepSettled,true);
  assert.equal((await settle('SIDESTEP-APPROVED-PAYMENT-REPLAY',used)).data.sidestepSettled,true);
  const blocked=path.join(dir,name+'.json.tmp');
@@ -17318,7 +17329,7 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
  const rolledBack=(await a.canonical()).data.game;
  assert.equal(rolledBack.heroRuntimeStates.Lucien.x,2);
  assert.equal(rolledBack.heroRuntimeStates.Lucien.actions,3);
- assert.deepEqual(Object.values(E.arrowsMoveState(rolledBack)),[null]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(rolledBack)),ordinary?[]:[null]);
  const accepted=await commit();
  assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
@@ -17328,9 +17339,10 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
   assert.equal(lucien.x,3);
   assert.equal(lucien.hand.length,0);
   assert.deepEqual(lucien.discard,[physical]);
-  assert.deepEqual(Object.values(E.arrowsMoveState(game)),[{hero:'Lucien',round:1}]);
+  assert.deepEqual(Object.values(E.arrowsMoveState(game)),ordinary?[]:[{hero:'Lucien',round:1}]);
   assert.equal(game.sidestepReceipts1061,undefined);
  }
+ t.diagnostic(JSON.stringify({ordinary,from:'2,0',to:'3,0',source:source.en.enemyId,card:physical.uid,cost:approved.cost,saved:true}));
 });
 
 for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms Lyra’s one-Action Move without EN040':
@@ -33495,4 +33507,153 @@ test('H009-016 hosted Wall Run expires before the same Round’s exact paid Coun
  t.diagnostic(JSON.stringify({route:['L002','L003'],enemyRoute:hit.enemyRoute,enemyId,cardUid,
   activeAttack,counterAttack,damage:incoming,enemyHp:[priorEnemyHp,one(final).hp],
   counterActions:[priorActions,S.body(next,hero).actions],nextRoundActions:S.body(final,hero).actions,health:[priorHp,S.body(final,hero).hp],discards:discards(final)}));
+});
+
+test('H015-015 hosted Taunting Salute saves the physical named target and spends its next-Attack bonus once',async t=>{
+ const R=require('../public/healing-summons-rules-33627.js'),hero='Lucien',cardId='H015-015';
+ const cards=['H015-015-0','H015-015-1'].map(uid=>({id:cardId,uid,name:'Taunting Salute',cost:1,speed:'Action',category:'Utility'}));
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:24,max:24,armor:0},setup(g,en){
+  const scout={...copy(C.get('E004')),workbookId:'E004',enemyId:'E004',enemyUid1074:'visible-scout',conditions:[],hp:24,max:24,armor:0};
+  const hidden={...scout,enemyUid1074:'hidden-scout',conditions:['Hidden']},far={...scout,enemyUid1074:'far-scout',conditions:[]};
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=0;g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:cards,discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[en,scout,hidden];g.tiles['1,0'].enemies=[far];
+ }});
+ const read=async client=>(await client.canonical()).data.game,file=path.join(dir,name+'.json');
+ const before=await read(a),uid=one(before).enemyUid1074;
+ const enemies=game=>[one(game),W.find(game,'visible-scout').en];
+ const view=game=>({actions:S.body(game,hero).actions,hand:S.body(game,hero).hand.map(c=>c.uid),
+  discard:S.body(game,hero).discard.map(c=>c.uid),targets:enemies(game).map(en=>({hp:en.hp,mark:en.statusDurations33628?.Marked||null})),
+  held:R.tauntingSaluteReceipt1061(game,uid)});
+ const play=(client,id='typed-salute',cardUid=cards[1].uid,enemyId=uid)=>
+  client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid,enemyId});
+ assert.equal((await play(b,'wrong-salute-player')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await play(a,'wrong-salute-card','missing-copy')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await play(a,'hidden-salute',cards[1].uid,'hidden-scout')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await play(a,'distant-salute',cards[1].uid,'far-scout')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await play(a)).data.reason,/Taunting Salute could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(view(await read(a)),view(before));
+ const paid=await play(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cardUid,cards[1].uid);
+ assert.equal((await play(a)).data.duplicate,true);
+ const settled=await read(b),physical=view(settled);
+ assert.equal(physical.actions,view(before).actions-1);
+ assert.deepEqual(physical.hand,[cards[0].uid]);assert.deepEqual(physical.discard,[cards[1].uid]);
+ assert.deepEqual(physical.held,[cards[1].uid]);
+ assert.equal(physical.targets[0].mark.sources[0].sourceHero,hero);
+ assert.equal(physical.targets[0].mark.sources[0].duration,'Until the end of its next activation.');
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),physical);
+ const makeHit=async(which,tx,{quote,damage=2}={})=>{
+  const g=await read(a),en=enemies(g)[which],enemyId=en.roomEnemyId3301;
+  return a.rpc('COMBAT_COMMAND','',{id:tx,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+   enemyId,incoming:2,afterDamage:damage,beforeState:en.enemyState1074,
+   attack:{isAttack:true,attackerKind:'hero',attackerId:hero,melee:true,ranged:false,equipmentCard1061:'BASIC',eventId:tx,
+    ...(quote===undefined?{}:{tauntingSalute1061:quote})},
+  }]});
+ };
+ const payAttack=()=>a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'});
+ assert.equal((await payAttack()).type,'TURN_COMMAND_ACK');
+ const offTarget=await makeHit(1,'salute-off-target');
+ assert.equal(offTarget.type,'COMBAT_COMMAND_ACK',offTarget.data.reason);
+ assert.deepEqual(view(await read(b)).held,[cards[1].uid]);
+ assert.equal((await payAttack()).type,'TURN_COMMAND_ACK');
+ const quote={enemyId:uid,marked:1,cardUids:[cards[1].uid],minimum:1,withoutBonus:2};
+ const forged=await makeHit(0,'forged-salute',{quote:{...quote,cardUids:[cards[0].uid]},damage:4});
+ assert.equal(forged.type,'COMBAT_COMMAND_REJECTED');assert.match(forged.data.reason,/Taunting Salute requires/);
+ const omitted=await makeHit(0,'omitted-salute');
+ assert.equal(omitted.type,'COMBAT_COMMAND_REJECTED');assert.match(omitted.data.reason,/Taunting Salute requires/);
+ const ready=view(await read(a));
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await makeHit(0,'paid-salute-attack',{quote,damage:4});
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');assert.match(rejected.data.reason,/Taunting Salute could not be saved/);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(view(await read(b)),ready);
+ const hit=await makeHit(0,'paid-salute-attack',{quote,damage:4});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const attacked=view(await read(b));
+ assert.deepEqual(attacked,{...ready,held:null,targets:[{...ready.targets[0],hp:ready.targets[0].hp-4},ready.targets[1]]});
+ assert.equal((await makeHit(0,'paid-salute-attack',{quote,damage:4})).data.duplicate,true);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const joined=await connect(name,hero);
+ await joined.wait(joined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const restored=view(await read(joined));
+ assert.deepEqual(restored,attacked);
+ t.diagnostic(JSON.stringify({before:view(before),physical,ready,attacked,restored}));
+});
+
+for(const marked of [false,true])test(`H015-009 hosted Q010 Dashing Assault ${marked?'consumes the exact Taunting Salute bonus':'keeps its printed +3 without Taunting Salute'}`,async t=>{
+ const R=require('../public/healing-summons-rules-33627.js'),A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien';
+ const salute={id:'H015-015',uid:'H015-015-1',name:'Taunting Salute',cost:1,speed:'Action',category:'Utility'};
+ const escape={id:'H015-011',uid:'H015-011-0',name:'Fancy Footwork',cost:1,speed:'Action',category:'Movement'};
+ const dash={id:'H015-009',uid:'H015-009-0',name:'Dashing Assault',cost:2,speed:'Action',category:'Attack'};
+ const {a,b,name}=await room('E016',{owner:hero,setup(g,engineer){
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=0;g.levels[hero]=1;
+  // This checkpoint starts with the authored Hasted condition. The real turn claim grants Action four.
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:['Hasted'],deck:[],hand:[salute,escape,dash],discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+  const cleared={revealed:true,visited:true,revealResolved:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false};
+  g.tiles={'0,0':{...cleared,id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],edges:{N:true,E:true,S:true},enemies:[engineer]},
+   '1,0':{...cleared,id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine'],edges:{N:true,E:true,W:true},enemies:[]}};
+ }});
+ const read=async client=>(await client.canonical()).data.game,file=path.join(dir,name+'.json');
+ const target=g=>g.tiles['0,0'].enemies.find(enemy=>W.enemyId(enemy)==='E016');
+ const before=await read(a),uid=W.uid(before,target(before)),roomId=target(before).roomEnemyId3301;
+ const view=g=>({actions:S.body(g,hero).actions,key:W.key(S.position(g,hero)),
+  hand:S.body(g,hero).hand.map(card=>card.uid),discard:S.body(g,hero).discard.map(card=>card.uid),
+  hp:target(g).hp,receipt:R.tauntingSaluteReceipt1061(g,uid),mark:target(g).statusDurations33628?.Marked??null,
+  heldChoice:g.healingPassiveChoices33627?.[hero]?.[0]??null});
+ const play=(client,card,extra={})=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,...extra});
+ assert.equal(view(before).actions,4);assert.equal(view(before).hp,9);
+ assert.equal(S.has(S.body(before,hero),'Hasted'),true);
+ if(marked){
+  const answer=await play(a,salute,{enemyId:uid});assert.equal(answer.type,'MECHANICS_COMMAND_ACK',answer.data.reason);
+  assert.equal(answer.data.result.cardUid,salute.uid);
+ }
+ const greeted=view(await read(b));
+ assert.deepEqual(greeted.receipt,marked?[salute.uid]:null);
+ assert.equal(greeted.mark?.sources[0].sourceHero??null,marked?hero:null);
+ const leave=await play(a,escape,{tileKey:'1,0'});
+ assert.equal(leave.type,'MECHANICS_COMMAND_ACK',leave.data.reason);
+ assert.equal(leave.data.result.cost,1);
+ const left=view(await read(b));
+ assert.deepEqual([left.actions,left.key,left.hp,left.receipt],[marked?2:3,'1,0',9,greeted.receipt]);
+ const enter=await play(a,dash,{tileKey:'0,0'});
+ assert.equal(enter.type,'MECHANICS_COMMAND_ACK',enter.data.reason);
+ assert.deepEqual([enter.data.result.cardUid,enter.data.result.cost,enter.data.result.tileKey],[dash.uid,2,'0,0']);
+ const enteredGame=await read(b),entered=view(enteredGame);
+ assert.deepEqual([entered.actions,entered.key,entered.hp,entered.receipt],[marked?0:1,'0,0',9,greeted.receipt]);
+ assert.deepEqual(entered.discard,marked?[salute.uid,escape.uid,dash.uid]:[escape.uid,dash.uid]);
+ assert.deepEqual([entered.heldChoice.type,entered.heldChoice.start,entered.heldChoice.cardUid],['dashingAssaultAttack1061','1,0',dash.uid]);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view(await read(resumed)),entered);
+ const fresh=await read(resumed),foe=target(fresh),base=A.resolve(fresh,hero,{key:'0,0'},{enemy:foe}).attackValue;
+ const attack=(client,id='dashing-salute-hit',targetId=roomId)=>client.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',
+  {id,choiceId:entered.heldChoice.id,targetId});
+ assert.equal((await attack(b,'steal-dashing')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{const failed=await attack(resumed);assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/movement card could not be saved/);assert.deepEqual(view(await read(b)),entered);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const hit=await attack(resumed);assert.equal(hit.type,'MECHANICS_COMMAND_ACK',hit.data.reason);
+ const damage=base+3-1+Number(marked)*2;
+ assert.equal(hit.data.result.damage,damage);
+ const struck=view(await read(b));assert.equal(struck.hp,9-damage);assert.equal(struck.receipt,null);
+ assert.deepEqual(struck.mark,entered.mark);assert.deepEqual(struck.discard,entered.discard);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),struck);
+ const replay=await attack(resumed);
+ if(replay.data.duplicate!==true){
+  assert.equal(replay.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(replay.data.reason,/eligible current Hero|current healing passive|completed their turn/);
+ }
+ assert.deepEqual(view(await read(b)),struck);
+ t.diagnostic(JSON.stringify({marked,base,printedDashing:3,printedArmor:foe.armor,damage,greeted,left,entered,struck,rejoined:true,rollback:true,replay:replay.data.duplicate===true?'duplicate':replay.data.reason}));
 });
