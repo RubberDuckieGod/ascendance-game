@@ -33171,3 +33171,117 @@ test('Malachar printed own-effect defense uses the Hero timing priority and rese
  assert.equal(S.heroDamage(boundary,hero,1,own),1);
  assert.equal(boundary[field].used,1);
 });
+
+for(const named of [false,true])test(`EQ069 paid hosted Inferno records exact Quick Cast ${named?'with named Overload':'without Overload'}`,async t=>{
+ const hero='Malachar',cardId='H011-006',uid='inferno-apprentice-wand-first',field='apprenticeWandCasts1061';
+ const {a,b,canonical,restored,file}=await starterAttackRoom(`APPRENTICE-INFERNO-${named?'NAMED':'ORDINARY'}`,game=>{
+  const actor=S.body(game,hero);
+  actor.actions=5;game.roomAuthority3300.actions[hero]=5;
+  actor.hand=[{id:cardId,uid,name:'Inferno',speed:'Action',category:'Attack',cost:3,traits:'Arcane; Fire; Spell; Evocation'}];
+  game.equipped[hero]={Weapon:'EQ069',Accessory:[]};
+  const foe=(name,conditions=[])=>({...copy(C.get('E001')),name,enemyId:'E001',enemyUid1074:name,
+   hp:20,max:20,armor:1,conditions,enemyState1074:{}});
+  game.tiles['0,0'].enemies=[foe('wand-inferno-visible')];
+  game.tiles['1,0'].enemies=[foe('wand-inferno-hidden',['Hidden'])];
+  game.tiles['2,0'].enemies=[foe('wand-inferno-distant')];
+ },hero);
+ const before=await canonical(),unit=S.body(before,hero),round=before.round;
+ const [visible,hidden]=['0,0','1,0'].map(key=>before.tiles[key].enemies[0]);
+ const targets=[visible,hidden].map(enemy=>enemy.roomEnemyId3301);
+ const id='PAID-APPRENTICE-INFERNO';
+ const changes=[],events=[visible,hidden].map((enemy,index)=>{
+  const selected=named&&index===0,attackWithQuickCast=6,base=attackWithQuickCast-W.effectiveEnemyArmor(before,enemy);
+  const impact=base+Number(selected)*2,enemyId=enemy.roomEnemyId3301;
+  changes.push({enemyId,hpDelta:-impact});
+  return {enemyId,incoming:base,afterDamage:impact,beforeState:enemy.enemyState1074||{},attack:{eventId:id+'-'+index,
+   attackerId:hero,attackerKind:'hero',equipmentCard1061:cardId,equipmentCardUid1061:uid,infernoTarget1061:enemyId,
+   isAttack:true,weaponAttack:false,ranged:index>0,melee:index===0,damageType:'Fire',
+   ...(selected?{infernoOverload1061:true,infernoOverloadBasis1061:base,
+    deepQuiverDamage1061:{minimum:1,armor:1,withoutBonus:base+2}}:{})}};
+ });
+ const claim={cardUid:uid,overloadEnemyId:named?targets[0]:null,targets};
+ const cast=async()=>a.rpc('COMBAT_COMMAND','',{id,changes,enemyEvents1074:events,weaponAttack33621:{infernoOverload1061:claim}});
+ const view=game=>{
+  const wearer=S.body(game,hero);
+  return {round:game.round,actions:wearer.actions,hp:wearer.hp,
+   hand:wearer.hand.map(card=>card.uid),discard:wearer.discard.map(card=>card.uid),
+   foes:['0,0','1,0','2,0'].map(key=>game.tiles[key].enemies[0].hp),
+   quickCast:game.enemyRules1074?.[field]?.[hero]};
+ };
+ if(named){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await cast();
+   assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/could not be saved/);
+   assert.deepEqual(view(await canonical()),view(before));
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const paid=await cast();
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ assert.equal(!!paid.data.infernoOverload1061,named);
+ const expected={round,actions:2,hp:unit.hp-Number(named),hand:[],discard:[uid],
+  foes:[named?13:15,15,20],quickCast:{cardId,cardUid:uid,round}};
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ t.diagnostic(JSON.stringify({named,weapon:before.equipped[hero].Weapon,before:view(before),actual:view(saved),expected}));
+ assert.deepEqual(view(saved),expected);
+ assert.equal((await cast()).data.duplicate,true);
+ for(const game of [await canonical(b),await restored()])assert.deepEqual(view(game),expected);
+});
+
+for(const {id:cardId,name,bonus,damageType} of [
+ {id:'H011-008',name:'Flame Wave',bonus:2,damageType:'Fire'},
+ {id:'H011-002',name:'Lightning Lance',bonus:4,damageType:'Lightning'},
+])test(`EQ069 paid hosted ${name} records its exact first Spell on canonical settlement`,async t=>{
+ const hero='Malachar',field='apprenticeWandCasts1061',uid='wand-physical-'+cardId;
+ const header='const EXTRA_CARDS=',source=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8')
+  .split('\n').find(line=>line.trimStart().startsWith(header)).trim().slice(header.length,-1);
+ const card={...JSON.parse(source)[hero].find(row=>row.id===cardId),uid};
+ assert.match(card.traits,/\bSpell\b/);
+ const flame=cardId==='H011-008',overloadBonus=flame?0:2;
+ const {a,b,canonical,restored,file}=await starterAttackRoom(`WAND-FIRST-SPELL-${cardId}`,game=>{
+  game.levels[hero]=1;game.xp[hero]=0;
+  game.equipped[hero]={Weapon:'EQ069',Accessory:[]};S.body(game,hero).hand=[card];
+  S.body(game,hero).actions=4;game.roomAuthority3300.actions[hero]=4;
+  const enemy={...copy(C.get('E001')),name:'Wand spell witness',enemyId:'E001',enemyUid1074:'wand-spell-witness',
+   hp:30,max:30,armor:1,conditions:flame?['Hidden']:[],enemyState1074:{}};
+  game.tiles['0,0'].enemies=[enemy];
+ },hero);
+ const before=await canonical(),round=before.round,enemy=before.tiles['0,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
+ const armor=W.effectiveEnemyArmor(before,enemy),basis=2+1+bonus+1-armor;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,damageType,
+  equipmentCard1061:card.id,equipmentCardUid1061:uid,...(flame?{flameWaveTarget1061:enemyId}:{
+   lightningLanceTarget1061:enemyId,lightningLanceOverloadBasis1061:basis,
+   deepQuiverDamage1061:{minimum:1,armor,withoutBonus:basis+overloadBonus},
+  })};
+ const packet=damagePacket(before,basis+overloadBonus,attack,enemyId);
+ packet.event.incoming=basis;
+ if(flame){
+  const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true,reason:'flame-wave-card:'+uid});
+  assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ }
+ const id='physical-wand-spell-'+cardId,claim=flame?{flameWave1061:{cardUid:uid,locationKey:'0,0',targets:[enemyId]}}:
+  {lightningLanceOverload1061:{cardUid:uid,enemyId}};
+ const cast=()=>a.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[packet.event],weaponAttack33621:claim});
+ const prior=await canonical();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await cast();
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(await canonical(),prior);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const done=await cast();
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ const view=game=>{
+  const actor=S.body(game,hero),target=game.tiles['0,0'].enemies[0];
+  return {actions:actor.actions,hp:actor.hp,hand:actor.hand.map(row=>row.uid),discard:actor.discard.map(row=>row.uid),
+   enemyHp:target.hp,quickCast:game.enemyRules1074?.[field]?.[hero]};
+ };
+ const settled=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const expected={actions:2,hp:S.body(before,hero).hp-Number(!flame),hand:[],discard:[uid],
+  enemyHp:30-basis-overloadBonus,quickCast:{cardId,cardUid:uid,round}};
+ t.diagnostic(JSON.stringify({name,weapon:'EQ069',source:enemyId,actual:view(settled),expected}));
+ assert.deepEqual(view(settled),expected);
+ assert.equal((await cast()).data.duplicate,true);
+ for(const next of [await canonical(b),await restored()])assert.deepEqual(view(next),expected);
+});

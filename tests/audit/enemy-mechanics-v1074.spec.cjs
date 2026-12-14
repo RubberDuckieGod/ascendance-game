@@ -220,6 +220,12 @@ function fixture(options={}){
    g.lootDeck.splice(stock,1);
    addInventoryItem(hero,'LT002','loot',1);
   }
+  if(options.caltropsOwner===hero){
+   const index=g.lootDeck.indexOf('LT021');
+   if(index<0)throw Error('Missing the stocked Caltrops.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem(hero,'LT021','loot',1);
+  }
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
    if(index<0)throw Error('Missing the physical Dragonfire Ember.');
@@ -17394,6 +17400,91 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+test('EQ015 hosted paid Caltrops defeats the pulled attacker without Sundering Blow or Static Reprisal',async({browser},info)=>{
+ test.setTimeout(90000);
+ const caster='Vaelis',hero='Malachar',landing='1,0',caltrops='LT021',reprisal='H011-018',token='eq015-native-lethal-caltrops';
+ const room=await setup(browser,{party:[caster,hero],actor:hero,turnActions:{[caster]:1,[hero]:3},
+  heroes:{[caster]:{key:'0,0'},[hero]:{key:landing}},
+  equipped:{[caster]:{Weapon:'EQ034',Armor:'EQ081'},[hero]:{Weapon:'EQ015'}},
+  cards:{[caster]:['H004-007'],[hero]:[reprisal]},deckCards:{[hero]:['H011-001','H011-002','H011-003','H011-004','H011-005']},
+  caltropsOwner:hero,activeEncounterToken:token,tiles:{'0,0':{traits:['Arcane'],arcaneUntilRound:3}},
+  enemies:[{id:'E034',key:'2,0',patch:{hp:2}},{id:'E001',key:'3,0'}]},true);
+ const [vaelis,malachar]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const project=(game=g)=>{
+  const caster=game.heroRuntimeStates.Vaelis,hero=game.heroRuntimeStates.Malachar,world=ascEnemyWorld1074;
+  const source=world.all(game).find(({en})=>world.enemyId(en)==='E034');
+  return {round:game.round,position:[hero.x,hero.y],health:hero.hp,actions:hero.actions,wardActions:caster.actions,
+   weapon:game.equipped.Malachar.Weapon,stock:game.lootDeck.filter(id=>id==='LT021').length,
+   heldLoot:Number(game.inventory.Malachar.find(item=>item.id==='LT021')?.qty||0),discardLoot:game.lootDiscard??[],
+   caltrops:game.tiles['1,0'].caltrops||0,encounter:game.activeEncounter320?.token??null,
+   reprisalHand:hero.hand.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   reprisalDiscard:hero.discard.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   barrierHand:caster.hand.filter(card=>card.id==='H004-007').map(card=>card.uid),
+   barrierDiscard:caster.discard.filter(card=>card.id==='H004-007').map(card=>card.uid),
+   attacker:source?{id:source.en.roomEnemyId3301,key:source.key,hp:source.en.hp}:null,
+   uses:Object.values(game[world.steelBattleAxeField]?.uses||{})};
+ };
+ const read=page=>page.evaluate(project);
+ const barrier=vaelis.locator('#reactionOverlay');
+ let round;
+ try{
+  const before=await read(malachar),[reprisalUid]=before.reprisalHand,[barrierUid]=before.barrierHand;
+  expect(before).toMatchObject({position:[1,0],actions:3,wardActions:1,weapon:'EQ015',heldLoot:1,caltrops:0,
+   encounter:token,reprisalHand:[expect.any(String)],barrierHand:[expect.any(String)],
+   attacker:{id:expect.any(String),key:'2,0',hp:2},uses:[]});
+  await malachar.evaluate(()=>openInventory());
+  await malachar.locator('#materialsList .invCard').filter({hasText:'Caltrops'}).getByRole('button',{name:/^Use/}).click();
+  const placed={...before,actions:2,heldLoot:0,caltrops:1,discardLoot:[...before.discardLoot,caltrops]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(placed);
+  await malachar.evaluate(()=>{closeInventory();runtimeHeroMove(0,0);});
+  const ready={...placed,position:[0,0],actions:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(ready);
+  for(const page of room.pages)await page.evaluate(()=>{
+   Math.random=()=>0.55;
+   const world=ascEnemyWorld1074,move=world.moveUnit;
+   enemyAudit1074.lethalCaltrops=[];
+   world.moveUnit=function(game,event){
+    const source=world.find(game,event.targetUid,false);
+    if(event.ability!=='Tidal Pull'||!source||world.enemyId(source.en)!=='E034')return move.apply(this,arguments);
+    const count=()=>game.tiles[event.toKey].caltrops||0;
+    const before={hp:source.en.hp,caltrops:count()},enemyId=source.en.roomEnemyId3301;
+    const moved=move.apply(this,arguments);
+    enemyAudit1074.lethalCaltrops.push({enemyId,from:event.fromKey,to:event.toKey,moved,before,
+     after:{hp:source.en.hp,caltrops:count()},uses:Object.values(game[world.steelBattleAxeField]?.uses||{})});
+    return moved;
+   };
+  });
+  round=finishRound(room);round.catch(()=>{});
+  await expect(barrier).toContainText('attacks Malachar in Vaelis’s Location');
+  await barrier.getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true}).click();
+  await expect(barrier).toContainText('Tidal Pull');
+  await barrier.getByRole('button',{name:'Pull to Enemy rules road 1',exact:true}).click();
+  await round;
+  const trace=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.lethalCaltrops)))).flat();
+  expect(trace).toContainEqual({enemyId:before.attacker.id,from:'2,0',to:landing,moved:true,
+   before:{hp:1,caltrops:1},after:{hp:0,caltrops:0},uses:[]});
+  const offers=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.packets.filter(packet=>
+   packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.options?.some(option=>/Use Static Reprisal/.test(option.label)) ))))).flat();
+  expect(offers).toEqual([]);
+  const after=await read(malachar);
+  expect(after.health).toBeLessThan(before.health);
+  expect(after).toMatchObject({round:before.round+1,attacker:null,caltrops:0,heldLoot:0,stock:before.stock,
+   discardLoot:placed.discardLoot,encounter:token,reprisalHand:[reprisalUid],reprisalDiscard:[],barrierDiscard:[barrierUid],uses:[]});
+  expect(await read(vaelis)).toEqual(after);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(await malachar.evaluate(project,saved)).toEqual(after);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(malachar)).toEqual(after);
+  expect(dialogs).toEqual([]);
+  await info.attach('eq015-lethal-paid-caltrops-no-sundering',{contentType:'application/json',
+   body:JSON.stringify({before,placed,ready,trace,offers,after,restored:await read(malachar)})});
+ }finally{await room.close()}
+});
+
 test('EQ015 room native paid Static Reprisal follows Barrier, Tidal Pull and Caltrops at three connections',async({browser},info)=>{
  const room=await setup(browser,{
   party:['Vaelis','Malachar'],turnActions:{Vaelis:1,Malachar:1},
@@ -25153,5 +25244,96 @@ for(const hosted of [false,true])test(`H011-002 ${hosted?'hosted':'solo'} Master
   expect(dialogs).toEqual([]);
   await info.attach('h011-002-lightning-lance-named-overload',{contentType:'application/json',
    body:JSON.stringify({hosted,before,first,after,firstWire,secondWire,firstHits,secondHits,saved,restored:await read(owner),dialogs})});
+ }finally{await room.close()}
+});
+
+for(const [hosted,overloaded] of [[false,false],[true,false],[false,true],[true,true]])test(
+ `EQ069 ${hosted?'hosted':'solo'} buys Apprentice’s Wand and saves Quick Cast on ${overloaded?'named':'ordinary'} Inferno`,
+ async({browser},info)=>{
+ test.setTimeout(95000);
+ const hero='Malachar',reserve='Aldric',weapon='EQ069',inferno='H011-006',fireBolt='H011-001';
+ const visible='Wand witness Raider',hidden='Wand witness Hidden Raider',distant='Wand witness Distant Raider';
+ const room=await setup(browser,{quest:'Q003',party:[hero,reserve],actor:hero,turnActions:{[hero]:6,[reserve]:3},
+  heroes:{[reserve]:{key:'3,0'}},gold:100,searchCard:'SD080',questState:{activeEvent:'WE001'},
+  cards:{[hero]:[inferno,fireBolt,fireBolt]},deckCards:{[hero]:['H011-003','H011-005','H011-010']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true},
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:visible,hp:30,max:30,armor:1,move:0,conditions:['Rooted']}},
+   {id:'E001',key:'1,0',patch:{name:hidden,hp:30,max:30,armor:1,move:0,conditions:['Rooted','Hidden']}},
+   {id:'E001',key:'2,0',patch:{name:distant,hp:30,max:30,armor:1,move:0,conditions:['Rooted']}}]},hosted);
+ const [owner,peer]=room.pages,errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,weapon}){
+  const W=ascEnemyWorld1074,body=W.S.body(game,hero),match=card=>['H011-006','H011-001'].includes(card.id);
+  return {round:game.round,actions:body.actions,hp:body.hp,hand:body.hand.filter(match).map(card=>({id:card.id,uid:card.uid})),
+   discard:body.discard.filter(match).map(card=>card.uid),weapon:game.equipped[hero].Weapon,gold:game.gold,
+   stock:game.equipmentDecks.Common.filter(id=>id===weapon).length,
+   inventory:game.inventory[hero].filter(item=>item.id===weapon).reduce((total,row)=>total+row.qty,0),
+   quick:game.enemyRules1074?.apprenticeWandCasts1061?.[hero]??null,overloadRound:body.overloadRound??null,
+   enemies:Object.fromEntries(W.all(game).filter(({en})=>en.name.startsWith('Wand witness ')).map(({en})=>
+    [en.name,{hp:en.hp,armor:W.effectiveEnemyArmor(game,en),uid:en.roomEnemyId3301||en.enemyUid1074}]))};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,weapon});
+ const castBolt=async uid=>{
+  const slot=await owner.evaluate(uid=>runtimeHeroState('Malachar').hand.filter(card=>card.id==='H011-001').findIndex(card=>card.uid===uid),uid);
+  expect(slot).toBeGreaterThanOrEqual(0);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Fire Bolt/}).nth(slot).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',visible);
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({gold:100,stock:1,inventory:0,weapon:null,quick:null,actions:6,
+   hand:[{id:inferno,uid:expect.any(String)},{id:fireBolt,uid:expect.any(String)},{id:fireBolt,uid:expect.any(String)}]});
+  await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD080');
+  await owner.locator('#resolveSearch').click();await owner.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
+  await owner.locator('#merchantSearch3351').fill(weapon);
+  expect(await owner.evaluate(({hero,weapon})=>ascMerchantTerrainRules33627.quote(g,hero,weapon),{hero,weapon}))
+   .toMatchObject({listed:40,price:30});
+  await owner.locator('#merchantList .invCard').filter({hasText:weapon}).getByRole('button',{name:'Buy 30',exact:true}).click();
+  await expect.poll(async()=>read(owner,peer?await canonical(peer):undefined)).toMatchObject({gold:70,stock:0,inventory:1});
+  await owner.evaluate(()=>openInventoryScreen('inventory'));
+  const inventory=owner.locator('#inventoryOverlay');
+  await inventory.locator('#inventoryList .invCard').filter({hasText:'Apprentice\'s Wand'}).getByRole('button',{name:'Equip',exact:true}).click();
+  await expect.poll(async()=>read(owner,peer?await canonical(peer):undefined)).toMatchObject({weapon});
+  await inventory.getByRole('button',{name:'Close',exact:true}).click();
+  const ready=await read(owner),base=await owner.evaluate(hero=>extraAttack(hero),hero);
+  expect(ready).toMatchObject({weapon,stock:0,actions:5,quick:null,hand:before.hand});
+  const [paid,firstBolt,secondBolt]=ready.hand;
+  const choice=owner.getByRole('dialog',{name:'Inferno: Arcane Overload',exact:true});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Inferno · 3',exact:true}).click();
+  await expect(choice.getByRole('button',{name:new RegExp('Overload against '+hidden)})).toHaveCount(0);
+  await expect(choice.getByRole('button',{name:new RegExp('Overload against '+distant)})).toHaveCount(0);
+  await choice.getByRole('button',{name:overloaded?new RegExp('^Overload against '+visible):'Cast without Overload'}).click();
+  const hp=(state,name,amount)=>({...state.enemies[name],hp:state.enemies[name].hp-amount});
+  const from=ready.enemies,selected=Number(overloaded)*2;
+  const first={...ready,actions:2,hp:ready.hp-Number(overloaded),hand:[firstBolt,secondBolt],discard:[paid.uid],
+   overloadRound:overloaded?ready.round:ready.overloadRound,quick:{cardId:inferno,cardUid:paid.uid,round:ready.round},
+   enemies:{[visible]:hp(ready,visible,Math.max(1,base+2+1+selected-from[visible].armor)),
+    [hidden]:hp(ready,hidden,Math.max(1,base+2+1-from[hidden].armor)),[distant]:from[distant]}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(first);
+  await reload(room,0,{claimTurn:true});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(first);
+  await castBolt(firstBolt.uid);
+  const sameRound={...first,actions:1,hand:[secondBolt],discard:[paid.uid,firstBolt.uid],
+   enemies:{...first.enemies,[visible]:hp(first,visible,Math.max(1,base+2-first.enemies[visible].armor))}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(sameRound);
+  const round=await finishRound(room);
+  await claim(room,hero);
+  const next=await read(owner),nextBase=await owner.evaluate(hero=>extraAttack(hero),hero);
+  expect(next.round).toBe(round);
+  expect(next.hand).toContainEqual(secondBolt);
+  expect(next.quick?.round).not.toBe(round);
+  await castBolt(secondBolt.uid);
+  const restoredUse={cardId:fireBolt,cardUid:secondBolt.uid,round};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round,actions:next.actions-1,
+   quick:restoredUse,enemies:{[visible]:hp(next,visible,Math.max(1,nextBase+2+1-next.enemies[visible].armor))}});
+  const after=await read(owner);
+  if(peer){
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await read(peer,saved)).toEqual(after);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('eq069-stock-inferno-quick-cast',{body:JSON.stringify({hosted,overloaded,before,base,ready,first,sameRound,next,after}),
+   contentType:'application/json'});
  }finally{await room.close()}
 });
