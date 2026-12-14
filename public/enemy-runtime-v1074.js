@@ -4553,8 +4553,10 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
      game,'Aldric',lanceActivation.id,()=>G()===game&&openActivations.has(en)&&enemyTurns.includes(lanceActivation));
     return;
    }
+   const legacySteelBrace=steelBrace&&!handles(en),healthBefore=en.hp;
    if(localMaul||localVampiric||channel||starter)braceStrike={enemy:en,receipt:null,card:reaction.card,vampiric:localVampiric};
    try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul||localVampiric||channel||starter)braceStrike=null}
+   if(legacySteelBrace)W.legacyBraceSundering1061(game,target,healthBefore,reaction.hitId??null,log);
    log('Brace: Aldric immediately makes a basic Attack against the attacker.');
    if(localMaul)await chooseLocalPhaseMaul1061(game,'Aldric');
   }
@@ -4578,6 +4580,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
   const result=await roomBraceChoice(en,'settle',{cardUid,strike});
   if(result.legacyBrace1061?.targetId!==enemyId||result.legacyBrace1061.afterHp!==enemyHpAfter)
    throw Error('Brace must settle the approved Spiderling Attack.');
+  if(G()===game)applyPhaseSundering1061(game,en,result);
   log('Brace: Aldric immediately makes a basic Attack against the attacker.');
   return;
  }

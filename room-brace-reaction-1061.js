@@ -314,7 +314,13 @@ function settle(g,approved,strike,uses=[],options={}){
   const {enemyId,hitId,enemyHpBefore,enemyHpAfter}=strike||{};
   if(enemyId!==current.enemyId||hitId!==current.hitId||!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>maximum||
      !points(enemyHpAfter)||enemyHpAfter>enemyHpBefore)return {error:'Brace must resolve a Basic against the approved Spiderling.'};
-  return {...unchanged(),legacyBrace1061:{targetId:enemyId,afterHp:enemyHpAfter}};
+  const result={...unchanged(),legacyBrace1061:{targetId:enemyId,afterHp:enemyHpAfter}};
+  if(!World.steelBattleAxe(g,hero)||enemyHpAfter>=Number(target.en.hp))return result;
+  const trial=structuredClone(g),replayed=World.find(trial,enemyId,false);
+  for(const prior of options.priorSteelDamage||[])World.rememberSteelDamage(trial,prior);
+  replayed.en.hp=enemyHpAfter;
+  const sundering=World.legacyBraceSundering1061(trial,replayed,target.en.hp,`${hitId}:brace-counter`);
+  return sundering?{...result,sunderingBlow:sundering}:result;
  }
  if(current.arcaneBallistaCopy||approved.arcaneBallistaCopy||strike?.attack?.arcaneBallista1061)
   return settleArcaneBallista(g,approved,current,strike,options);

@@ -22317,13 +22317,20 @@ for(const evasive of [false,true])test(evasive?'H002-007 authenticates Evasive M
  verify((await resumed.canonical()).data.game);
 });
 
-test('H001-010 room Spiderling Brace belongs to Aldric and commits the same paid card and attacker',async()=>{
+for(const axe of [false,true])test(axe?
+ 'EQ015 authenticated legacy Spiderling Brace preserves the lethal first Sundering Blow use':
+ 'H001-010 room Spiderling Brace belongs to Aldric and commits the same paid card and attacker',async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
  const card={id:'H001-010',uid:'hosted-spiderling-brace',name:'Brace',cost:2,speed:'Reaction'};
  const {a:worker,b:owner,name}=await room('E023',{setup(g,mother){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[mother];g.lyra.x=2;
   g.heroHand=[card];g.conditions=['Vulnerable','Cracked Armor'];
+  if(axe){
+   (g.equipped.Aldric??={}).Weapon='EQ015';
+   g.activeEncounter320={id:'EN001',token:'steel-spider-brood'};
+   mother.encounterToken='steel-spider-brood';
+  }
   W.activationStart(g,mother);
  }});
  assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
@@ -22367,9 +22374,16 @@ test('H001-010 room Spiderling Brace belongs to Aldric and commits the same paid
  assert.equal(counter.data.responderRole,'Aldric');
  assert.deepEqual(counter.data.options.map(option=>option.id),['counter','decline']);
  assert.equal((await choose('SPIDERLING-BRACE-COUNTER','counter')).optionId,'counter');
- const strike={enemyId:sourceUid,hitId,enemyHpBefore:2,enemyHpAfter:1};
+ const strike={enemyId:sourceUid,hitId,enemyHpBefore:2,enemyHpAfter:axe?0:1};
  assert.equal((await ask('SPIDERLING-OTHER-ATTACKER',{braceStage:'settle',strike:{...strike,enemyId:'wrong-spider'}})).type,'ENEMY_CHOICE_REJECTED1074');
- assert.equal((await ask('SPIDERLING-BRACE-SETTLE',{braceStage:'settle',strike})).data.legacyBrace1061.afterHp,1);
+ const settled=(await ask('SPIDERLING-BRACE-SETTLE',{braceStage:'settle',strike})).data;
+ assert.equal(settled.legacyBrace1061?.afterHp,strike.enemyHpAfter);
+ if(axe){
+  const encounter=require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,{encounterToken:source.en.encounterToken});
+  assert.ok(encounter);
+  assert.deepEqual(settled.sunderingBlow,{encounter,hero:'Aldric',enemyId:sourceUid,
+   eventId:`${hitId}:brace-counter`,applied:false});
+ }else assert.equal(settled.sunderingBlow,undefined);
  const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);game.tiles['0,0'].enemies.push(source.en);
@@ -22377,7 +22391,12 @@ test('H001-010 room Spiderling Brace belongs to Aldric and commits the same paid
  assert.match((await commit()).data.reason,/played Brace must enter his discard/);
  Object.assign(game,{heroHand:[],heroDiscard:[card]});
  assert.match((await commit()).data.reason,/include the approved Brace damage/);
- source.en.hp=1;game.actions=2;
+ source.en.hp=strike.enemyHpAfter;
+ if(axe){
+  game.tiles['0,0'].enemies=game.tiles['0,0'].enemies.filter(enemy=>enemy!==source.en);
+  W.rememberSteelDamage(game,settled);
+ }
+ game.actions=2;
  assert.match((await commit()).data.reason,/two saved general Actions/);
  game.actions=1;
  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
@@ -22390,7 +22409,14 @@ test('H001-010 room Spiderling Brace belongs to Aldric and commits the same paid
  const resumed=await connect(name,'Aldric');await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  const after=(await resumed.canonical()).data.game;
  assert.equal(after.hp,9);assert.deepEqual(after.heroDiscard,[card]);assert.equal(after.heroHand.length,0);
- assert.equal(W.find(after,sourceUid).key,'0,0');assert.equal(W.find(after,sourceUid).en.hp,1);
+ if(axe){
+  assert.equal(W.find(after,sourceUid),null);
+  const {encounter,...receipt}=settled.sunderingBlow;
+  assert.deepEqual(after[W.steelBattleAxeField].uses,{[encounter]:receipt});
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game[W.steelBattleAxeField],after[W.steelBattleAxeField]);
+ }else{
+  assert.equal(W.find(after,sourceUid).key,'0,0');assert.equal(W.find(after,sourceUid).en.hp,1);
+ }
 });
 
 for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey] of [
