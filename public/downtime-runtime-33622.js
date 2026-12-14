@@ -18,7 +18,7 @@ const forge=()=>window.ascMasterworksForge1061;
 const preparationEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()&&!!research();
 const villageServicesEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()?.villageServiceState;
 const preparationNames={DT01:'Reconnaissance',DT04:'Blueprint Research',DT05:'Gathering',DT09:'Salvaging'};
-const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','CLERIC_RESURRECTION_1061','VILLAGE_SERVICES','MASTERWORKS_INSTALL','MASTERWORKS_STRIP','QUEST_BOARD_TURN_IN_1061'];
+const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','CLERIC_RESURRECTION_1061','VILLAGE_SERVICES','MASTERWORKS_INSTALL','MASTERWORKS_STRIP','QUEST_BOARD_TURN_IN_1061','BUY_NIGHT_MARKET_LOOT_1061'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 // mpMode defaults to 'remote' even in a new solo adventure. A room is the
 // session discriminator: explicit disconnect clears it, unexpected socket close
@@ -93,6 +93,10 @@ function announce(hero,type,profession,result={}){
   const removed=result.removedConditions||[];
   const message=result.service==='recover'?(`Recovered ${result.healed} Health.`+(removed.length?` Removed ${removed.join(', ')}.`:'')):`Removed ${removed.join(', ')}.`;
   notice('Stonebrook Village Services',message);
+ }else if(type==='NightMarket'){
+  const message=`${name(hero)} buys ${result.name} for ${result.price} Party Gold.`;
+  if(typeof log==='function')log(`Night Market: ${message}`);
+  notice('Night Market purchase complete',message);
  }else if(type==='GoblinBannerScrap'){
   if(typeof log==='function')log(`Stonebrook Quest Board: ${name(hero)} turns in one Goblin Banner Scrap. +1 General Reputation.`);
  }else if(type==='Craft'){
@@ -163,7 +167,7 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
    const result=receipts[entry.id]?.result;
    if(result)finish(entry,result);
    else if(confirmed){
-    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',STRIP_CRAFTED_UPGRADE:'The rune was not removed. Confirm the item again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',CLERIC_RESURRECTION_1061:'The room could not confirm the resurrection. Check the party state.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.',QUEST_BOARD_TURN_IN_1061:'The room did not confirm the Quest Board turn-in. Review the current offer.'};
+    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',STRIP_CRAFTED_UPGRADE:'The rune was not removed. Confirm the item again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',CLERIC_RESURRECTION_1061:'The room could not confirm the resurrection. Check the party state.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.',QUEST_BOARD_TURN_IN_1061:'The room did not confirm the Quest Board turn-in. Review the current offer.',BUY_NIGHT_MARKET_LOOT_1061:'The room did not confirm the Night Market purchase. Review the current offer.'};
     finish(entry,{error:messages[entry.op]});
    }
    continue;
@@ -228,6 +232,27 @@ async function prepare(hero,type,{token,sourceId,materialId,quantity,blueprintId
  if(result.error)return fail(result.error);
  announce(hero,type,'',result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
+ return result;
+}
+async function buyNightMarket(hero,quoted){
+ resetRoom();
+ const game=G(),rules=window.ascDowntimeResourceRules33622;
+ if(!rules||typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Buy with your own Hero.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ const quote=rules.nightMarketQuote(game,hero);
+ if(quote.error)return fail(quote.error);
+ if(quoted?.token!==quote.token||quoted.price!==quote.price)return fail('The Night Market offer changed. Review the current purchase.');
+ const {token,price}=quote,choice={token,quotedPrice:price};
+ const {op,type,itemId}=rules.nightMarket;
+ if(remoteMode()){
+  if(!connected())return fail('Reconnect to the party before buying.');
+  const authority=window.ascendance3312?.(),baseResourceSeq=Number(authority?.resourceSeq);
+  if(!Number.isSafeInteger(baseResourceSeq)||inventoryPending(authority))return fail('Wait for the current inventory changes before buying.');
+  return request(hero,type,'',{op,itemId,baseResourceSeq,...choice});
+ }
+ const result=rules.buyNightMarket(game,hero,choice);
+ if(result.error)return fail(result.error);
+ announce(hero,type,'',result);redraw();
  return result;
 }
 async function requestEpitaph(hero,{token,receiptKey,text}={}){
@@ -712,7 +737,7 @@ function install(){
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,requestClericResurrection,turnInBannerScrap,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,buyNightMarket,requestEpitaph,requestStashAllocation,requestClericResurrection,turnInBannerScrap,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

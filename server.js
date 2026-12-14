@@ -10724,6 +10724,11 @@ function typedDowntime1061(op,type,cmd,token){
    return {apply:masterworksRemembrance1061.editEpitaph,choice:{token,receiptKey:cmd.receiptKey,text:cmd.text}};
   case 'STASH_ALLOCATE/STASH':
    return {apply:partyStashAllocation1061.allocate,choice:{token,stashId:cmd.stashId,quantity:cmd.quantity}};
+  case downtimeResources33622.nightMarket.op+'/'+downtimeResources33622.nightMarket.type:
+   if(cmd.itemId!==downtimeResources33622.nightMarket.itemId||!Number.isSafeInteger(cmd.quotedPrice)||
+      !Number.isSafeInteger(cmd.baseResourceSeq))return null;
+   return {apply:downtimeResources33622.buyNightMarket,choice:{token,quotedPrice:cmd.quotedPrice,
+    baseResourceSeq:cmd.baseResourceSeq}};
   case 'VILLAGE_SERVICES/StonebrookRecovery':
    if(!['recover','cleanse'].includes(cmd.service))return null;
    return {apply:masterworksPreparation1061.useVillageService,choice:{token,service:cmd.service}};
@@ -14406,12 +14411,14 @@ wss.on('connection',ws=>{
    const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE'||runeStrip,modern=masterworksDowntimeCapability1061.enabled(g);
    const resurrection=op===clericResurrection1061.op;
    const bannerTurnIn=op===masterworksPreparation1061.bannerTurnInOp;
+   const nightMarketPurchase=op===downtimeResources33622.nightMarket.op;
+   if(nightMarketPurchase&&(!ws.joinReady||!r.clients.has(ws))){reject('Join the active party before buying from the Night Market.');return}
    if(resurrection&&(!ws.joinReady||!r.clients.has(ws)||cmd.questEpoch33626!==questEpoch33626(r))){
     reject('The Quest changed. Refresh the current Cleric service.');return;
    }
    if(bannerTurnIn&&(!ws.joinReady||!r.clients.has(ws))){reject('Join the active party before using the Quest Board.');return}
    const clericStash=op==='STASH_ALLOCATE'&&partyStashAllocation1061.enabled(g);
-   const typed=!legacy&&(modern||resurrection||clericStash||bannerTurnIn)?typedDowntime1061(op,type,cmd,token):null;
+   const typed=!legacy&&(modern||resurrection||clericStash||bannerTurnIn||nightMarketPurchase)?typedDowntime1061(op,type,cmd,token):null;
    if(!legacy&&!typed){
     reject(op==='PREPARATION'?'Choose an authorized preparation activity.':'Choose an authorized Downtime operation.');return;
    }
@@ -14476,6 +14483,7 @@ wss.on('connection',ws=>{
     applyTurnAuthorityToGame3300(r,next);
     r.goldContext1067={source:'Cleric service',hero,cardId:result.serviceId,detail:'Resurrect '+returned};
    }
+   if(nightMarketPurchase)r.goldContext1067={source:'Merchant purchase',hero,cardId:result.itemId,detail:result.name};
    r.resourceSeq3310++;
    next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...next.resourceAuthority3310};
    r.latestState=next;r.revision=(r.revision||0)+1;

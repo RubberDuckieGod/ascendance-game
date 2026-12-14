@@ -325,6 +325,6 @@ function gather(g,hero,choice,{canGatherAt}={}){
  return {...result,sourceId,materialId,quantity};
 }
 
-return {preparationKey,runeChapelAccessKey,rememberRuneChapelVisit,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,
+return {preparationKey,runeChapelAccessKey,rememberRuneChapelVisit,token,previousAttempt,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,
  bannerTurnInOp,bannerTurnInType,questBoardBannerOffer,turnInBannerScrap,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
 });
