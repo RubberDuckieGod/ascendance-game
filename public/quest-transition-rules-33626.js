@@ -702,7 +702,27 @@ const finishDrownedTideDefeat=(game,options)=>finishCampaignFinaleDefeat(game,dr
 const validateDrownedTideOutcome=(before,after,options)=>validateCampaignFinaleOutcome(before,after,drownedTideDefeat,options);
 const finishFallenSunDefeat=(game,options)=>finishCampaignFinaleDefeat(game,fallenSunDefeat,options);
 const validateFallenSunOutcome=(before,after,options)=>validateCampaignFinaleOutcome(before,after,fallenSunDefeat,options);
+function applyWE001OpeningInspiration(before,game){
+ const prior=before?.campaign,c=game.campaign,quest=c.currentQuest;
+ if(prior?.activeEvent!=='WE002'||prior.downtime!==true||c.activeEvent!=='WE002'||c.downtime||
+  !['Q004','Q005','Q006'].includes(quest)||(prior.history||[]).some(attempt=>attempt.event==='WE002'))return;
+ const receipt=prior.we001OpeningInspiration1061;
+ // A save between chapters from before this benefit had a receipt can still
+ // earn it, but only if the old all-three settlement is recorded.
+ const legacy=!receipt&&Number(prior.day)===1&&['Q001','Q002','Q003'].every(id=>prior.questStatus?.[id]==='Completed')&&
+  (prior.effects||[]).includes('WE001: +1 Party Morale.');
+ if(receipt?.state!=='pending'&&!legacy||c.we001OpeningInspiration1061?.state==='applied')return;
+ const rules=statusRules(),heroes=party(game).filter(hero=>Number(body(game,hero)?.hp)>0);
+ for(const hero of heroes){
+  const target=body(game,hero),wasPresent=rules.has(target,'Inspired');
+  if(!wasPresent)(target.conditions??=[]).push('Inspired');
+  rules.recordTemporaryApplication(target,'Inspired',{source:'WE001',round:1,wasPresent,
+   duration:'Until the end of your turn.'});
+ }
+ c.we001OpeningInspiration1061={state:'applied',quest,heroes};
+}
 function applyOpeningStatuses(before,game){
+ applyWE001OpeningInspiration(before,game);
  const quest=game.campaign.currentQuest;
  let status=null;
  if(quest==='Q024'&&veiledSanctumSetup(before).temple)status='Guarded';

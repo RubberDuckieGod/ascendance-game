@@ -8,7 +8,10 @@ function fixture(){
 test('World Event canonical advance keeps Downtime and old board, awards living-Hero WE001 XP once, and increments the Quest epoch',()=>{
  const {g,cmd,options}=fixture(),untouched=structuredClone(g),out=rules.advance(g,cmd,options);assert.equal(out.error,undefined);assert.deepEqual(g,untouched);
  assert.deepEqual(out.game.tiles,g.tiles);assert.deepEqual(out.game.pool,g.pool);assert.equal(out.game.round,10);assert.deepEqual(out.game.campaign.history,g.campaign.history);assert.equal(out.game.campaign.currentQuest,'Q004');assert.equal(out.game.campaign.activeEvent,'WE002');assert.equal(out.game.campaign.day,1);assert.equal(out.game.campaign.downtime,true);assert.equal(out.game.gold,37);assert.equal(out.game.reputation,4);assert.equal(out.game.xp.Rowan,250);assert.equal(out.game.xp.Lyra,300);assert.equal(out.game.questTransitionAuthority33626.epoch,4);assert.deepEqual(out.game.questTransitionAuthority33626.commands,g.questTransitionAuthority33626.commands);
- assert.ok(out.game.campaign.effects.includes('WE001: +1 Party Morale.'));assert.ok(out.game.campaign.effects.includes('WE001: remove one Goblin Scout from Q004.'));
+ assert.deepEqual(out.game.campaign.we001OpeningInspiration1061,{state:'pending'});
+ assert.ok(out.game.campaign.effects.some(effect=>effect.startsWith('WE001: Inspired begins')));
+ assert.ok(!out.game.campaign.effects.some(effect=>effect.includes('Party Morale')));
+ assert.ok(out.game.campaign.effects.includes('WE001: remove one Goblin Scout from Q004.'));
  const repeat=rules.advance(out.game,cmd,{...options,revision:8});assert.equal(repeat.duplicate,true);assert.deepEqual(repeat.receipt,out.receipt);assert.equal(out.game.xp.Rowan,250);assert.equal(out.game.questTransitionAuthority33626.epoch,4);
 });
 test('World Event authorization rejects stale revision/event/Quest/epoch, foreign actor, forged host and unfinished Quest without mutating input',()=>{
@@ -117,4 +120,78 @@ test('WE005 General Reputation loss requires a genuine expired day and respects 
   assert.deepEqual(solo.campaign.effects,advanced.game.campaign.effects);
   assert.deepEqual(solo.campaign.questStatus, Object.fromEntries(Object.keys(scenario.questStatus).map(id=>[id,advanced.game.campaign.questStatus[id]])));
  }
+});
+
+test('WE001 grants Inspired after the first WE002 Quest setup and expires only that source at each Hero turn end',()=>{
+ const quests=require('../public/quest-transition-rules-33626.js'),S=require('../public/status-rules-33627.js');
+ const {g,cmd,options}=fixture();
+ const advanced=rules.advance(g,cmd,options);
+ assert.ok(advanced.game,advanced.error);
+ const before=advanced.game;
+ assert.deepEqual(before.campaign.we001OpeningInspiration1061,{state:'pending'});
+ assert.ok(!S.has(before.heroRuntimeStates.Rowan,'Inspired'));
+ for(const id of ['Q004','Q005','Q006']){
+  const opening=structuredClone(before),rowan=opening.heroRuntimeStates.Rowan,lyra=opening.lyra;
+  Object.assign(opening.campaign,{currentQuest:id,downtime:false});
+  opening.round=1;lyra.hp=8;
+  // Solo setup can already have started the selected Hero before adding the reward.
+  rowan.statusActivation33627={start:'rowan-first'};
+  lyra.statusActivation33627={start:'lyra-first'};
+  rowan.conditions=['Inspired'];
+  S.recordApplication(rowan,'Inspired',{source:'existing-source',round:1,duration:'Until removed.'});
+  quests.applyOpeningStatuses(before,opening);
+  assert.deepEqual(opening.campaign.we001OpeningInspiration1061,{state:'applied',quest:id,heroes:['Rowan','Lyra']});
+  assert.deepEqual(rowan.statusDurations33628.Inspired.sources.map(source=>source.source),['existing-source','WE001']);
+  assert.deepEqual(lyra.statusDurations33628.Inspired.sources.map(source=>source.source),['WE001']);
+  const saved=JSON.parse(JSON.stringify(opening));
+  const a=saved.heroRuntimeStates.Rowan,b=saved.lyra;
+  S.end(a,{token:'rowan-first',round:1});
+  assert.ok(S.has(a,'Inspired'));
+  assert.deepEqual(a.statusDurations33628.Inspired.sources.map(source=>source.source),['existing-source']);
+  assert.ok(S.has(b,'Inspired'));
+  S.end(b,{token:'lyra-first',round:1});
+  assert.ok(!S.has(b,'Inspired'));
+  quests.applyOpeningStatuses(before,saved);
+  assert.ok(!S.has(b,'Inspired'));
+  const later=structuredClone(saved),laterBefore=structuredClone(saved);
+  laterBefore.campaign.downtime=true;
+  laterBefore.campaign.history.push({event:'WE002',quest:id,outcome:'Completed',day:1});
+  later.campaign.currentQuest=id==='Q005'?'Q006':'Q005';
+  quests.applyOpeningStatuses(laterBefore,later);
+  assert.ok(!S.has(later.lyra,'Inspired'));
+  assert.deepEqual(later.campaign.we001OpeningInspiration1061,saved.campaign.we001OpeningInspiration1061);
+ }
+});
+
+test('WE001 Inspired migrates only a recorded pre-opening legacy settlement and rejects stale room receipt rewrites',()=>{
+ const quests=require('../public/quest-transition-rules-33626.js'),S=require('../public/status-rules-33627.js');
+ const {g,cmd,options}=fixture(),advanced=rules.advance(g,cmd,options);
+ const before=advanced.game,stale=structuredClone(before);
+ delete stale.campaign.we001OpeningInspiration1061;
+ rules.preserveWE001OpeningInspiration(before,stale);
+ assert.deepEqual(stale.campaign.we001OpeningInspiration1061,{state:'pending'});
+ const unearned=structuredClone(before);
+ delete unearned.campaign.we001OpeningInspiration1061;
+ unearned.campaign.questStatus.Q003='Available';
+ const forged=structuredClone(before);
+ rules.preserveWE001OpeningInspiration(unearned,forged);
+ assert.equal(forged.campaign.we001OpeningInspiration1061,undefined);
+ forged.campaign.downtime=false;
+ quests.applyOpeningStatuses(unearned,forged);
+ assert.ok(!S.has(forged.heroRuntimeStates.Rowan,'Inspired'));
+ for(const alreadyStarted of [false,true]){
+  const old=structuredClone(before);
+  delete old.campaign.we001OpeningInspiration1061;
+  old.campaign.effects=['WE001: +1 Party Morale.'];
+  if(alreadyStarted)old.campaign.history.push({event:'WE002',quest:'Q006',outcome:'Failed',day:1});
+  const opening=structuredClone(old);
+  opening.campaign.downtime=false;
+  quests.applyOpeningStatuses(old,opening);
+  assert.equal(S.has(opening.heroRuntimeStates.Rowan,'Inspired'),!alreadyStarted);
+  assert.ok(!S.has(opening.lyra,'Inspired')); // Lyra is still at zero Health in this setup control.
+ }
+ const phase=structuredClone(before);
+ delete phase.campaign.we001OpeningInspiration1061;
+ rules.preserveWE001OpeningInspiration(g,phase,{phaseResult:true});
+ assert.deepEqual(phase.campaign.we001OpeningInspiration1061,{state:'pending'});
 });

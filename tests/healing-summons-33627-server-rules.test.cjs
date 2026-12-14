@@ -317,7 +317,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.dancingFootwork)setupDancingFootwork1061(game,options.dancingFootwork);if(options.miraShot)miraShotFixture(game);if(options.mechanicalTrap)mechanicalTrapFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.warpath)setupWarpath1061(game,options.warpath);if(options.dancingFootwork)setupDancingFootwork1061(game,options.dancingFootwork);if(options.miraShot)miraShotFixture(game);if(options.mechanicalTrap)mechanicalTrapFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -3714,4 +3714,110 @@ for(const crossing of ['first','second'])test(
   console.log(JSON.stringify({cardId,cardUid,crossing,before,first,final,firstCost:paid.data.result.cost,
    secondCost:second.data.result.cost,activation:rejoined.activationSeq,linkedTurnOnRejoin:true,rollbacks:2}));
  }finally{joined?.close();await r.close()}
+});
+
+function setupWarpath1061(game,mode){
+ const actor='Garruk',from=game.tiles['0,0'],to=game.tiles['1,0'];
+ Object.assign(game.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'}});
+ game.activeHero=actor;game.partyHeroes=[actor,'Aldric'];game.hero={x:0,y:0};
+ game.levels[actor]=1;game.inventory[actor]=[];game.equipped[actor]={Accessory:[]};
+ const copy=uid=>({id:'H012-015',uid,name:'Warpath',cost:1,category:'Movement',speed:'Action'});
+ game.heroRuntimeStates[actor]={x:0,y:0,hp:12,maxHp:12,actions:3,conditions:[],discard:[],
+  hand:[copy('first-held-warpath'),copy('exact-warpath')],deck:[{id:'H012-001',uid:'opening-savage-chop',
+   name:'Savage Chop',cost:1,category:'Attack',speed:'Action'}]};
+ Object.assign(from,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  edges:{N:true,E:true,W:true},rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
+ Object.assign(to,{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],
+  edges:{N:true,E:true,W:true},visited:false});
+ const cave={id:'SD058',uid:'warpath-physical-cave-in',name:'Cave-In',elig:['Cave','Mine'],
+  text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'};
+ if(mode==='attack'){
+  from.searchCount=1;from.rubbleSearch=true;game.partySearchDiscard1058=[cave];
+  to.enemies=[{id:'E001',name:'Goblin Raider',hp:15,maxHp:15,armor:1,conditions:[]}];
+ }else game.searchDeck=[cave];
+}
+
+for(const mode of ['attack','clear'])test(`H012-015 hosted Q010 Warpath preserves paid move and ${mode==='attack'?'one committed Attack bonus':'unboosted empty-site entry'}`,
+ {timeout:30000},async()=>{
+ const rules=require('../public/healing-summons-rules-33627.js'),A=require('../public/enemy-hero-attack-v1074.js');
+ const actor='Garruk',cardId='H012-015',cardUid='exact-warpath',r=await room({warpath:mode});
+ const file=path.join(r.dir,r.name+'.json'),read=async peer=>(await peer.canonical()).data.game;
+ const view=g=>{const u=g.heroRuntimeStates[actor],origin=g.tiles['0,0'],dest=g.tiles['1,0'];
+  return {x:u.x,actions:u.actions,hand:uids(u.hand),discard:uids(u.discard),rubble:!!origin.rubbleSearch,
+   weak:!!origin.rubble1058,traits:origin.traits,search:uids(g.partySearchDiscard1058||[]),hp:dest.enemies[0]?.hp??null,
+   entry:g.healingEntries33627?.[actor]??null,warpath:g.warpath1061??null};};
+ const disk=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const play=(peer,id,extra={})=>peer.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid,tileKey:'1,0',...extra});
+ let resumed;
+ try{
+  const initial=view(await read(r.a));
+  assert.deepEqual(initial.hand,['first-held-warpath',cardUid,'opening-savage-chop']);
+  if(mode==='clear'){
+   const draw=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD058']});
+   assert.equal(draw.data.result.pending.card.uid,'warpath-physical-cave-in');
+   const search=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+   assert.equal(search.data.result.caveInSearch1061,'Abandoned Mine',search.data.reason);
+  }
+  const before=view(await read(r.b));
+  assert.deepEqual([before.actions,before.rubble,before.weak,before.search],
+   [mode==='attack'?3:2,true,true,['warpath-physical-cave-in']]);
+  assert.equal((await play(r.b,'wrong-warpath-owner')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await play(r.a,'wrong-warpath-copy',{cardUid:'other-physical-copy'})).data.reason,/actual Warpath/);
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await play(r.a,'paid-warpath')).data.reason,/movement card could not be saved/)}
+  finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(view(await read(r.b)),before);
+  assert.deepEqual(disk(),before);
+  const played=await play(r.a,'paid-warpath');
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  assert.deepEqual([played.data.result.cardUid,played.data.result.cost],[cardUid,2]);
+  assert.equal((await play(r.a,'paid-warpath')).data.duplicate,true);
+  const moved=view(await read(r.b));
+  assert.deepEqual(moved,{...before,x:1,actions:before.actions-2,hand:['first-held-warpath','opening-savage-chop'],
+   discard:[cardUid],rubble:false,weak:false,traits:['Underground','Mine'],entry:played.data.result.entryReceipt,warpath:moved.warpath});
+  assert.deepEqual(disk(),moved);
+  const token=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(r.p,r.name,actor);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(view(await read(resumed)),moved);
+  let end;
+  if(mode==='clear'){
+   assert.equal(moved.warpath,null);
+   assert.equal(moved.entry.warpathCardUid1061,cardUid);
+   assert.equal((await resumed.turn()).turnHero,actor);
+   const entry=await resumed.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',
+    {id:'complete-warpath-entry',tileKey:'1,0',entryId:moved.entry.id});
+   assert.equal(entry.type,'MECHANICS_COMMAND_ACK',entry.data.reason);
+   end={...moved,entry:null};
+  }else{
+   assert.deepEqual(moved.warpath.cardUids,[cardUid]);
+   assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   assert.deepEqual(rules.warpathReceipt1061(await read(resumed),actor),moved.warpath);
+   const paid=await resumed.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'});
+   assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+   const current=await read(resumed),target=current.tiles['1,0'].enemies[0],enemyId=target.roomEnemyId3301;
+   const baseline=clone(current);delete baseline.warpath1061;
+   const withoutBonus=A.resolve(baseline,actor,{key:'1,0'},{enemy:target}).attackValue-target.armor;
+   const minimum=1,incoming=Math.max(minimum,withoutBonus),damage=Math.max(minimum,withoutBonus+1);
+   const command={id:'warpath-first-attack',sourceHash1074:require('../public/enemy-world-v1074.js').C.source.sha256,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+    enemyId,incoming,afterDamage:damage,beforeState:target.enemyState1074,
+    attack:{isAttack:true,attackerKind:'hero',attackerId:actor,melee:true,ranged:false,
+     eventId:'warpath-first-hit',equipmentCard1061:'BASIC',warpath1061:{...moved.warpath,minimum,withoutBonus}},
+   }]};
+   const forged=clone(command);forged.id='wrong-warpath-attack-copy';forged.enemyEvents1074[0].attack.warpath1061.cardUids=['first-held-warpath'];
+   assert.match((await resumed.rpc('COMBAT_COMMAND','',forged)).data.reason,/exact paid card/);
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await resumed.rpc('COMBAT_COMMAND','',command)).data.reason,/could not be saved/)}
+   finally{fs.rmdirSync(file+'.tmp')}
+   assert.deepEqual(view(await read(r.b)),{...moved,actions:0});
+   const committed=await resumed.rpc('COMBAT_COMMAND','',command);
+   assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+   assert.equal((await resumed.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+   end={...moved,actions:0,hp:moved.hp-damage,warpath:null};
+  }
+  for(const peer of [resumed,r.b])assert.deepEqual(view(await read(peer)),end);
+  assert.deepEqual(disk(),end);
+  console.log(JSON.stringify({cardId,cardUid,mode,before,moved,end}));
+ }finally{resumed?.close();await r.close()}
 });

@@ -198,12 +198,12 @@ for(const crossing of ['first','second'])test(`H008-016 direct Dancing Footwork 
  assert.deepEqual([first.cardUid,first.cost,first.tileKey],[danceUid,1+firstTax,'1,0']);
  assert.equal(first.entryReceipt,null);
  assert.equal(!!mine.rubbleSearch,crossing==='second');
- assert.equal(rules.secondMoveCardSettlementPending1061(g,danceHero),true);
+ assert.equal(rules.moveCardSettlementPending1061(g,danceHero),true);
  const saved=JSON.parse(JSON.stringify(g));
  assert.deepEqual(custody(saved),[1-firstTax,1,0,[],[danceUid]]);
  const [q]=rules.passiveChoices(saved,danceHero);
  assert.equal(q.type,'dancingFootworkSecond1061');
- assert.equal(rules.secondMoveCardSettlementPending1061(saved,danceHero),true);
+ assert.equal(rules.moveCardSettlementPending1061(saved,danceHero),true);
  assert.deepEqual(rules.ordinaryFreeMoves1061(saved,danceHero),[]);
  const moves=rules.secondMoveCardDestinations1061(saved,danceHero,q);
  assert.deepEqual(moves.map(m=>[m.key,m.cost]),[['0,0',1-firstTax],['2,0',1-firstTax]]);
@@ -217,14 +217,14 @@ for(const crossing of ['first','second'])test(`H008-016 direct Dancing Footwork 
  const second=danceNext(saved,q,'2,0');
  assert.deepEqual([second.cost,second.tileKey],[1-firstTax,'2,0']);
  assert.equal(second.entryReceipt.dancingFootworkCardUid1061,danceUid);
- assert.equal(rules.secondMoveCardSettlementPending1061(saved,danceHero),true);
+ assert.equal(rules.moveCardSettlementPending1061(saved,danceHero),true);
  assert.deepEqual(custody(saved),[0,2,0,[],[danceUid]]);
  assert.equal(saved.tiles[mineKey].rubbleSearch,undefined);
  assert.equal(saved.tiles[mineKey].rubble1058,undefined);
  assert.deepEqual(saved.tiles[mineKey].traits,['Underground','Mine']);
  assert.deepEqual(['0,0','1,0'].map(k=>saved.tiles[k].enemies[0].hp),[5,5]);
  assert.equal(finishDanceEntry(saved,second).completed,true);
- assert.equal(rules.secondMoveCardSettlementPending1061(saved,danceHero),false);
+ assert.equal(rules.moveCardSettlementPending1061(saved,danceHero),false);
  assert.match(danceNext(saved,q,'0,0').error,/current/);
 });
 
@@ -245,4 +245,77 @@ test('H008-016 direct Dancing Footwork still requires paid open revealed general
  assert.match(dance(g).error,/legal connected revealed/);
  assert.deepEqual(custody(g),[2,0,0,[danceUid],[]]);
  assert.equal(origin.rubbleSearch,true);
+});
+
+const warpathHero='Garruk',warpathId='H012-015',warpathUid='warpath-1';
+function warpathFixture({actions=2,occupied=true}={}){
+ const g=fixture(warpathHero,'H011-013',{actions}),origin=g.tiles['0,0'],dest=g.tiles['1,0'];
+ g.heroRuntimeStates[warpathHero].hand=['warpath-0',warpathUid].map(uid=>({
+  id:warpathId,uid,name:'Warpath',category:'Movement',speed:'Action',cost:1}));
+ Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004'});
+ Object.assign(origin,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  rubbleSearch:true,rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,enemies:[]});
+ Object.assign(dest,{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],
+  enemies:[{id:'E001',name:'Goblin Raider',hp:occupied?6:0,armor:1,conditions:[]}]});
+ return g;
+}
+const warpath=(g,args={})=>rules.playCard(g,warpathHero,{cardId:warpathId,cardUid:warpathUid,tileKey:'1,0',...args},
+ {commandId:'paid-warpath'});
+
+test('H012-015 direct Warpath spends one physical copy and adds one to its next Attack this turn',()=>{
+ const attack=require('../public/enemy-hero-attack-v1074.js');
+ const world=require('../public/enemy-world-v1074.js');
+ const g=warpathFixture(),moved=warpath(g);
+ assert.equal(moved.error,undefined,moved.error);
+ assert.deepEqual([moved.cardUid,moved.cost,moved.tileKey],[warpathUid,2,'1,0']);
+ assert.deepEqual(custody(g),[0,1,0,['warpath-0'],[warpathUid]]);
+ assert.deepEqual(g.tiles['0,0'].traits,['Underground','Mine']);
+ assert.equal(g.tiles['0,0'].rubbleSearch,undefined);
+ assert.equal(g.tiles['0,0'].rubble1058,undefined);
+ assert.equal(g.healingPassiveChoices33627?.Garruk,undefined);
+ const restored=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(rules.warpathReceipt1061(restored,warpathHero)?.cardUids,[warpathUid]);
+ const otherTurn=structuredClone(restored);otherTurn.activeHero='Aldric';
+ assert.equal(rules.takeWarpath1061(otherTurn,warpathHero),0);
+ const stale=structuredClone(restored);world.heroEnd(stale,warpathHero);
+ assert.equal(stale.warpath1061,undefined);
+ const next=structuredClone(restored);next.round++;
+ assert.equal(rules.takeWarpath1061(next,warpathHero),0);
+ const target=restored.tiles['1,0'].enemies[0],pick={key:'1,0'};
+ const first=attack.resolve(restored,warpathHero,pick,{enemy:target});
+ const second=attack.resolve(restored,warpathHero,pick,{enemy:target});
+ assert.equal(first.attackValue,second.attackValue+1);
+ assert.equal(restored.warpath1061,undefined);
+ assert.deepEqual(custody(restored),[0,1,0,['warpath-0'],[warpathUid]]);
+});
+
+test('H012-015 direct Warpath grants no bonus at an empty site and keeps paid First Visit custody',()=>{
+ const g=warpathFixture({occupied:false}),moved=warpath(g);
+ assert.equal(moved.error,undefined,moved.error);
+ assert.deepEqual([moved.cost,moved.entryReceipt.warpathCardUid1061],[2,warpathUid]);
+ assert.equal(rules.warpathReceipt1061(g,warpathHero),null);
+ assert.equal(rules.moveCardSettlementPending1061(g,warpathHero),true);
+ assert.equal(rules.completeEntry(g,warpathHero,{tileKey:'1,0',entryId:moved.entryReceipt.id}).completed,true);
+ assert.equal(rules.moveCardSettlementPending1061(g,warpathHero),false);
+});
+
+test('H012-015 direct Warpath requires enough general Actions and an open reciprocal Move out of Engagement',()=>{
+ const g=warpathFixture({actions:1}),unit=g.heroRuntimeStates[warpathHero],from=g.tiles['0,0'],to=g.tiles['1,0'];
+ assert.match(warpath(g).error,/full movement costs/);
+ unit.actions=2;unit.attackOnlyActions=1;
+ assert.match(warpath(g).error,/full movement costs/);
+ unit.attackOnlyActions=0;
+ assert.match(warpath(g,{cardUid:'wrong-warpath'}).error,/actual Warpath/);
+ assert.match(warpath(g,{tileKey:'2,0'}).error,/legal connected/);
+ from.enemies=[{id:'E001',hp:5}];
+ assert.match(warpath(g).error,/legal connected/);
+ from.enemies=[];from.edges.E={open:true,blocked:true};
+ assert.match(warpath(g).error,/legal connected/);
+ from.edges.E=true;to.edges.W=false;
+ assert.match(warpath(g).error,/legal connected/);
+ to.edges.W=true;to.unrevealed=true;
+ assert.match(warpath(g).error,/legal connected/);
+ assert.equal(from.rubbleSearch,true);
+ assert.deepEqual(custody(g),[2,0,0,['warpath-0',warpathUid],[]]);
+ assert.equal(g.warpath1061,undefined);
 });

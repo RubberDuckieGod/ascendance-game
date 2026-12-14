@@ -131,6 +131,94 @@ test('native server atomically confirms/persists World Event advance, rejects fo
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+
+test('WE001 authenticated advance holds Inspired until setup and expires it independently at each Hero first End',{timeout:24000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we001-inspired-')),port=await freePort(),room='WE001-OPENING-INSPIRED',clients=[];
+ const file=path.join(dir,room+'.json');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const join=async(hero,credential)=>{
+  const socket=await client(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',credential?{rejoinToken3321:credential}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const snapshot=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const request=(socket,type,cmd)=>{
+  const prefix=type==='TURN_COMMAND'?type:type.slice(0,-6),suffix=type==='TURN_COMMAND'?'':'_33626';
+  const expected=type==='WORLD_EVENT_ADVANCE_33627'?['WORLD_EVENT_ADVANCE_ACK_33627','WORLD_EVENT_ADVANCE_REJECTED_33627']:
+   [prefix+'_ACK'+suffix,prefix+'_REJECTED'+suffix];
+  return socket.wait(socket.send(type,cmd),m=>expected.includes(m.type)&&m.data.id===cmd.id);
+ };
+ const inspect=game=>{
+  const status=unit=>({condition:unit.conditions.includes('Inspired'),
+   sources:(unit.statusDurations33628?.Inspired?.sources||[]).map(({source,duration})=>({source,duration}))});
+  return {quest:game.campaign.currentQuest,event:game.campaign.activeEvent,downtime:game.campaign.downtime,
+   receipt:game.campaign.we001OpeningInspiration1061??null,xp:game.xp,gold:game.gold,
+   rowan:status(game.heroRuntimeStates.Rowan),lyra:status(game.lyra)};
+ };
+ const none={condition:false,sources:[]};
+ const inspired={condition:true,sources:[{source:'WE001',duration:'Until the end of your turn.'}]};
+ let proc;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:fixture(),adventureStarted32723:true}}));
+  proc=await server(dir,port);
+  const {socket:host,credential}=await join('Rowan'),{socket:peer}=await join('Lyra');
+  const initial=await snapshot(host);
+  const advance={id:'ADVANCE-WE001-INSPIRED',baseRevision:initial.revision,fromEvent:'WE001',fromQuest:'Q003',questEpoch33626:0};
+  const accepted=await request(host,'WORLD_EVENT_ADVANCE_33627',advance);
+  assert.equal(accepted.type,'WORLD_EVENT_ADVANCE_ACK_33627',accepted.data.reason);
+  const pending=inspect(accepted.data.state.game);
+  assert.deepEqual(pending,{quest:'Q004',event:'WE002',downtime:true,receipt:{state:'pending'},xp:{Rowan:250,Lyra:350},
+   gold:37,rowan:none,lyra:none});
+  assert.deepEqual(inspect(read()),pending);
+  assert.deepEqual(inspect((await snapshot(peer)).data.game),pending);
+  const next=structuredClone(accepted.data.state),game=next.game;
+  game.round=1;game.phase='Hero Phase';game.tiles={'0,0':{id:'L000',name:'Stonebrook',enemies:[]}};game.pool=[{id:'L001'}];
+  game.campaign.downtime=false;game.heroRuntimeStates.Rowan.x=0;game.heroRuntimeStates.Rowan.y=0;game.lyra.x=0;game.lyra.y=0;
+  const begin={id:'BEGIN-Q004-INSPIRED',baseRevision:accepted.revision,fromQuest:'Q004',quest:'Q004',state:next};
+  const begun=await request(host,'QUEST_TRANSITION_33626',begin);
+  assert.equal(begun.type,'QUEST_TRANSITION_ACK_33626',begun.data.reason);
+  const opened={...pending,downtime:false,receipt:{state:'applied',quest:'Q004',heroes:['Rowan','Lyra']},rowan:inspired,lyra:inspired};
+  assert.deepEqual(inspect(begun.data.state.game),opened);
+  assert.deepEqual(inspect(read()),opened);
+  assert.deepEqual(inspect((await snapshot(peer)).data.game),opened);
+
+  const turn=(socket,hero,op)=>request(socket,'TURN_COMMAND',{id:hero+'-'+op,hero,op,round:1,questEpoch33626:2});
+  const firstStart=await turn(host,'Rowan','CLAIM_TURN');
+  assert.equal(firstStart.type,'TURN_COMMAND_ACK',firstStart.data.reason);
+  assert.deepEqual(inspect((await snapshot(host)).data.game),opened);
+  const firstEnd=await turn(host,'Rowan','PASS');
+  assert.equal(firstEnd.type,'TURN_COMMAND_ACK',firstEnd.data.reason);
+  const firstEnded={...opened,rowan:none};
+  assert.deepEqual(inspect(read()),firstEnded);
+  assert.deepEqual(inspect((await snapshot(peer)).data.game),firstEnded);
+  const replay=await request(host,'QUEST_TRANSITION_33626',begin);
+  assert.equal(replay.type,'QUEST_TRANSITION_ACK_33626',replay.data.reason);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(inspect(replay.data.state.game),firstEnded);
+
+  const stale=structuredClone(begun.data.state);
+  delete stale.game.campaign.we001OpeningInspiration1061;
+  const at=host.send('GAME_PATCH_3322',{baseRevision:replay.revision,state:stale,questEpoch33626:2});
+  await host.wait(at,m=>['STATE','GAME_PATCH_REJECTED_3322'].includes(m.type));
+  assert.deepEqual(inspect((await snapshot(host)).data.game),firstEnded);
+
+  const secondStart=await turn(peer,'Lyra','CLAIM_TURN');
+  assert.equal(secondStart.type,'TURN_COMMAND_ACK',secondStart.data.reason);
+  assert.deepEqual(inspect((await snapshot(host)).data.game),firstEnded);
+  const secondEnd=await turn(peer,'Lyra','PASS');
+  assert.equal(secondEnd.type,'TURN_COMMAND_ACK',secondEnd.data.reason);
+  const ended={...firstEnded,lyra:none};
+  assert.deepEqual(inspect(read()),ended);
+  for(const c of clients)c.close();await stop(proc);proc=await server(dir,port);
+  const {socket:restored}=await join('Rowan',credential);
+  assert.deepEqual(inspect((await snapshot(restored)).data.game),ended);
+  const repeated=await request(restored,'QUEST_TRANSITION_33626',begin);
+  assert.equal(repeated.data.duplicate,true);
+  assert.deepEqual(inspect(repeated.data.state.game),ended);
+  t.diagnostic(JSON.stringify({pending,opened,firstEnded,ended,rejoined:true}));
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('WE009 hosted all-three settlement records Survey Network openly, saves once and does not grant it for the Main quests alone',{timeout:18000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we009-survey-')),port=await freePort(),clients=[];
  let proc;
