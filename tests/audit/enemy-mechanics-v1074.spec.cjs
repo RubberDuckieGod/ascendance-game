@@ -14298,6 +14298,10 @@ for(const multi of [false,true])test(`H011-015 Q010 ${multi?'hosted':'solo'} nat
   await expect.poll(()=>read(owner)).toEqual(armed);
   await reload(room,0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toEqual(armed);
+  if(multi){
+   await claim(room,hero);
+   await expect.poll(()=>read(owner)).toEqual(armed);
+  }
   await gate.click();
   const charged={...armed,actions:1,health:6,gate:12-Math.max(1,normal+3-4),bonus:0,volatile:0};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(charged);

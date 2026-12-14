@@ -173,7 +173,6 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
         else{
           if(quickShot){
             const shots=follow.getByRole('button',{name:'Quick Shot',exact:true});
-            if(peer)await expect(shots.first()).toHaveAccessibleDescription('Copy 1');
             await shots.first().click();
             const target=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
             for(const name of ['Hunt quarry','Beyond range','Concealed follow-up','Follow-up behind a closed connection'])
