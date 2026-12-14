@@ -30422,3 +30422,51 @@ test('SD043 scripted Q066 Vizier Attack spends Prepared Position after actual da
   assert.match(observed.log.find(line=>line.startsWith('Q066 final Mirror Ward'))||'',new RegExp(`= ${scenario.expected} damage`));
  }
 });
+
+test('SD058 authentic Storm of Blades settles one paid departure after actual Search, failed save and replay',async()=>{
+ const Storm=require('../public/lucien-storm-blades-1061.js');
+ const hero='Lucien',from='0,0',to='1,0',search={id:'SD058',name:'Cave-In',uid:'storm-cave-in',elig:['Cave','Mine']};
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:50,max:50,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.xp[hero]=11900;game.levels[hero]=15;
+  game.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:3,conditions:[],deck:[],hand:[],discard:[]}};
+  game.equipped[hero]={Weapon:'EQ003',Accessory:[]};game.inventory[hero]=[];
+  Object.assign(game.tiles[from],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,searchLimit:1,searchCount:0,enemies:[]});
+  Object.assign(game.tiles[to],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],enemies:[enemy]});
+  game.searchDeck=[search];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:from,eligibleCardIds:[search.id]});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.uid,search.uid);
+ const resolved=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const before=await read(),target=before.tiles[to].enemies[0],actions=before.heroRuntimeStates[hero].actions;
+ assert.ok(actions>=1);
+ assert.equal(before.tiles[from].rubbleSearch,true);
+ assert.deepEqual(before.partySearchDiscard1058.map(card=>card.uid),[search.uid]);
+ const op='LUCIEN_STORM_1061',request={id:'STORM-CAVE-IN-DEPARTURE',choice:'strike',targetId:target.roomEnemyId3301,
+  weapon:Storm.options(before,hero,{turnHero:hero}).weapon};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',op,request)).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',op,request)).data.reason,/Storm of Blades could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=await read();
+ assert.equal(Storm.used(rolledBack),false);
+ assert.equal(rolledBack.tiles[from].rubbleSearch,true);
+ assert.equal(rolledBack.tiles[to].enemies[0].hp,50);
+ assert.equal(rolledBack.heroRuntimeStates[hero].actions,actions);
+ const committed=await a.rpc('MECHANICS_COMMAND',op,request);
+ assert.equal(committed.type,'MECHANICS_COMMAND_ACK',committed.data.reason);
+ const damage=committed.data.result.attack.damage;
+ assert.ok(damage>0);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,request)).data.duplicate,true);
+ const after=await read();
+ assert.deepEqual([after.heroRuntimeStates[hero].x,after.heroRuntimeStates[hero].actions,after.tiles[to].enemies[0].hp],[1,actions-1,50-damage]);
+ assert.equal(Storm.receipt(after).attacks.length,1);
+ assert.deepEqual(after.tiles[from].traits,['Underground','Mine']);
+ for(const key of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(after.tiles[from][key],undefined);
+ assert.deepEqual(after.partySearchDiscard1058.map(card=>card.uid),[search.uid]);
+});
