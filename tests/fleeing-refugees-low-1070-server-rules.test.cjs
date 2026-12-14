@@ -99,19 +99,31 @@ test('EN008 Severity 1–2 assigns one source-matched physical card to the eligi
  assert.deepEqual(none.game.encDiscard.map(card=>card.uid),[uid]);
 });
 
-test('EN008 Severity 3–4 retains the separate optional donation and draws no Loot',()=>{
- const g=refugeeSave();
- for(const severity of [3,4]){
-  const card=pending(g,severity);
-  for(const choice of ['pay','continue']){
-   const out=effects.resolve(g,card,{'refugee-donation':choice});
+test('EN008 Severity 3–4 takes the optional donation within the shared Reputation bounds',()=>{
+ for(const severity of [3,4])for(const [standing,afterDonation] of [[-5,-4],[0,1],[5,6],[6,6],[7,6]]){
+  const g=refugeeSave();g.reputation=standing;
+  const card=pending(g,severity),before=structuredClone(g);
+  const choice=effects.resolve(g,card).choice;
+  assert.deepEqual(choice.options.map(option=>option.value),['pay','continue']);
+  assert.equal(choice.options[0].label,standing>=6?'Give 10 Gold (Reputation is already at +6)':'Give 10 Gold for +1 Reputation');
+  for(const pick of ['pay','continue']){
+   const out=effects.resolve(g,card,{'refugee-donation':pick});
    assert.ok(out.game,out.error);
-   assert.equal(out.game.gold,37-(choice==='pay'?10:0));
-   assert.equal(out.game.reputation,Number(choice==='pay'));
+   assert.equal(out.game.gold,37-(pick==='pay'?10:0));
+   assert.equal(out.game.reputation,pick==='pay'?afterDonation:standing);
    assert.deepEqual(out.game.lootDeck,stock);
    assert.deepEqual(out.game.encDiscard.map(card=>card.uid),[uid]);
+   assert.match(effects.resolve(out.game,card,{'refugee-donation':pick}).error,/already resolved/);
   }
+  assert.deepEqual(g,before);
  }
+ const poor=refugeeSave();poor.gold=9;poor.reputation=6;
+ const card=pending(poor,4);
+ const continued=effects.resolve(poor,card);
+ assert.equal(continued.choice,undefined);
+ assert.equal(continued.game.gold,9);
+ assert.equal(continued.game.reputation,6);
+ assert.match(effects.resolve(poor,card,{'refugee-donation':'pay'}).error,/available option/);
 });
 
 test('EN008 paid Q007 Road Search assigns finite Loot and retries only its room-owned award',{timeout:25000},async t=>{
@@ -221,4 +233,65 @@ test('EN008 regular WE001 First Visit rolls and applies the real +1 World Event 
   assert.equal(held.worldModifier,1);
   assert.equal(held.severity,held.baseRoll+1);
  }finally{owner?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('EN008 paid Q007 Road Search donation at +6 saves the capped score once through rollback and rejoin',{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-capped-en008-')),port=await freePort(),room='FLEEING-REFUGEES-CAPPED',players=[];
+ const g=refugeeSave(),file=path.join(dir,room+'.json');
+ g.reputation=6;
+ g.searchDeck=[{...printedSearch.find(card=>card.id==='SD062'),uid:searchUid}];
+ g.partySearchDiscard1058=[];
+ g.encDeck=[{...refugee(g),fixedSeverity:4}];
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const join=async(hero,token)=>{
+  const player=await connect(port,room,hero);players.push(player);
+  const at=player.send('JOIN',token?{rejoinToken3321:token}:{});
+  await player.wait(at,packet=>packet.type==='ROOM_STATE');
+  return {player,token:(await player.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ let child;
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});
+  const {player:owner,token}=await join('Aldric'),{player:peer}=await join('Lyra');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const search=await owner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD062']});
+  assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+  assert.equal(search.data.result.pending.card.uid,searchUid);
+  const resolved=await owner.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{});
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  const held=resolved.data.result.pending||resolved.data.exploration.pendingByHero.Aldric;
+  assert.deepEqual([held.source,held.card.uid,held.severity],['Search Card',uid,4]);
+  const cmd={encounterSerial33621:held.encounterSerial33621,encounterChoices1070:{'refugee-donation':'pay'}};
+  const before=read();
+  assert.equal(before.gold,37);
+  assert.equal(before.reputation,6);
+  assert.deepEqual(before.encDiscard,[]);
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd);
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/could not be saved/);
+   assert.deepEqual(read(),before);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const paid=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd);
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.equal((await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
+  const projected=(await peer.canonical()).data.game;
+  for(const player of players)player.close();
+  await stop(child);child=await start(dir,port,{confirmListeningChild:true});
+  const {player:rejoined}=await join('Aldric',token);
+  for(const saved of [projected,read(),(await rejoined.canonical()).data.game]){
+   assert.equal(saved.gold,27);
+   assert.equal(saved.reputation,6);
+   assert.equal(saved.actions,2);
+   assert.deepEqual(saved.lootDeck,stock);
+   assert.deepEqual(saved.encDiscard.map(card=>card.uid),[uid]);
+   assert.deepEqual(saved.tiles['0,0'].enemies,[]);
+   assert.equal(saved.tiles['0,0'].searchCount,1);
+  }
+  t.diagnostic(JSON.stringify({quest:'Q007',location:'L047',source:'paid SD062',severity:held.severity,
+   paidGold:before.gold-projected.gold,reputation:[before.reputation,projected.reputation],physical:uid,rollback:true,rejoin:true}));
+ }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });

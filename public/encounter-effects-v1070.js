@@ -1570,11 +1570,15 @@ function resolve(current,p,choices={},env={}){
    case 'EN008':{
     if(n===0){partyLoot('refugee-loot:');break;}
     const key='refugee-donation',canPay=Number(g.gold||0)>=10;
-    const options=[...(canPay?[opt('pay','Give 10 Gold for +1 Reputation')]:[]),opt('continue','Continue without giving Gold')];
+    const reputation=Number(g.reputation)||0,atMaximum=reputation>=6;
+    const payLabel=atMaximum?'Give 10 Gold (Reputation is already at +6)':'Give 10 Gold for +1 Reputation';
+    const options=[...(canPay?[opt('pay',payLabel)]:[]),opt('continue','Continue without giving Gold')];
     if(own(choices,key)&&!options.some(option=>option.value===choices[key]))
      throw {error:'Choose an available option for Fleeing Refugees.'};
     if(choose(key,'Choose whether to help the refugees.',options)==='pay'){
-     gold(-10);g.reputation=Number(g.reputation||0)+1;log('The party gains 1 Reputation.');
+     gold(-10);
+     g.reputation=Math.max(-5,Math.min(6,reputation+1));
+     log(atMaximum?'The party’s Reputation remains at +6.':'The party gains 1 Reputation.');
     }
     break;
    }

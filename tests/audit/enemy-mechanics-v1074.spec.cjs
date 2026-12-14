@@ -273,6 +273,7 @@ function fixture(options={}){
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
  g.gold=options.gold??0;g.heroKills3259={};
+ if(options.reputation!==undefined)g.reputation=options.reputation;
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
  lobbyClose();render();
@@ -15902,12 +15903,12 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
-for(const hosted of [false,true])test(
- `EN008 ${hosted?'hosted':'solo'} paid Road Search awards one source-matched Fleeing Refugees Loot copy`,async({browser},info)=>{
+for(const [hosted,capped] of [[false,false],[true,false],[false,true],[true,true]])test(
+ `EN008 ${hosted?'hosted':'solo'} paid Road Search ${capped?'caps the Fleeing Refugees donation at +6':'awards one source-matched Fleeing Refugees Loot copy'}`,async({browser},info)=>{
  test.setTimeout(65000);
  const uid='native-fleeing-refugees',searchUid='native-road-arrows-in-bark',stock=['LT013','LT052','LT118','LT052'];
- const severity=hosted?2:1;
- const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+ const severity=capped?(hosted?4:3):(hosted?2:1);
+ const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,...(capped?{reputation:6}:{}),
   questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},searchLocation:'L047',
   searchCard:'SD062',searchCardUid:searchUid,encounterCard:'EN008',encounterFixedSeverity:severity,
   encounterCopyUid:uid,lootStock:stock},hosted);
@@ -15938,19 +15939,25 @@ for(const hosted of [false,true])test(
    await expect(owner.locator('#searchDraw')).toBeHidden();
    reopenedHandoff=await state(owner);
   }
-  await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
+  if(!capped)await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
   await owner.locator('#resolveEnc').click();
   const recipient=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
-  await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
-  await recipient.getByRole('button',{name:'Lyra',exact:true}).click();
-  const after={gold:37,reputation:before.reputation,actions:2,searches:1,search:null,encounter:null,discard:[uid],
-   stock:['LT013','LT118','LT052'],searchStock:[searchUid],linen:[0,1],enemies:0};
+  if(capped){
+   expect(before.reputation).toBe(6);
+   await expect(recipient).toContainText('Choose whether to help the refugees.');
+   await recipient.getByRole('button',{name:'Give 10 Gold (Reputation is already at +6)',exact:true}).click();
+  }else{
+   await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
+   await recipient.getByRole('button',{name:'Lyra',exact:true}).click();
+  }
+  const after={gold:capped?27:37,reputation:before.reputation,actions:2,searches:1,search:null,encounter:null,discard:[uid],
+   stock:capped?stock:['LT013','LT118','LT052'],searchStock:[searchUid],linen:capped?[0,0]:[0,1],enemies:0};
   for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(after);
   if(hosted){
    await reload(room,0,{claimTurn:false});
    await expect.poll(()=>state(room.pages[0])).toMatchObject(after);
   }
-  await info.attach('en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,before,handoff,reopenedHandoff,final:await state(room.pages[0])}),
+  await info.attach(capped?'en008-native-paid-road-reputation-cap':'en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,capped,before,handoff,reopenedHandoff,final:await state(room.pages[0])}),
    contentType:'application/json'});
  }finally{await room.close()}
 });
