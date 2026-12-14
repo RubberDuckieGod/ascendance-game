@@ -9372,6 +9372,77 @@ for(const multi of [false,true])for(const hero of ['Lyra','Lucien'])test(
  expect(worn.settled.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
 });
 
+const ordinaryLocalTempoCases1061=[
+ {hero:'Aldric',card:'H001-003',name:'Defensive Slash',hand:'#hand'},
+ {hero:'Lyra',card:'H002-003',name:'Expose Weakness',hand:'#lyraHand'},
+ {hero:'Seraphine',card:'H006-003',name:'Smite Evil',hand:'#seraphineHand'},
+];
+async function ordinaryLocalTempo1061(browser,multi,spec,worn){
+ const {hero,card,name,hand}=spec,partner=hero==='Aldric'?'Lyra':'Aldric';
+ const room=await setup(browser,{party:[hero,partner],cards:{[hero]:[card]},turnActions:{[hero]:3,[partner]:3},
+  keepStartingEquipment:hero,shieldChargeTempo1061:{hero,worn},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Legacy melee target',hp:15,max:15,armor:1,activatedRound:3,
+   ...(hero==='Seraphine'?{damagedHeroRound:3,lastDamagedHero:partner}:{})}}]},multi);
+ const [owner,peer]=room.pages;
+ function view({game=g,hero}){
+  const W=ascEnemyWorld1074,S=W.S,body=S.body(game,hero);
+  const [hand,discard]=hero==='Aldric'?[game.heroHand,game.heroDiscard]:hero==='Lyra'?[game.lyraHand,game.lyraDiscard]:
+   [game.seraphineHand,game.seraphineDiscard];
+  const target=game.tiles['1,0'].enemies.find(enemy=>enemy.name==='Legacy melee target');
+  return {round:game.round,actions:body.actions,position:W.key(S.position(game,hero)),
+   hand:hand.map(({id,uid})=>({id,uid})),spent:discard.map(({id,uid})=>({id,uid})),
+   worn:game.equipped[hero].Accessory.includes('EQ143'),
+   carried:game.inventory[hero].filter(item=>item.id==='EQ143').reduce((sum,item)=>sum+item.qty,0),
+   weapon:game.equipped[hero].Weapon,armor:S.defensiveSlashArmor1061(game,hero),
+   target:{id:W.uid(game,target),hp:target.hp,exposed:S.has(target,'Exposed'),hitHero:target.damagedHeroRound??null},
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143??null};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,position:'0,0',hand:[{id:card,uid:expect.any(String)}],spent:[],
+   worn,carried:Number(!worn),armor:0,tempo:null,target:{id:expect.any(String),hp:15,exposed:false}});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const moved={...before,actions:2,position:'1,0'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(moved);
+  await owner.locator(hand).getByRole('button',{name:new RegExp('^'+name)}).click();
+  await expect.poll(async()=>(await read(owner)).spent).toEqual(before.hand);
+  const paid=await read(owner);
+  const damage=before.target.hp-paid.target.hp;
+  expect(damage).toBeGreaterThan(0);
+  const {tempo,...outcome}=paid;
+  const {tempo:initialTempo,...origin}=moved;
+  expect(outcome).toMatchObject({...origin,actions:1,hand:[],spent:before.hand,armor:Number(hero==='Aldric'),
+   target:{...before.target,hp:15-damage,exposed:hero==='Lyra'}});
+  let attacks=[];
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(paid);
+   attacks=await owner.evaluate(cardId=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND')
+    .flatMap(message=>message.data.enemyEvents1074||[])
+    .filter(event=>event.attack?.equipmentCard1061===cardId),card);
+   expect(attacks).toMatchObject([{incoming:damage,afterDamage:damage,attack:{attackerId:hero,equipmentCard1061:card}}]);
+   if(hero==='Aldric')expect(attacks[0].attack.defensiveSlash1061.cardUid).toBe(before.hand[0].uid);
+   if(hero==='Lyra')expect(attacks[0].attack.exposeWeaknessCard1061.cardUid).toBe(before.hand[0].uid);
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await read(peer,disk)).toEqual(paid);
+   await reload(room,0,{claimTurn:false});
+  }else await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  return {before,moved,paid,damage,tempo,attacks};
+ }finally{await room.close()}
+}
+
+for(const multi of [false,true])for(const spec of ordinaryLocalTempoCases1061)test(
+ `EQ143 ${multi?'hosted':'solo'} ordinary ${spec.card} ${spec.name} gains Tempo after the paid Move`,async({browser},info)=>{
+ const carried=await ordinaryLocalTempo1061(browser,multi,spec,false);
+ const worn=await ordinaryLocalTempo1061(browser,multi,spec,true);
+ await info.attach('ordinary-legacy-melee-tempo',{body:JSON.stringify({spec,carried,worn}),contentType:'application/json'});
+ expect(worn.damage).toBe(carried.damage+1);
+ expect(carried.tempo).toBeNull();
+ expect(worn.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
+});
+
 async function playGuardianChargeWithTempo1061(browser,multi,worn){
  const hero='Seraphine',cardId='H006-016';
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,cards:{[hero]:[cardId]},turnActions:{[hero]:3,Aldric:0},

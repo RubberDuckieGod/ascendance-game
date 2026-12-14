@@ -3126,6 +3126,92 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
 }
 const starterUsed=(g,h,id)=>g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[h]?.[id];
 
+for(const spec of [
+ {hero:'Aldric',id:'H001-003',name:'Defensive Slash',claim:'defensiveSlash1061',worn:true},
+ {hero:'Aldric',id:'H001-003',name:'Defensive Slash',claim:'defensiveSlash1061',worn:false},
+ {hero:'Lyra',id:'H002-003',name:'Expose Weakness',claim:'exposeWeaknessCard1061',worn:true},
+ {hero:'Lyra',id:'H002-003',name:'Expose Weakness',claim:'exposeWeaknessCard1061',worn:false},
+ {hero:'Lyra',id:'H002-003',name:'Expose Weakness',claim:'exposeWeaknessCard1061',worn:true,ranged:true},
+ {hero:'Seraphine',id:'H006-003',name:'Smite Evil',worn:true},
+ {hero:'Seraphine',id:'H006-003',name:'Smite Evil',worn:false},
+])test(`EQ143 authenticated ordinary melee ${spec.id} ${spec.worn?'worn':'carried'}${spec.ranged?' Long Range control':''}`,async t=>{
+ const {hero,id,name,claim,worn,ranged}=spec,partner=hero==='Aldric'?'Lyra':'Aldric';
+ const card={id,name,uid:'real-ordinary-'+id,cost:1,speed:'Action',category:'Attack',range:'Your Location'};
+ const transition=require('../public/quest-transition-rules-33626.js');
+ const {a:actor,b:peer,name:roomName}=await room('E001',{owner:hero,peer:partner,enemy:{hp:16,max:16,armor:1},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.activeHero=hero;game.partyHeroes=[hero,partner];
+  if(hero==='Aldric')game.heroHand=[card];
+  else if(hero==='Lyra')game.lyraHand=[card];
+  else {
+   game.seraphine={hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[]};
+   game.seraphineHand=[card];game.seraphineDeck=[];game.seraphineDiscard=[];
+   enemy.damagedHeroRound=game.round;
+  }
+  game.equipped[hero]=transition.starting(hero).equipment;
+  if(worn)game.equipped[hero].Accessory.push('EQ143');
+  else game.inventory[hero]=[{key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1}];
+  if(ranged){game.equipped[hero].Weapon='EQ045';game.equipped[hero].Offhand=null}
+  game.equipmentDecks={Common:[]};
+  game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+ }});
+ const read=readCoordinated,start=await read(actor);
+ assert.equal(S.body(start,hero).actions,3);
+ const pay=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const enter=await actor.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[
+  {hero,fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0},
+ ]});
+ assert.equal(enter.type,'HERO_COMMAND_ACK',enter.data.reason);
+ const moved=await read(peer),activation=S.activationToken(moved,hero);
+ assert.equal(W.key(S.position(moved,hero)),'1,0');
+ assert.equal(S.body(moved,hero).actions,2);
+ assert.equal(S.equipmentLocationsMoved1061(moved,hero),1);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,equipmentCard1061:id};
+ const enemy=one(moved),enemyId=enemy.roomEnemyId3301;
+ if(claim)attack[claim]={cardUid:card.uid,...(hero==='Lyra'?{selectedEnemyId:enemyId}:{})};
+ const bonus=worn&&!ranged;
+ assert.equal(W.starterAttackBonuses(moved,hero,enemy,attack).includes('EQ143'),bonus);
+ if(bonus){
+  const stale=copy(moved);stale.roomAuthority3300.startSeqByHero[hero]++;
+  assert.notEqual(S.activationToken(stale,hero),activation);
+  assert.ok(!W.starterAttackBonuses(stale,hero,one(stale),attack).includes('EQ143'));
+ }
+ const A=require('../public/enemy-hero-attack-v1074.js'),bare=copy(moved);
+ bare.equipped[hero].Accessory=bare.equipped[hero].Accessory.filter(item=>item!=='EQ143');
+ const base=A.preview(bare,hero,{key:'1,0'}).attackValue;
+ const armor=W.effectiveEnemyArmor(moved,enemy);
+ const damage=Math.max(1,base+Number(hero==='Seraphine')+Number(bonus)-armor);
+ if(claim){
+  const packet=damagePacket(moved,damage,{...attack,[claim]:{...attack[claim],cardUid:'forged-copy'}},enemyId);
+  const forged=await actor.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  assert.equal(forged.type,'COMBAT_COMMAND_REJECTED',forged.data.reason);
+  assert.deepEqual(await read(peer),moved);
+ }else{
+  const paid=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ }
+ const result=await hit(actor,damage,attack);
+ assert.equal(result.ack.type,'COMBAT_COMMAND_ACK',result.ack.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,roomName+'.json'),'utf8')).state.game;
+ const settled=await read(peer),restored=await rejoinCharge(peer);
+ const receipt=bonus?{round:moved.round,eventId:result.eventId}:undefined;
+ for(const state of [settled,await read(restored),disk]){
+  assert.equal(S.body(state,hero).actions,1);
+  assert.equal(one(state).hp,16-damage);
+  assert.deepEqual(starterUsed(state,hero,'EQ143'),receipt);
+  if(hero==='Aldric'){
+   assert.deepEqual(state.heroDiscard.map(row=>row.uid),[card.uid]);
+   assert.equal(S.defensiveSlashArmor1061(state,'Aldric'),1);
+  }
+  if(hero==='Lyra'){
+   assert.deepEqual(state.lyraDiscard.map(row=>row.uid),[card.uid]);
+   assert.ok(S.has(one(state),'Exposed'));
+  }
+ }
+ t.diagnostic(JSON.stringify({hero,id,worn,ranged,activation,cardReceipt:!!claim,base,armor,damage,receipt}));
+});
+
 for(const weapon of ['EQ054','EQ057','EQ058'])for(const mode of ['same','distinct'])
 test(`${weapon} stock Twin Blades settles the legal ${mode} Crossbow Basics`,async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';

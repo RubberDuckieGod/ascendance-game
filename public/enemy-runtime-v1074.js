@@ -5469,6 +5469,10 @@ function wrapAttack(name,identify){
     const tempo=target&&(heroicCharge?takeHeroicChargeTempo1061(info.hero,target.en,frame):
      takeCardMoveTempo1061(info.hero,target.en,frame));
     if(tempo)args[2]=num(args[2])+tempo;
+   }else if(W.ordinaryLocalTempoCard1061(info.hero,printedId)){
+    const target=W.find(G(),frame.targetUid,false);
+    const tempo=target&&takeOrdinaryLocalCardTempo1061(info.hero,target.en,equippedCard,frame);
+    if(tempo)args[2]=num(args[2])+tempo;
    }
   }
   heroAttack=frame;attackDepth++;
@@ -7047,6 +7051,13 @@ function takeCardMoveTempo1061(hero,enemy,frame){
  log(W.starterAttackMessages.EQ143);
  return 1;
 }
+function takeOrdinaryLocalCardTempo1061(hero,enemy,card,frame=heroAttack){
+ const game=G(),location=W.find(game,enemy,false);
+ if(!location||location.key!==W.key(S.position(game,hero))||!card?.uid||card.speed!=='Action'||frame?.grant||
+    !W.ordinaryLocalTempoCard1061(hero,card.id)||frame?.equipmentCard1061!==card.id||
+    !cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid))return 0;
+ return takeCardMoveTempo1061(hero,enemy,frame);
+}
 function takeDrivingAssaultTempo1061(enemy,cardUid){
  const frame=heroAttack;
  if(frame?.equipmentCard1061!=='H001-005'||frame.drivingAssaultCard1061?.cardUid!==cardUid||
@@ -7489,7 +7500,7 @@ window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepin
  ownsStormcleaverCounter1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q012BannerDestroyed,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,takeDrivingAssaultTempo1061,takeShieldChargeTempo1061,takeOwnHeroicChargeTempo1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,canDeferArcaneMissile1061,queueArcaneMissileChoice1061,reserveArcaneMissile1061,arcaneMissileRoomPending1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q012BannerDestroyed,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,takeDrivingAssaultTempo1061,takeOrdinaryLocalCardTempo1061,takeShieldChargeTempo1061,takeOwnHeroicChargeTempo1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,canDeferArcaneMissile1061,queueArcaneMissileChoice1061,reserveArcaneMissile1061,arcaneMissileRoomPending1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,
  handlesStormBowChainShot1061:hero=>[basicWandCapture1061,basicWandPending1061].some(
   capture=>capture?.game===G()&&capture.hero===hero&&!!(capture.followUp.stormBowBasic1061||capture.followUp.stormBowCard1061)),

@@ -1835,3 +1835,57 @@ test('H011-015 consumes the pending bonus and recoil only when the actual hostil
  assert.equal(unit.volatileMagic1061,undefined);
  assert.equal(unit.nextAttackBonus,0);
 });
+
+function sickenedGroveFixture(size,blight){
+ const {g}=fixture('E069','Q037');
+ const roster=['Aldric','Lyra','Rowan','Garruk'];
+ Object.assign(g,{partyHeroes:roster.slice(0,size),heroRuntimeStates:{
+  Rowan:{x:0,y:0,hp:9,conditions:[]},Garruk:{x:0,y:0,hp:12,conditions:[]},
+ }});
+ Object.assign(g.campaign,{activeEvent:'WE013',c4Blight:blight,c34Quest:{id:'Q037',resolved:false,flags:{},counters:{},objectives:{}}});
+ Object.assign(g.tiles['0,0'],{id:'L133',name:'Moss Road',terrain:'Forest',enemies:[],revealed:true});
+ Object.assign(g.tiles['1,0'],{id:'L134',name:'Sickened Grove',terrain:'Grove',enemies:[],revealed:true});
+ return g;
+}
+test('Q037 Sickened Grove reveals exact rosters and gives each E069 the printed high-Blight Health',()=>{
+ const rosters=[['E069','E070'],['E069','E069','E070'],['E069','E069','E070','E069'],['E069','E069','E070','E071']];
+ for(const [index,roster] of rosters.entries())for(const blight of [5,6,8]){
+  const g=sickenedGroveFixture(index+1,blight);
+  const result=W.q037RevealGrove(g,'1,0');
+  assert.equal(result.changed,true);
+  const enemies=g.tiles['1,0'].enemies;
+  assert.deepEqual(enemies.map(en=>en.enemyId),roster);
+  assert.deepEqual(enemies.map(en=>[en.hp,en.max]),roster.map(id=>Array(2).fill(C.get(id).hp+Number(id==='E069'&&blight>=6))));
+  assert.equal(!!g.campaign.c34Quest.flags.highGroupApplied,blight>=6);
+  assert.equal(W.q037RevealGrove(g,'1,0').changed,false);
+  const old=JSON.parse(JSON.stringify(g));
+  delete old.campaign.c34Quest.flags.revealed;
+  W.preserve(g,old);
+  assert.equal(W.q037RevealGrove(old,'1,0').changed,false);
+ }
+});
+test('Q037 Sickened Grove and EN062 honor the same first high-Blight group in both orders',()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const setupPack=g=>{
+  const card=D.catalog(g).find(c=>c.id==='EN062');
+  const result=E.resolve(g,{card,hero:'Aldric',origin:{x:0,y:0},severity:2,encounterSerial33621:7},{},{
+   makeEnemy:id=>{const row=C.get(id);return {...structuredClone(row),enemyId:id,max:row.hp,conditions:[]};},
+  });
+  assert.ok(result.game,result.error);
+  return result.game;
+ };
+ const first=sickenedGroveFixture(2,6);
+ W.q037RevealGrove(first,'1,0');
+ assert.deepEqual(setupPack(first).tiles['0,0'].enemies.map(en=>[en.hp,en.max]),[[11,11]]);
+ const rotated=setupPack(sickenedGroveFixture(2,6));
+ assert.deepEqual(rotated.tiles['0,0'].enemies.map(en=>[en.hp,en.max]),[[12,12]]);
+ W.q037RevealGrove(rotated,'1,0');
+ assert.deepEqual(rotated.tiles['1,0'].enemies.map(en=>[en.hp,en.max]),[[9,9],[9,9],[11,11]]);
+ const legacy=sickenedGroveFixture(2,7);
+ legacy.campaign.c34Quest.flags={revealed:{L134:true},highGroupApplied:true};
+ assert.equal(W.q037RevealGrove(legacy,'1,0').changed,false);
+ assert.deepEqual(legacy.tiles['1,0'].enemies,[]);
+ const hidden=sickenedGroveFixture(2,7);
+ hidden.tiles['1,0'].revealed=false;
+ assert.equal(W.q037RevealGrove(hidden,'1,0').changed,false);
+});
