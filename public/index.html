@@ -2025,6 +2025,7 @@ let pendingAttackTargetChoice=null;
 function closeStaleAttackTargetChoice(){
  if(pendingAttackTargetChoice&&!pendingAttackTargetChoice.isCurrent())pendingAttackTargetChoice.controller.abort();
  window.closeStaleClickableHandChoice?.();
+ window.ascHeroCardParity33611?.closeStaleMastersHuntChoice?.();
 }
 function takeSelectedBasicAttackTarget(hero,options){
  const selection=selectedBasicAttackTarget;
@@ -3552,8 +3553,12 @@ function applyRemoteOwnership(){
 function mpConnected(){return !!mpChannel||!!mpSocket}
 function mpCanControl(hero){return !mpConnected()||mpRole===hero}
 function mpSetStatus(txt){let e=$('#mpStatus');if(e)e.textContent=txt}
+function roomCombatSnapshotPending1061(game){
+ return window.ascEnemyRuntime1074?.arcaneMissileRoomPending1061(game)||
+  window.ascHeroCardParity33611?.mastersHuntRoomPending(game);
+}
 function mpSend(type,data={}){
- if((type==='STATE'||type==='GAME_PATCH_3322')&&window.ascEnemyRuntime1074?.arcaneMissileRoomPending1061(g))return;
+ if((type==='STATE'||type==='GAME_PATCH_3322')&&roomCombatSnapshotPending1061(g))return;
  if(window.ascEnemyImmediateWorker1074&&!/^ENEMY_(?:ACTIVATION_(?:RESULT|ERROR)|CHOICE_(?:REQUEST|RESPONSE))1074$/.test(type))return;
  if(window.ascQuestTransition33626?.suppressesWire?.(type))return false;
  // 3.32.2: keep the historical caller contract, but retire direct whole-STATE writes on the wire.
@@ -3570,10 +3575,10 @@ function mpSend(type,data={}){
  if(mpMode==='remote'&&mpSocket&&mpSocket.readyState===WebSocket.OPEN)mpSocket.send(JSON.stringify(msg));
 }
 function mpScheduleState(){
- if(!mpConnected()||mpApplying||!mpJoinReady||window.ascEnemyRuntime1074?.arcaneMissileRoomPending1061(g))return;
+ if(!mpConnected()||mpApplying||!mpJoinReady||roomCombatSnapshotPending1061(g))return;
  clearTimeout(mpSendTimer);
  mpSendTimer=setTimeout(()=>{
-  if(window.ascEnemyRuntime1074?.arcaneMissileRoomPending1061(g))return;
+  if(roomCombatSnapshotPending1061(g))return;
   const payload=serializableGameState(),txt=JSON.stringify(payload);
   if(txt===mpLastSent)return;
   mpLastSent=txt;mpSend('STATE',payload);mpSetStatus(`Connected · ${mpRole} · synced ${stateChecksum()}`);
@@ -6559,7 +6564,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  }else if(cap)rs=frostNova??chooseMany(pool,Number(cap[1]));
  else if(/All Enemies/i.test(c.target||'')) rs=/Your Location/i.test(c.range||'')?local:pool;
  else if(/One Location/i.test(c.target||'')){
-  const declared=c.id==='H004-006'?window.ascTakeHandLocationAttack?.(h,c):null;
+  const declared=['H004-006','H005-008'].includes(c.id)?window.ascTakeHandLocationAttack?.(h,c):null;
   const loc=declared?.site||chooseExtraLocation(h,c,true);if(!loc)return false;
   const victims=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));
   rs=c.id==='H004-006'?(declared?.targets||chooseMany(victims,3)):victims;
@@ -10715,6 +10720,11 @@ if(typeof addHeroCondition==='function'){
   return location?selected:selected?.targets??null;
  }
  window.ascTakeHandLocationAttack=(hero,card)=>takeHandAttackSelection(hero,card,true);
+ window.ascPlayMastersHuntTarget1061=(hero,card,target,site=null)=>{
+  if(selectedHandAttack||window.ascHeroCardParity33611?.mastersHuntProof(hero)!==card.uid)return false;
+  selectedHandAttack={hero,uid:card.uid,cardId:card.id,targets:target?[target]:null,site};
+  try{return playExtraCard(card)}finally{selectedHandAttack=null}
+ };
  window.ascTakeHandExactAttack=(hero,card)=>clickableExactTargetAttacks.has(card.id)?
   takeHandAttackSelection(hero,card)?.[0]:null;
  window.ascTakeHandArcaneMissile=(hero,card)=>card.id==='H004-002'?takeHandAttackPlan(hero,card):null;
@@ -12924,7 +12934,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
  function flushTurn3300(reason='sync',completedSpend=false,arrowsMovePayment1061,oasisMovePayment1061,caveInMovePayment1061){
-   if(window.ascEnemyRuntime1074?.arcaneMissileRoomPending1061(g))return;
+   if(roomCombatSnapshotPending1061(g))return;
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascQuestRewards33622?.resolving?.()||window.ascMechanics33621?.commandPending?.())return;
    if(!remote3300()||!roomTurn3300||!g||resolve3300||roomTurn3300.resolving||!adventureActive3300())return;
    if(Number(g.round||0)!==Number(roomTurn3300.round||0)){rawSend3300('REQUEST_TURN_STATE',{});return}
@@ -13151,7 +13161,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function flushCombat3301(reason='state-send',shieldCharge=null){
    if(legacyAttackFollowUpHeld1061(mpRole)&&!legacyAttackFollowUp1061.releasing&&
       (!shieldCharge||shieldCharge!==shieldChargeAttack3301))return false;
-   if(window.ascEnemyRuntime1074?.runicCardCombatPending?.()&&!g?.pendingWeaponAttack33621?.mastersHunt1061)return false;
+   const submittingHunt=reason==='masters-hunt-1061'&&
+    window.ascHeroCardParity33611?.canSubmitMastersHunt(g,g?.pendingWeaponAttack33621?.mastersHunt1061);
+   if(window.ascEnemyRuntime1074?.runicCardCombatPending?.({submittingHunt}))return false;
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    if(shieldCharge&&!enemyEvents1074.some(event=>shieldCharge.push?

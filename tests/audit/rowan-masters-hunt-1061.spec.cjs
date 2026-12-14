@@ -67,18 +67,11 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
     const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
     const pages=[owner,peer].filter(Boolean),frames=[],prompts=[],errors=[];
     try{
-      owner.on('dialog',dialog=>{
-        prompts.push(dialog.message());
-        if(dialog.type()!=='prompt')return dialog.dismiss();
-        if(/immediately play one Attack/.test(dialog.message()))return mode==='decline'?dialog.dismiss():dialog.accept('1');
-        if(mode==='cancel-target'&&/^Hunter.s Shot/.test(dialog.message()))return dialog.dismiss();
-        const quarry=dialog.message().split('\n').find(line=>line.includes('Hunt quarry'));
-        return dialog.accept(quarry?.match(/^\s*(\d+)/)?.[1]||'1');
-      });
+      owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
       owner.on('websocket',socket=>{
         for(const [event,direction] of [['framesent','sent'],['framereceived','received']])socket.on(event,({payload})=>{
           const message=JSON.parse(String(payload));
-          if(/^(TURN|COMBAT|RESOURCE)_/.test(message.type))frames.push({direction,...message});
+          if(/^(TURN|COMBAT|RESOURCE)_/.test(message.type)||message.type==='GAME_PATCH_3322')frames.push({direction,...message});
         });
       });
       for(const page of pages){
@@ -112,7 +105,44 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
       const ordinaryAttack=await owner.evaluate(()=>heroAttackValueFor('Rowan'));
       if(withEmber)expect(before).toMatchObject({ember:null,emberStock:0,emberCopies:1});
       const original=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Master.s Hunt/});
+      const primary=owner.getByRole('dialog',{name:/Master.s Hunt: choose a Marked Enemy within 3 connections/});
+      const follow=owner.getByRole('dialog',{name:/Master.s Hunt: play one Attack for 0 Actions/});
+      const start=frames.length;
       await original.click();
+      if(mode==='out-of-range')await expect(primary).toBeHidden();
+      else{
+        await expect(primary.getByRole('button',{name:'Beyond range',exact:true})).toHaveCount(0);
+        await primary.getByRole('button',{name:'Hunt quarry',exact:true}).click();
+      }
+      const offers=['lethal','decline','ricochet','cancel-target'].includes(mode);
+      if(offers){
+        await expect(follow).toBeVisible();
+        expect(await owner.evaluate(state)).toMatchObject({quarry:0,follow:40});
+        if(peer){
+          await owner.evaluate(async()=>{
+            mpSend('STATE',serializableGameState());mpScheduleState();
+            await new Promise(resolve=>setTimeout(resolve,70));
+          });
+          expect(frames.slice(start).filter(frame=>frame.direction==='sent'&&
+            (frame.type==='COMBAT_COMMAND'||frame.type==='GAME_PATCH_3322'||frame.data?.op==='ADJUST_ACTIONS'))).toEqual([]);
+          expect(await peer.evaluate(state)).toMatchObject({actions:3,quarry:1,follow:40});
+        }
+        if(mode==='decline')await follow.getByRole('button',{name:'End Master’s Hunt',exact:true}).click();
+        else{
+          await follow.getByRole('button',{name:mode==='ricochet'?'Ricochet Arrow':/Hunter.s Shot/,exact:true}).click();
+          if(mode==='ricochet'){
+            await owner.getByRole('dialog',{name:'Ricochet Arrow: choose the first Enemy',exact:true})
+              .getByRole('button',{name:'Follow-up target',exact:true}).click();
+            const second=owner.getByRole('dialog',{name:'Ricochet Arrow: choose a second Enemy within 1 connection',exact:true});
+            await expect(second.getByRole('button',{name:'Follow-up target',exact:true})).toHaveCount(0);
+            await second.getByRole('button',{name:'Second target',exact:true}).click();
+          }else{
+            const target=owner.getByRole('dialog',{name:/Hunter.s Shot: choose an Enemy/});
+            await expect(target.getByRole('button',{name:'Hunt quarry',exact:true})).toHaveCount(0);
+            await target.getByRole('button',{name:mode==='cancel-target'?'Cancel Attack':'Follow-up target',exact:true}).click();
+          }
+        }
+      }else await expect(follow).toBeHidden();
       const expected=ballista?{actions:1,quarry:mode==='ballista-lethal'?0:mode==='ballista-zero'?40:40-ordinaryAttack-3-1,
         discard:[hunt],hand:[shot,...others],follow:40,deck:before.deck,beyond:30,
         ...(mode==='ballista-lethal'?{}:{barrier:2}),ballista:{'EQ058:copy:hunt-native-ballista':true}}:
@@ -126,7 +156,7 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
         const paid=await owner.evaluate(state);
         expect(paid.ember.enemyUid).toBe(paid.emberTarget);
       }
-      expect(prompts.filter(prompt=>/immediately play one Attack/.test(prompt))).toHaveLength(['lethal','decline','ricochet','cancel-target'].includes(mode)?1:0);
+      expect(prompts).toEqual([]);
       if(['lethal','ricochet'].includes(mode))expect((await owner.evaluate(state)).follow).toBeLessThan(40);
       if(mode==='ricochet')expect((await owner.evaluate(state)).second).toBeLessThan(40);
       if(mode==='survives')expect((await owner.evaluate(state)).quarry).toBeLessThan(40);
