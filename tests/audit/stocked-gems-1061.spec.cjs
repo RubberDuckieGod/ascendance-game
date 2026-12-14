@@ -213,6 +213,17 @@ test('LT069 solo paid Q014 Scholar’s Row Search supplies a stocked CR144 Scout
  await page.locator('#campaignRetreatTop').click();
  await page.getByRole('dialog',{name:'Retreat from Q014?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
  await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+ const beforeStipend=await view();
+ expect(beforeStipend).toMatchObject({gold:earned.gold,stock:earned.stock,inventory:earned.inventory});
+ const stipend=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L051"]');
+ await expect(stipend.getByRole('heading',{name:"Traveler's Stipend",exact:true})).toBeVisible();
+ await stipend.getByRole('button',{name:'Aldric — Choose a printed service',exact:true}).click();
+ await stipend.getByRole('button',{name:'Gain 10 Party Gold',exact:true}).click();
+ await stipend.getByRole('button',{name:'Confirm selection',exact:true}).click();
+ await expect(stipend).toBeHidden();
+ await expect.poll(view).toEqual({...beforeStipend,gold:beforeStipend.gold+10});
+ const stipendReceipt=await page.evaluate(()=>g.firstVisitCampaign1063?.used?.L051);
+ expect(stipendReceipt).toMatchObject({hero:'Aldric',quest:'Q014',declined:false});
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
  const activity=page.locator('[data-downtime-hero33622="Aldric"]');
@@ -224,7 +235,7 @@ test('LT069 solo paid Q014 Scholar’s Row Search supplies a stocked CR144 Scout
  for(const label of ['Tool: Camp Kit','15 Gold','Linen Cloth x1','Runic Ink x1','Flexible Reed x1'])
   await expect(recipe).toContainText(label);
  const craft=recipe.getByRole('button',{name:'Craft',exact:true});
- const resting=await view(),settled={...resting,gold:25,inventory:[['LT027',1]],
+ const resting=await view(),settled={...resting,gold:resting.gold-15,inventory:[['LT027',1]],
   stock:resting.stock.filter((_,i)=>i!==resting.stock.indexOf('LT027')),
   discarded:[...resting.discarded,'LT052','LT069','LT047']};
  await craft.click();
@@ -233,6 +244,6 @@ test('LT069 solo paid Q014 Scholar’s Row Search supplies a stocked CR144 Scout
  const save=await page.evaluate(()=>buildSaveFile('Scholar’s Row Ink used to make a Scout’s Kit'));
  await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},save);
  await expect.poll(view).toEqual(settled);
- await info.attach('earned-runic-ink-stocked-scout-kit',{body:JSON.stringify({seeded,before,earned,resting,settled}),
+ await info.attach('earned-runic-ink-stocked-scout-kit',{body:JSON.stringify({seeded,before,earned,stipendReceipt,resting,settled}),
   contentType:'application/json'});
 });
