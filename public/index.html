@@ -9436,9 +9436,10 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  };
 
  const _aldricCardAttack32532=aldricCardAttack;
- aldricCardAttack=function(e,label){
+ aldricCardAttack=function(e,label,strike){
    clearHiddenOnAttack('Aldric');let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0,exposed=hasCond(e,'Exposed'),mark=markedBonus32532(e),insp=g.inspired?1:0,shadow=(g.shadowSignal&&exposed)?1:0;
-   let av=aldricBaseAttackValue()+insp+divine+(exposed?1:0)+shadow+mark+(window.ascBeastLoreBonus1061?.(e)||0)+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Aldric',e)||0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
+   const tempo=window.ascEnemyRuntime1074?.takeShieldChargeTempo1061?.(e,strike?.card)||0;
+   let av=aldricBaseAttackValue()+insp+divine+(exposed?1:0)+shadow+mark+(window.ascBeastLoreBonus1061?.(e)||0)+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Aldric',e)||0)+tempo,armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
    let parts=[];if(insp)parts.push('Inspired +1');if(divine)parts.push(`Divine Blessing +${divine}`);if(exposed)parts.push('Exposed +1');if(shadow)parts.push('Shadow Signal +1');if(mark)parts.push(`Predator's Mark +1`);
    log(`ATTACK: Aldric → ${e.name} (${label}) · Attack ${av}${bonusText32532(parts)} − Armor ${armor} = ${dmg} damage.`);if(exposed)consumeExposed(e);
    if(e.hp<=0){if(typeof creditKill3259==='function')creditKill3259('Aldric',e,label);let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);q001AfterEnemyDefeat();if(typeof checkQ003Objective==='function')checkQ003Objective()}return dmg;

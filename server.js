@@ -12702,12 +12702,13 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(g.encDeck[index]?.id==='EN064'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed River, Grove, or Spirit Location before drawing Healing Spring.'};
- const materialVictoryCard=g.encDeck[index];
- if(encounterEffects1070.materialVictoryReward(materialVictoryCard?.id)&&
+ const victoryLootCard=g.encDeck[index];
+ if(encounterEffects1070.partyLootReward(victoryLootCard?.id)&&
     (!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||
      encounterLocation.unrevealed||encounterLocation.faceDown)){
-  const terrain=materialVictoryCard.id==='EN047'?'Mine or Cavern':'Deep Road, Mine, or Forge';
-  return {error:`Enter the revealed ${terrain} Location before drawing ${materialVictoryCard.name}.`};
+  const terrain=victoryLootCard.id==='EN051'?'Ancient, Deep Road, or Cavern':
+   victoryLootCard.id==='EN047'?'Mine or Cavern':'Deep Road, Mine, or Forge';
+  return {error:`Enter the revealed ${terrain} Location before drawing ${victoryLootCard.name}.`};
  }
  if(g.encDeck[index]?.id==='EN065'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
@@ -13960,7 +13961,7 @@ wss.on('connection',ws=>{
    const beastLore1061=cmd.op==='BEAST_LORE_1061';
    const beastRewardClaim=cmd.op==='CLAIM_BEAST_ENCOUNTER_1061';
    const pendingBeastReward=g?.[encounterEffects1070.beastRewardKey]?.[cmd.receipt];
-   const partyEncounterClaim=beastRewardClaim&&(encounterEffects1070.materialVictoryReward(pendingBeastReward?.cardId)?pendingBeastReward:
+   const partyEncounterClaim=beastRewardClaim&&(encounterEffects1070.partyLootReward(pendingBeastReward?.cardId)?pendingBeastReward:
     encounterEffects1070.sewerLootReward(g,cmd.receipt));
    const clearBeastWebs=cmd.op==='CLEAR_BEAST_WEBS_1061';
    const clearEncounterHazard=cmd.op==='CLEAR_ENCOUNTER_HAZARD';
@@ -17272,7 +17273,8 @@ wss.on('connection',ws=>{
    if(roadblockResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Goblin Roadblock Enemies.');return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
-   if((sewerStalkerResolve||op==='ENCOUNTER_RESOLVE'&&
+   const canonicalStalkers=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN051'&&encounterEffects1070.supports(pending,g);
+   if((sewerStalkerResolve||canonicalStalkers||op==='ENCOUNTER_RESOLVE'&&
       (['EN032','EN035','EN065','EN085'].includes(pending?.card?.id)||
        encounterEffects1070.materialVictoryReward(pending?.card?.id)))&&cmd.spawnedEnemies?.length){
     reject('Resolve the current '+pending.card.name+' and its printed opponents.');return;

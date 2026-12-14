@@ -117,6 +117,14 @@ function fixture(options={}){
    if(guardianTempo.worn)g.equipped[hero].Accessory.push('EQ143');
    else addInventoryItem(hero,'EQ143','equipment',1);
   }
+  const shieldTempo=options.shieldChargeTempo1061;
+  if(shieldTempo?.hero===hero){
+   const common=g.equipmentDecks.Common,index=common.indexOf('EQ143');
+   if(index<0)throw Error('Expected the physical Common Duelist’s Token.');
+   common.splice(index,1);
+   if(shieldTempo.worn)g.equipped[hero].Accessory.push('EQ143');
+   else addInventoryItem(hero,'EQ143','equipment',1);
+  }
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
@@ -5523,6 +5531,74 @@ for(const flow of ['decline','lethal','vanish'])test(`Room: H001-008 settles ${f
   await expect.poll(()=>read(owner)).toMatchObject(settled);
   await info.attach('hold-line-departure-proof',{body:JSON.stringify({flow,start,waiting,base,settled},null,2),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+async function shieldChargeWithTempo1061(browser,multi,worn){
+ const hero='Aldric',target='Shield Tempo Raider',cardId='H001-006';
+ const room=await setup(browser,{party:[hero,'Lyra'],turnActions:{Aldric:2,Lyra:3},
+  cards:{Aldric:[cardId]},startingWeapon:hero,shieldChargeTempo1061:{hero,worn},
+  enemies:[{id:'E001',key:'1,0',patch:{name:target,hp:6,max:6,armor:2}}]},multi);
+ const [owner,peer]=room.pages;
+ function view(game=g){
+  const world=ascEnemyWorld1074, foe=world.all(game).find(({en})=>en.name==='Shield Tempo Raider');
+  const token=game.equipmentDecks.Common.filter(id=>id==='EQ143').length;
+  return {actions:game.actions,lyraActions:game.lyra.actions,origin:world.key(game.hero),round:game.round,
+   phase:game.phase,worn:game.equipped.Aldric.Accessory.includes('EQ143'),
+   carried:game.inventory.Aldric.filter(item=>item.id==='EQ143').reduce((sum,item)=>sum+item.qty,0),token,
+   hand:game.heroHand.filter(card=>card.id==='H001-006').map(card=>card.uid),
+   discard:game.heroDiscard.filter(card=>card.id==='H001-006').map(card=>card.uid),
+   target:{key:foe?.key,health:foe?.en.hp,id:foe?.uid},push:world.pendingShieldChargePush1061(game)??null,
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Aldric?.EQ143??null};
+ }
+ const read=page=>page.evaluate(view),push=owner.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:2,lyraActions:3,origin:'0,0',worn,carried:Number(!worn),token:0,
+   hand:[expect.any(String)],discard:[],target:{key:'1,0',health:6,id:expect.any(String)},push:null,tempo:null});
+  await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await owner.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+   .getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  await expect(push).toBeVisible();
+  await owner.keyboard.press('Escape');
+  await expect(push).toBeVisible();
+  const hit=await read(owner),damage=6-hit.target.health;
+  expect(damage).toBeGreaterThan(0);
+  expect(hit).toMatchObject({actions:0,lyraActions:3,origin:'1,0',round:before.round,
+   target:{...before.target,health:6-damage},worn,carried:Number(!worn),token:0});
+  let command=null;
+  if(peer){
+   expect(hit).toMatchObject({hand:[],discard:before.hand,push:{cardUid:before.hand[0],fromKey:'1,0'}});
+   command=await owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message)
+    .find(message=>message.type==='COMBAT_COMMAND'&&message.data.reason==='shield-charge-attack')?.data);
+   expect(command?.enemyEvents1074).toMatchObject([{incoming:damage,afterDamage:damage,attack:{
+    attackerId:hero,equipmentCard1061:cardId,shieldChargeCardUid1061:before.hand[0],
+   }}]);
+   await expect.poll(()=>read(peer)).toEqual(hit);
+   await reload(room,0,{claimTurn:false});
+   await expect(push).toBeVisible();
+   expect(await read(owner)).toEqual(hit);
+   await expect(peer.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})).toHaveCount(0);
+  }else expect(hit).toMatchObject({hand:before.hand,discard:[],push:null});
+  await push.getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
+  const after={...hit,hand:[],discard:before.hand,target:{...hit.target,key:'2,0'},push:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(peer){
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,disk)).toEqual(after);
+   await reload(room,1,{claimTurn:false});
+  }else await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  return {before,hit,after,damage,command:command?.enemyEvents1074??[]};
+ }finally{await room.close()}
+}
+for(const multi of [false,true])test(`EQ143 ${multi?'hosted':'solo'} Shield Charge uses Tempo on the paid Attack before its required Push`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const carried=await shieldChargeWithTempo1061(browser,multi,false);
+ const worn=await shieldChargeWithTempo1061(browser,multi,true);
+ await info.attach('shield-charge-tempo-equipment-control',{contentType:'application/json',body:JSON.stringify({carried,worn})});
+ expect(worn.damage).toBe(carried.damage+1);
+ expect(carried.after.tempo).toBeNull();
+ expect(worn.after.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
 });
 
 for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,true]])test(`${multi?'Room':'Solo'}: Shield Charge stays at the Enemy’s origin ${withStance?'after Hold the Line and save restoration':'after the ordinary paid push'}`,async({browser},info)=>{

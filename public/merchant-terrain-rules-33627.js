@@ -161,6 +161,7 @@ const regionalEncounterTerrain={
  EN047:['mine','cavern'],
  EN049:['mountain','mine'],
  EN050:['mine','ancient','forge'],
+ EN051:['ancient','deep road','cavern'],
  EN054:['deep road','mine','forge'],
  EN056:['forge','magma','cavern'],
  EN059:['forge','ruins','deep road'],
