@@ -14,10 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(card.id==='EN062')g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(card.id==='EN062')g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN057')g.tiles['0,0'].terrain='Forge';if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN062'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN057','EN062'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -3897,4 +3897,130 @@ test('EN062 first eligible high-Blight group gives every bound Enemy one shared 
  Object.assign(game.campaign,{c4Blight:7,c34Quest:{id:'Q037',resolved:false,flags:{highGroupApplied:true}}});
  const fromOlderSave=E.resolve(game,draw,{},env).game;
  assert.deepEqual(fromOlderSave.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.max]),[[11,11],[11,11]]);
+});
+
+
+test('EN057 Construct Wake draws at Forge, Ancient or Worldforge only',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js'),target={...card('EN057'),uid:'construct-wake-physical'};
+ const other={...card('EN049'),uid:'other-encounter-physical'},deck=[target,other];
+ for(const location of [{terrain:'Forge'},{terrain:'Ancient'},{terrain:'Magma',traits:['Forge']},
+  {terrain:'Stone',type:'Worldforge'}])assert.equal(merchant.eligibleEncounterIndex(deck,location),0);
+ assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:'Mine'}),1);
+ assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:'Road'}),-1);
+ assert.deepEqual(deck.map(card=>card.uid),['construct-wake-physical','other-encounter-physical']);
+});
+
+function constructWakeCase(severity,instability=6,used=false,heroes=2){
+ const wake={...card('EN057'),uid:'construct-wake-physical'},game=fixture(wake);
+ Object.assign(game.campaign,{activeEvent:'WE011',currentQuest:'Q031',c3Instability:instability,
+  c34Quest:{id:'Q031',resolved:false,counters:{},flags:{highGroupApplied:used},objectives:{}}});
+ Object.assign(game.tiles['0,0'],{id:'L111',name:'Smelter Walk',terrain:'Forge',traits:['Ironspine','Forge'],revealed:true});
+ if(heroes===1)game.partyHeroes=['Aldric'];
+ for(const hero of ['Kael','Mira'].slice(0,Math.max(0,heroes-2))){
+  game.partyHeroes.push(hero);
+  game.heroRuntimeStates[hero]={x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[]};
+ }
+ return {game,p:{...pending(wake,severity),source:'First Visit',firstVisitTileKey:'0,0'}};
+}
+const constructWakeBattle=game=>Object.values(game[E.beastRewardKey]||{}).find(row=>row.cardId==='EN057');
+
+test('EN057 Construct Wake preserves all Elite rosters, printed prior damage and first Critical group Health',()=>{
+ const rosters=[['E062'],['E062'],['E062','E063'],['E062','E062','E063']];
+ for(const [band,ids] of rosters.entries())for(const [pressure,used] of [[5,false],[6,false],[7,false],[7,true],[8,false]]){
+  for(const party of [1,2,3,4]){
+   const {game,p}=constructWakeCase(band*2+1,pressure,used,party),out=E.resolve(game,p,{},env);
+   assert.ok(out.game,out.error);
+   const first=pressure>=6&&pressure<=7&&!used,units=out.game.tiles['0,0'].enemies;
+   assert.deepEqual(units.map(unit=>unit.workbookId),ids);
+   assert.deepEqual(units.map(({hp,max})=>[hp,max]),ids.map(id=>{
+    if(id==='E063')return [14,14];
+    const max=20+Number(first);
+    return [max-(band===0?2:0),max];
+   }));
+   assert.equal(out.game.campaign.c34Quest.flags.highGroupApplied,used||first);
+   assert.deepEqual(out.game.encDiscard,[]);
+   assert.deepEqual(constructWakeBattle(out.game).enemyIds,units.map(unit=>unit.roomEnemyId3301));
+   assert.match(E.resolve(out.game,p,{},env).error,/already resolved/);
+  }
+ }
+ const world=require('../public/enemy-world-v1074.js');
+ const {game,p}=constructWakeCase(7,6),sentinel={...card('EN055'),uid:'prior-dormant-sentinel'};
+ const first=E.resolve(game,{...p,card:sentinel,severity:4},{},env).game;
+ const [sentry]=first.tiles['0,0'].enemies;
+ assert.equal(sentry.max,18);
+ assert.equal(world.damageEnemy(first,sentry,sentry.hp+1).defeated,true);
+ E.settleBeastRewards(first);
+ const precedent=dormantSentinelBattle(first);
+ assert.equal(E.claimBeastReward(first,'Aldric',{receipt:precedent.id,choice:'gold'}).beastReward.gold,25);
+ const later=E.resolve(first,{...p,encounterSerial33621:2},{},env).game;
+ assert.deepEqual(later.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.max),[20,20,14]);
+ assert.deepEqual(later.encDiscard.map(card=>card.uid),['prior-dormant-sentinel']);
+ const wounded=constructWakeCase(1,6),out=E.resolve(wounded.game,wounded.p,{},env).game;
+ const [golem]=out.tiles['0,0'].enemies;
+ const strike={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,eventId:'construct-wake-paid'};
+ assert.equal(world.damageEnemy(out,golem,5,strike).damage,4);
+ assert.equal(golem.hp,15);
+});
+
+test('EN057 Construct Wake waits for all exact defeats and transfers one available matched Loot or forfeits it',()=>{
+ const {game,p}=constructWakeCase(7),world=require('../public/enemy-world-v1074.js');
+ game.lootDeck=['LT031','LT168','LT039','LT039'];
+ game.inventory.Aldric.push({id:'LT039',kind:'loot',key:'loot:LT039',qty:8});
+ const opened=E.resolve(game,p,{},env).game;
+ assert.ok(opened);
+ const row=constructWakeBattle(opened),request={id:'take-bound-wake-loot',receipt:row.id,choice:'loot',recipient:'Rowan'};
+ assert.match(E.claimBeastReward(opened,'Aldric',request).error,/No Encounter reward is ready/);
+ for(const [index,id] of row.enemyIds.entries()){
+  const {en}=world.find(opened,id);
+  assert.equal(world.damageEnemy(opened,en,en.hp+1).defeated,true);
+  E.settleBeastRewards(opened);
+  assert.equal(row.stage,index<2?'combat':'ready');
+  assert.equal(opened.gold,game.gold);
+ }
+ const [offer]=E.beastRewardOffers(opened,'Aldric');
+ assert.deepEqual(offer.recipients,['Rowan']);
+ assert.equal(offer.gold,undefined);
+ assert.equal(offer.unavailableLabel,'Take one Mechanical Part');
+ assert.match(E.claimBeastReward(opened,'Aldric',{...request,choice:'gold'}).error,/draw one source-matched Loot/);
+ assert.match(E.claimBeastReward(opened,'Aldric',{...request,recipient:'Aldric'}).error,/source-matched Loot/);
+ assert.match(E.claimBeastReward(opened,'Rowan',request).error,/No Encounter reward is ready/);
+ const earned=E.claimBeastReward(opened,'Aldric',request,{random:()=>0.99});
+ assert.deepEqual(earned.beastReward.lootIds,['LT039']);assert.equal(earned.beastReward.recipient,'Rowan');
+ assert.deepEqual(opened.inventory.Rowan,[{id:'LT039',kind:'loot',key:'loot:LT039',qty:1}]);
+ assert.deepEqual(opened.lootDeck,['LT031','LT168','LT039']);
+ assert.equal(opened.gold,game.gold);
+ assert.deepEqual(opened.encDiscard.map(card=>card.uid),['construct-wake-physical']);
+ assert.match(E.claimBeastReward(opened,'Aldric',request).error,/No Encounter reward is ready/);
+ for(const confirmed of [true,false]){
+  const barren=structuredClone(game);
+  barren.lootDeck=['LT031','LT168'];
+  const result=E.resolve(barren,p,{},env).game,done=constructWakeBattle(result);
+  if(confirmed){
+   for(const id of done.enemyIds){
+    const {en}=world.find(result,id);
+    assert.equal(world.damageEnemy(result,en,en.hp+1).defeated,true);
+   }
+  }else result.tiles['0,0'].enemies=[];
+  E.settleBeastRewards(result);
+  assert.equal(done.stage,'resolved');assert.deepEqual(E.beastRewardOffers(result,'Aldric'),[]);
+  assert.deepEqual(result.lootDeck,barren.lootDeck);assert.equal(result.gold,barren.gold);
+  assert.deepEqual(result.encDiscard.map(card=>card.uid),['construct-wake-physical']);
+ }
+});
+
+test('EN057 Construct Wake preserves spent Critical across a same-attempt stale snapshot',()=>{
+ const {game,p}=constructWakeCase(7,6);
+ const opened=E.resolve(game,p,{},env).game;
+ assert.equal(opened.campaign.c34Quest.flags.highGroupApplied,true);
+ const stale=structuredClone(opened);
+ stale.campaign.c34Quest.flags.highGroupApplied=false;
+ E.preserve(opened,stale);
+ assert.equal(stale.campaign.c34Quest.flags.highGroupApplied,true);
+ const fresh=structuredClone(game);
+ E.preserve(opened,fresh,{freshAttempt:true});
+ assert.equal(fresh.campaign.c34Quest.flags.highGroupApplied,false);
+ const advanced=structuredClone(game);
+ advanced.campaign.currentQuest=advanced.campaign.c34Quest.id='Q032';
+ E.preserve(opened,advanced);
+ assert.equal(advanced.campaign.c34Quest.flags.highGroupApplied,false);
 });

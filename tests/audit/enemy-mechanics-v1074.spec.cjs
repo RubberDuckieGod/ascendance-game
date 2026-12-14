@@ -9276,6 +9276,102 @@ for(const {multi,hero,redirected} of [
  expect(worn.tempo).toMatchObject({round:worn.paid.round,eventId:expect.any(String)});
 });
 
+async function shieldEscortCoordinatedTempo1061(browser,multi,hero,worn){
+ const room=await setup(browser,{party:['Aldric',hero],turnActions:{Aldric:3,[hero]:3},
+  cards:{Aldric:['H001-016','H001-013']},keepStartingEquipment:hero,
+  ...(hero==='Lucien'?{carryTempoInstead:worn?undefined:hero}:{shieldChargeTempo1061:{hero,worn}}),
+  enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Escort Raider',hp:20,max:20,armor:2}},
+   {id:'E001',key:'1,0',patch:{name:'Other Escort Raider',hp:20,max:20,armor:2}},
+  ]},multi);
+ const [sponsor,peer]=room.pages,ally=peer||sponsor;
+ function view({game=g,hero}){
+  const W=ascEnemyWorld1074,S=W.S,stage=ascCoordinatedStrike1061.current(game);
+  return {round:game.round,phase:game.phase,activation:S.activationToken(game,'Aldric'),
+   turn:game.roomAuthority3300?.turnHero??game.activeHero,
+   actions:[game.actions,S.body(game,hero).actions],positions:[W.key(game.hero),W.key(S.position(game,hero))],
+   armor:S.shieldEscortArmor1061(game,hero),worn:game.equipped[hero].Accessory.includes('EQ143'),
+   carried:game.inventory[hero].filter(item=>item.id==='EQ143').reduce((sum,item)=>sum+item.qty,0),
+   hand:game.heroHand.map(({id,uid})=>({id,uid})),spent:game.heroDiscard.map(({id,uid})=>({id,uid})),
+   stage:stage&&{stage:stage.stage,ally:stage.ally,cardUid:stage.cardUid},
+   targets:game.tiles['1,0'].enemies.map(enemy=>({id:W.uid(game,enemy),name:enemy.name,hp:enemy.hp})),
+   escort:game.enemyRules1074?.receipts?.duelistTempoEscorts1061?.[hero]??null,
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143??null,
+   foil:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ133??null};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero});
+ const afterGrant=async(page,game)=>{
+  const {turn,...settled}=await read(page,game);
+  return settled;
+ };
+ const attack=coordinatedOverlay(ally).getByRole('button',{name:'Attack Escort Raider',exact:true});
+ try{
+  const before=await read(sponsor),name=await sponsor.evaluate(hero=>heroDisplayName(hero),hero);
+  const [escort,strike]=before.hand;
+  expect([escort.id,strike.id]).toEqual(['H001-016','H001-013']);
+  expect(before).toMatchObject({actions:[3,3],positions:['0,0','0,0'],turn:'Aldric',phase:'Hero Phase',
+   armor:0,worn,carried:Number(!worn),spent:[],stage:null,escort:null,tempo:null,foil:null,
+   targets:[{name:'Escort Raider',hp:20},{name:'Other Escort Raider',hp:20}]});
+  await sponsor.locator('#hand').getByRole('button',{name:/^Shield Escort/}).click();
+  await sponsor.getByRole('dialog',{name:'Shield Escort: choose an allied Hero',exact:true})
+   .getByRole('button',{name,exact:true}).click();
+  await sponsor.getByRole('dialog',{name:'Shield Escort: choose a connected Location',exact:true})
+   .getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  const moved={actions:[2,3],positions:['1,0','1,0'],armor:1,hand:[strike],spent:[escort],stage:null,tempo:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(moved);
+  const afterEscort=await read(sponsor);
+  if(afterEscort.escort)expect(afterEscort.escort).toEqual({activation:before.activation,cardUid:escort.uid,from:'0,0',to:'1,0'});
+  await sponsor.locator('#hand').getByRole('button',{name:/^Coordinated Strike/}).click();
+  await expect(attack).toBeVisible();
+  const paid={...afterEscort,actions:[0,3],hand:[],spent:[escort,strike],stage:{stage:'ally',ally:hero,cardUid:strike.uid}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(peer){
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+   await reload(room,1,{claimTurn:false});
+   await expect(attack).toBeVisible();
+   expect(await read(ally)).toEqual(paid);
+  }
+  await attack.click();
+  const push=coordinatedOverlay(sponsor).getByRole('button',{name:'Decline',exact:true});
+  await expect(push).toBeVisible();
+  await push.click();
+  await expect.poll(async()=>(await read(sponsor)).stage).toBeNull();
+  const settled=await afterGrant(sponsor),damage=paid.targets[0].hp-settled.targets[0].hp;
+  expect(damage).toBeGreaterThan(0);
+  expect(settled).toMatchObject({round:before.round,phase:'Hero Phase',activation:before.activation,actions:[0,3],
+   positions:['1,0','1,0'],armor:1,hand:[],spent:paid.spent,stage:null,escort:paid.escort,foil:null,
+   targets:[{...paid.targets[0],hp:20-damage},paid.targets[1]]});
+  let commands=[];
+  if(peer){
+   commands=await sponsor.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND'&&message.data?.reason==='coordinated-strike')
+    .flatMap(message=>message.data.enemyEvents1074)
+    .filter(event=>event.attack?.grant?.cardId==='H001-013'));
+   expect(commands).toMatchObject([{incoming:damage,afterDamage:damage,attack:{
+    attackerId:hero,equipmentMelee1061:true,grant:{byHero:'Aldric',cardUid:strike.uid},
+   }}]);
+   expect(await afterGrant(peer,await canonical(peer))).toEqual(settled);
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await afterGrant(sponsor,disk)).toEqual(settled);
+   await reload(room,1,{claimTurn:false});
+  }else await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>afterGrant(page)).toEqual(settled);
+  return {before,afterEscort,paid,settled,damage,commands};
+ }finally{await room.close()}
+}
+
+for(const multi of [false,true])for(const hero of ['Lyra','Lucien'])test(
+ `EQ143 ${multi?'hosted':'solo'} Shield Escort then Coordinated Strike gives ${hero} same-turn Tempo`,async({browser},info)=>{
+ const carried=await shieldEscortCoordinatedTempo1061(browser,multi,hero,false);
+ const worn=await shieldEscortCoordinatedTempo1061(browser,multi,hero,true);
+ await info.attach('shield-escort-coordinated-tempo',{body:JSON.stringify({hero,carried,worn}),contentType:'application/json'});
+ expect(worn.damage).toBe(carried.damage+1);
+ expect(carried.settled.escort).toBeNull();
+ expect(carried.settled.tempo).toBeNull();
+ expect(worn.settled.escort).toMatchObject({activation:worn.before.activation,cardUid:worn.before.hand[0].uid});
+ expect(worn.settled.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
+});
+
 async function playGuardianChargeWithTempo1061(browser,multi,worn){
  const hero='Seraphine',cardId='H006-016';
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,cards:{[hero]:[cardId]},turnActions:{[hero]:3,Aldric:0},

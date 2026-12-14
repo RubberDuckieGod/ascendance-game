@@ -13611,6 +13611,119 @@ async function authorizeCoordinated(sponsor,ally,cardUid,resolutionId,targetUid)
  assert.equal(answer.type,'ENEMY_CHOICE_RESULT1074',answer.data.reason);
  return {cardId:Coordinated.cardId,cardUid,byHero:'Aldric',resolutionId};
 }
+for(const scenario of [
+ {ally:'Lyra',label:'legacy ally wears the Token',rollback:true},
+ {ally:'Lucien',label:'runtime ally wears the Token'},
+ {ally:'Lyra',label:'carried Token remains inactive',carried:true},
+ {ally:'Lyra',label:'Long Range keeps Tempo available',ranged:true},
+ {ally:'Lyra',label:'already local ally did not Move',unmoved:true},
+ {ally:'Lyra',label:'same-Location Bodyguard receives the Attack',redirected:true}
+])test(`EQ143 authenticated Shield Escort into Coordinated Strike — ${scenario.label}`,async t=>{
+ const {ally,carried,ranged,unmoved,redirected,rollback}=scenario;
+ const escort={id:'H001-016',name:'Shield Escort',uid:'physical-tempo-shield-escort',category:'Movement',speed:'Action',cost:1};
+ const strike=grantCard('H001-013','physical-tempo-coordinated-strike');
+ const starter=require('../public/quest-transition-rules-33626.js');
+ const {a:sponsor,b:wearer,name}=await room(redirected?'E019':'E001',{owner:'Aldric',peer:ally,
+  enemy:{hp:20,max:20,armor:2},setup(game,enemy){
+   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   game.activeHero='Aldric';game.partyHeroes=['Aldric',ally];game.heroHand=unmoved?[strike]:[escort,strike];
+   if(ally==='Lucien')game.heroRuntimeStates={Lucien:{x:0,y:0,hp:10,maxHp:10,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+   if(unmoved)game.lyra.x=1;
+   game.equipped[ally]=starter.starting(ally).equipment;
+   game.equipped[ally].Accessory=game.equipped[ally].Accessory.filter(id=>id!=='EQ143');
+   if(!carried)game.equipped[ally].Accessory.push('EQ143');
+   game.inventory[ally]=carried?[{key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1}]:[];
+   game.equipmentDecks={Common:[]};
+   if(ranged){game.equipped[ally].Weapon='EQ045';game.equipped[ally].Offhand=null}
+   game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+   if(redirected)game.tiles['1,0'].enemies.push({...copy(C.get('E018')),enemyId:'E018',
+    enemyUid1074:'escort-actual-guard',hp:20,max:20,armor:2,conditions:[],enemyState1074:{}});
+ }});
+ const file=path.join(dir,name+'.json'),read=readCoordinated;
+ const receipt=state=>state.enemyRules1074.receipts.duelistTempoEscorts1061?.[ally];
+ const before=await read(sponsor);
+ const move={id:'paid-tempo-shield-escort',cardId:escort.id,cardUid:escort.uid,allyHero:ally,tileKey:'1,0'};
+ if(!unmoved){
+  if(rollback){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const refused=await sponsor.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',move);
+    assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+    assert.match(refused.data.reason,/could not be saved/i);
+   }finally{fs.rmdirSync(file+'.tmp')}
+   assert.deepEqual(await read(wearer),before);
+  }
+  const paid=await sponsor.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',move);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ }
+ const moved=await read(wearer);
+ assert.equal(moved.actions,unmoved?3:2);
+ assert.equal(S.body(moved,ally).actions,0);
+ assert.equal(W.key(S.position(moved,'Aldric')),unmoved?'0,0':'1,0');
+ assert.equal(W.key(S.position(moved,ally)),'1,0');
+ assert.equal(S.equipmentLocationsMoved1061(moved,ally),unmoved?0:1);
+ if(!unmoved)assert.equal(S.shieldEscortArmor1061(moved,ally),1);
+ const expectedMove=unmoved||carried?undefined:{activation:S.activationToken(moved,'Aldric'),cardUid:escort.uid,from:'0,0',to:'1,0'};
+ assert.deepEqual(receipt(moved),expectedMove);
+ const owner=await rejoinCharge(wearer);
+ assert.deepEqual(receipt(await read(owner)),expectedMove);
+ const selected=one(moved);
+ const grant=await authorizeCoordinated(sponsor,owner,strike.uid,'paid-tempo-coordinated-strike',selected.enemyUid1074);
+ const ready=await read(owner);
+ assert.equal(ready.roomAuthority3300.turnHero,'Aldric');
+ assert.equal(ready.actions,unmoved?1:0);
+ const paidCards=unmoved?[strike.uid]:[escort.uid,strike.uid];
+ assert.deepEqual(ready.heroDiscard.map(card=>card.uid),paidCards);
+ const attack={attackerId:ally,attackerKind:'hero',isAttack:true,melee:true,ranged:false,grant};
+ const target=redirected?ready.tiles['1,0'].enemies[1]:one(ready);
+ const eligible=!(carried||ranged||unmoved);
+ const bonuses=W.starterAttackBonuses(ready,ally,target,attack);
+ assert.equal(bonuses.includes('EQ143'),eligible);
+ if(eligible){
+  const noTempo=(game,claim=attack)=>!W.starterAttackBonuses(game,ally,W.find(game,target.roomEnemyId3301,false).en,claim).includes('EQ143');
+  const stale=copy(ready);stale.roomAuthority3300.startSeqByHero.Aldric++;
+  assert.ok(noTempo(stale));
+  const wrongOwner=copy(ready);wrongOwner.roomAuthority3300.turnHero=ally;
+  assert.ok(noTempo(wrongOwner));
+  const spent=copy(ready);W.recordStarterAttackBonuses(spent,ally,['EQ143'],'earlier-same-round');
+  assert.ok(noTempo(spent));
+  assert.ok(noTempo(ready,{...attack,grant:{...grant,resolutionId:'invalid'}}));
+ }
+ const A=require('../public/enemy-hero-attack-v1074.js');
+ const bare=copy(ready),worn=copy(ready);
+ const resolve=game=>A.resolve(game,ally,{key:'1,0'},{enemy:W.find(game,target.roomEnemyId3301,false).en});
+ bare.equipped[ally].Accessory=bare.equipped[ally].Accessory.filter(id=>id!=='EQ143');
+ const without=resolve(bare),withItem=resolve(worn);
+ assert.equal(withItem.attackValue,without.attackValue+Number(eligible));
+ assert.equal(withItem.ranged,!!ranged);
+ const armor=W.effectiveEnemyArmor(ready,target),damage=Math.max(1,withItem.attackValue-armor);
+ assert.equal(damage,Math.max(1,without.attackValue-armor)+Number(eligible));
+ if(redirected){
+  const wrong=damagePacket(ready,damage,attack,selected.roomEnemyId3301);
+  const refused=await sponsor.rpc('COMBAT_COMMAND','',{changes:wrong.changes,enemyEvents1074:[wrong.event]});
+  assert.equal(refused.type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(await read(owner),ready);
+ }
+ const hit=damagePacket(ready,damage,attack,target.roomEnemyId3301);
+ const applied=await sponsor.rpc('COMBAT_COMMAND','',{changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal(applied.type,'COMBAT_COMMAND_ACK',applied.data.reason);
+ const settled=await read(owner),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const expectedUse=eligible?{round:ready.round,eventId:hit.eventId}:undefined;
+ for(const state of [settled,saved]){
+  assert.deepEqual(state.heroDiscard.map(card=>card.uid),paidCards);
+  assert.equal(S.body(state,ally).actions,0);
+  assert.equal(state.actions,unmoved?1:0);
+  assert.deepEqual(receipt(state),expectedMove);
+  assert.deepEqual(starterUsed(state,ally,'EQ143'),expectedUse);
+  assert.equal(W.find(state,target.roomEnemyId3301,false).en.hp,20-damage);
+  if(redirected)assert.equal(one(state).hp,20);
+ }
+ assert.equal(!!starterUsed(settled,ally,'EQ133'),ally==='Lucien');
+ t.diagnostic(JSON.stringify({scenario,paidCards,activation:S.activationToken(ready,'Aldric'),expectedMove,
+  selected:selected.enemyUid1074,target:target.enemyUid1074,damage,expectedUse,remainingActions:[settled.actions,S.body(settled,ally).actions]}));
+ await declineCoordinatedMove(sponsor);
+});
+
 async function declineCoordinatedMove(sponsor){
  const choice=coordinatedChoice(await readCoordinated(sponsor),Coordinated.moveAbility);
  if(!choice)return;
