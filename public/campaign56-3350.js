@@ -169,7 +169,8 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
     if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
     armor+=Number(reaction?.armor||0);
     const raw=die+atk-armor,prepared=preparedArmor(target.id);
-    const floor=prepared&&raw+prepared>0?1:0;
+    const soloFinalWard=!campaignBoundRoom()&&label==='Q066 final Mirror Ward';
+    const floor=soloFinalWard||prepared&&raw+prepared>0?1:0;
     dmg=Math.max(0,Math.max(floor,raw)-Number(reaction?.reduce||0));
    }
    if(!campaignBoundRoom()&&g.heroHand?.some(card=>card.id==='H001-009')){
