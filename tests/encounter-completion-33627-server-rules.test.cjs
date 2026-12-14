@@ -9858,6 +9858,165 @@ test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and
  });
 });
 
+for(const row of [
+ {title:'paid Severity 5 hides the second owner’s options until rejoin',severity:5,peerDiscard:true,rollback:true},
+ {title:'paid Severity 6 with Wayglass skips Aldric only and preserves Lyra’s named choice',severity:6,waive:'Aldric'},
+ {title:'paid Severity 6 with Wayglass skips Lyra only and settles Aldric’s exact card',severity:6,waive:'Lyra'},
+ {title:'paid Severity 5 applies the empty-handed Hero’s damage without a private prompt',severity:5,emptyPeer:true},
+])test('EN101 authenticated Mirage City '+row.title,
+ {timeout:30000},async t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en101-own-choice-')),port=await freePort(),clients=[];
+ const room='EN101-MIRAGE-OWN-CHOICE',file=path.join(directory,room+'.json'),tileKey='0,-1';
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(directory,{recursive:true,force:true});});
+ const source=fs.readFileSync(path.join(__dirname,'../public/campaign56-3350.js'),'utf8');
+ const registry=source.split('\n').find(line=>line.startsWith('const C56_LOCATIONS='));
+ const locations=Object.fromEntries(JSON.parse(registry.slice(registry.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
+ const startTile=locations.L213,destination=locations.L214;
+ assert.ok(startTile.edges.N&&destination.edges.S&&destination.enc);
+ assert.ok(startTile.can.includes(destination.terrain)&&destination.can.includes(startTile.terrain));
+ const game=fixture();
+ Object.assign(game.campaign,{instanceId32537:'en101-q062-individual-cost',currentQuest:'Q062',activeEvent:'WE021',
+  questStatus:{Q062:'Available'},c6Sunfall:2});
+ const actorCard={id:'H001-001',name:'Shield Bash',uid:'mirage-aldric-owned-copy',cost:1,speed:'Action'};
+ const peerCard={id:'H002-001',name:'Quick Strike',uid:'mirage-lyra-owned-copy',cost:1,speed:'Action'};
+ const physical={...regionalEncounterCards.catalog(game).find(card=>card.id==='EN101'),uid:'mirage-owner-choice-copy',fixedSeverity:row.severity};
+ Object.assign(game,{actions:3,heroHand:[actorCard],lyraHand:row.emptyPeer?[]:[peerCard],partyLore1058:0,
+  partyQuestItems:row.waive?[{id:'LT185',qty:1}]:[],activeEncounter320:null,
+  encDeck:[physical],encDiscard:[],tiles:{'0,0':{...startTile,revealed:true,revealResolved:true,visited:true,enemies:[]},
+   [tileKey]:{...destination,revealed:true,revealResolved:true,visited:false,enemies:[]}}});
+ game.roomAuthority3300={version:'3.36.21',turnProtocol:'room-turn-owner-v2',round:1,phase:'Hero Phase',
+  turnHero:'Aldric',started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},actions:{Aldric:3,Lyra:0},activationSeq:1};
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const world=require('../public/enemy-world-v1074.js');
+ const resources=require('../public/party-resources-v1058.js');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function join(hero,token){
+  const client=await connect(port,room,hero);clients.push(client);
+  const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+  await client.wait(at,message=>message.type==='ROOM_STATE');
+  const credential=await client.wait(at,message=>message.type==='REJOIN_CREDENTIAL');
+  return {client,token:credential.data.token};
+ }
+ child=await start(directory,port,{confirmListeningChild:true});
+ const owner=await join('Aldric'),actor=owner.client;
+ let recipient=await join('Lyra'),peer=recipient.client;
+ const paid=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const entered=await actor.rpc('HERO_COMMAND',null,{sourceHash1074:world.C.source.sha256,
+  changes:[{hero:'Aldric',to:{x:0,y:-1}}],enemyMoves1074:[
+   {hero:'Aldric',fromKey:'0,0',toKey:tileKey,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0},
+  ]});
+ assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+ const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'mirage-private-draw',source:'First Visit',
+  origin:{x:0,y:-1,hero:'Aldric',firstVisitTileKey:tileKey}});
+ assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+ const view=(await actor.canonical()).data;
+ const pending=view.explorationAuthority3305.pendingByHero.Aldric;
+ assert.deepEqual([pending.card.uid,pending.source,pending.severity,pending.severityMode],[physical.uid,'First Visit',row.severity,'fixed']);
+ assert.deepEqual([view.game.hero,view.game.actions,view.game.encDeck,view.game.encDiscard],
+  [{x:0,y:-1},2,[],[]]);
+ assert.equal(resources.balances(view.game).lore,0);
+ assert.equal(world.M.hasPartyQuestItem(view.game,'LT185'),!!row.waive);
+
+ // The browser previews the resolver’s own cost and the existing party waiver prompts.
+ // Another player’s hand choices must come only from their credentialed room offer.
+ const preview=choices=>regionalEncounterEffects.resolve(view.game,pending,choices,{room:true});
+ const choices={};
+ if(row.waive){
+  assert.equal(preview(choices).choice?.key,'mirage-ignore-Aldric');
+  choices['mirage-ignore-Aldric']=row.waive==='Aldric'?'yes':'no';
+  if(row.waive==='Lyra'){
+   assert.equal(preview(choices).choice?.key,'mirage-ignore-Lyra');
+   choices['mirage-ignore-Lyra']='yes';
+  }
+ }
+ if(row.waive!=='Aldric'){
+  const own=preview(choices).choice;
+  assert.equal(own?.key,'memory-Aldric');
+  choices['memory-Aldric']='0:'+actorCard.uid;
+  assert.deepEqual(own.options.map(option=>option.value),[choices['memory-Aldric'],'alternative']);
+ }
+ const wait=preview(choices);
+ assert.equal(wait.choice,undefined,'The resolver must never receive the other Hero’s hand offer.');
+ assert.ok(wait.game||wait.crownWhispers);
+ const command={id:'mirage-private-actor-only',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:choices};
+ const hasRecipient=row.waive!=='Lyra'&&!row.emptyPeer;
+ const before=read();
+ const proxy=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'mirage-proxy-discard',
+  encounterChoices1070:{...choices,'memory-Lyra':'0:'+peerCard.uid}});
+ assert.equal(proxy.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(proxy.data.reason,/each Hero must make their own Mirage City choice/i);
+ assert.deepEqual(read(),before);
+ if(row.rollback){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Mirage City could not be saved/i);
+   assert.deepEqual(read(),before);
+  }finally{fs.rmdirSync(file+'.tmp');}
+ }
+ const waiting=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.equal(waiting.type,'EXPLORATION_COMMAND_ACK',waiting.data.reason);
+ if(hasRecipient){
+  const key=regionalEncounterEffects.crownWhispersPrivateKey;
+  assert.equal(waiting.data.result.crownWhispersWaiting1061,true);
+  assert.deepEqual(waiting.data.exploration.pendingByHero.Aldric.crownWhispers1061.recipients,[{hero:'Lyra',done:false}]);
+  const waitingState=read();
+  assert.equal(waitingState.explorationAuthority3305.pendingByHero.Aldric.card.uid,physical.uid);
+  assert.deepEqual([waitingState.game.heroHand,waitingState.game.lyraHand,waitingState.game.encDiscard,
+   resources.balances(waitingState.game).lore],[[actorCard],[peerCard],[],0]);
+  const closed=once(peer.ws,'close');peer.close();await closed;
+  recipient=await join('Lyra',recipient.token);peer=recipient.client;
+  const pendingFor=async client=>{
+   const at=client.send('REQUEST_EXPLORATION_STATE',{});
+   return (await client.wait(at,message=>message.type==='EXPLORATION_STATE')).data.pendingByHero.Aldric;
+  };
+  const recipientOnly=(await pendingFor(peer)).crownWhispers1061.recipients[0][key];
+  assert.deepEqual(recipientOnly.options,[{value:'0:'+peerCard.uid,label:'Quick Strike'},
+   {value:'alternative',label:'Suffer 1 damage'}]);
+  assert.equal((await pendingFor(actor)).crownWhispers1061.recipients[0][key],undefined);
+  assert.equal((await pendingFor(peer)).crownWhispers1061[key],undefined);
+  const reply={id:'mirage-lyra-answer',encounterSerial33621:pending.encounterSerial33621,
+   crownWhispersReply1061:{actor:'Aldric',token:recipientOnly.token,discard:recipientOnly.options[row.peerDiscard?0:1].value}};
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply)).type,'EXPLORATION_COMMAND_REJECTED');
+  const held=read();
+  if(row.rollback){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply);
+    assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/Mirage City could not be saved/i);
+    assert.deepEqual(read(),held);
+   }finally{fs.rmdirSync(file+'.tmp');}
+  }
+  const settled=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply)).data.duplicate,true);
+ }else{
+  assert.equal(waiting.data.result.crownWhispersWaiting1061,undefined);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+ }
+ const settled=read(),gameAfter=settled.game;
+ assert.equal(settled.explorationAuthority3305.pendingByHero.Aldric,undefined);
+ assert.deepEqual(gameAfter.encDiscard.map(card=>card.uid),[physical.uid]);
+ assert.equal(resources.balances(gameAfter).lore,1);
+ assert.deepEqual([gameAfter.actions,gameAfter.hp,gameAfter.lyra.hp,gameAfter.partyQuestItems],
+  [2,game.hp,row.peerDiscard||row.waive==='Lyra'?game.lyra.hp:game.lyra.hp-1,game.partyQuestItems]);
+ assert.deepEqual([gameAfter.heroHand,gameAfter.heroDiscard],row.waive==='Aldric'?[[actorCard],[]]:[[],[actorCard]]);
+ assert.deepEqual([gameAfter.lyraHand,gameAfter.lyraDiscard],row.emptyPeer?[[],[]]:
+  row.peerDiscard?[[],[peerCard]]:[[peerCard],[]]);
+ assert.equal(gameAfter.tiles[tileKey].visited,true);
+ const closed=once(actor.ws,'close');actor.close();await closed;
+ const resumed=(await join('Aldric',owner.token)).client;
+ const reopened=(await resumed.canonical()).data;
+ assert.equal(reopened.explorationAuthority3305.pendingByHero.Aldric,undefined);
+ assert.deepEqual([reopened.game.heroHand,reopened.game.heroDiscard,reopened.game.lyraHand,reopened.game.lyraDiscard,
+  reopened.game.encDiscard,resources.balances(reopened.game).lore],
+  [gameAfter.heroHand,gameAfter.heroDiscard,gameAfter.lyraHand,gameAfter.lyraDiscard,gameAfter.encDiscard,1]);
+});
+
 test('EN101 authentic Q062 paid Whispering Dunes First Visit preserves the exact Mirage City until the bound defeat saves',
  {timeout:30000},async t=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en101-held-')),port=await freePort(),clients=[];

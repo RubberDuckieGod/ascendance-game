@@ -2237,6 +2237,102 @@ for(const hosted of [false,true])gameTest(
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+gameTest('EN101 hosted paid Q062 Mirage City gives Lyra her private discard after rejoin',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room='MIRAGEOWNERCOST'+Date.now(),file=path.join(server.dir,room+'.json');
+ const traffic=[],errors=[],id='native-mirage-owner-cost';
+ for(const [role,page] of [['Aldric',actor],['Lyra',peer]]){
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{
+    const packet=JSON.parse(String(payload));
+    if(packet.type==='HERO_COMMAND'||packet.type==='EXPLORATION_COMMAND')traffic.push({role,...packet});
+   }catch{}
+  }));
+ }
+ const save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const view=(game=g)=>({position:[game.hero.x,game.hero.y],actions:game.actions,
+  hands:[game.heroHand,game.lyraHand].map(hand=>hand.map(({id,uid})=>({id,uid}))),
+  discarded:[game.heroDiscard,game.lyraDiscard].map(hand=>hand.map(({id,uid})=>({id,uid}))),
+  encounter:game.encDiscard.map(card=>card.uid),stock:game.encDeck.map(card=>card.uid),
+  lore:ascPartyResources1058.balances(game).lore,health:[game.hp,game.lyra.hp]});
+ const disk=()=>actor.evaluate(view,save().game);
+ const privateKey='crownWhispersPrivate1061';
+ const offer=page=>page.evaluate(()=>ascHazardEncounterPending1070().find(row=>row.card.id==='EN101')?.crownWhispers1061);
+ const answer=page=>page.getByRole('button',{name:'Answer Mirage City',exact:true});
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const state=await actor.evaluate(id=>{
+   init('Q062',['Aldric','Lyra']);lobbyClose();
+   const [from,to]=['L213','L214'].map(id=>structuredClone(LOCS.find(tile=>tile.id===id)));
+   const card=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN101');
+   const shield=[...g.heroHand,...g.heroDeck].find(row=>row.id==='H001-001');
+   const strike=[...g.lyraHand,...g.lyraDeck].find(row=>row.id==='H002-001');
+   if(!from?.edges.N||!to?.edges.S||!from.can.includes(to.terrain)||!to.can.includes(from.terrain)||
+      !to.enc||!card||!shield?.uid||!strike?.uid)throw Error('Expected Q062’s printed route and physical cards.');
+   Object.assign(g,{hero:{x:0,y:0},actions:3,phase:'Hero Phase',round:3,activeHero:'Aldric',activeEncounter320:null,
+    heroHand:[shield],lyraHand:[strike],heroDiscard:[],lyraDiscard:[],partyLore1058:0,partyQuestItems:[],
+    encDeck:[{...card,uid:id,fixedSeverity:5}],encDiscard:[],adventureStarted32723:true,
+    tiles:{'0,0':{...from,revealed:true,revealResolved:true,visited:true,firstVisitUsed:true,firstVisitTriggered:true,enemies:[]},
+     '0,-1':{...to,revealed:true,revealResolved:true,visited:false,enemies:[]}}});
+   g.heroDeck=g.heroDeck.filter(row=>row.uid!==shield.uid);
+   g.lyraDeck=g.lyraDeck.filter(row=>row.uid!==strike.uid);
+   g.pool=g.pool.filter(tile=>![from.id,to.id].includes(tile.id));
+   Object.assign(g.lyra,{x:0,y:0,actions:3});
+   Object.assign(g.campaign,{instanceId32537:'q062-mirage-owner-cost-native',activeEvent:'WE021',c6Sunfall:2});
+   render();
+   return serializableGameState();
+  },id);
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  await expect.poll(disk).toMatchObject({position:[0,0],actions:3,encounter:[],stock:[id],lore:0});
+  const before=await disk(),[aldricHand,lyraHand]=before.hands;
+  const shield=aldricHand.find(card=>card.id==='H001-001'),strike=lyraHand.find(card=>card.id==='H002-001');
+  expect(shield?.uid).toBeTruthy();expect(strike?.uid).toBeTruthy();
+  await actor.locator('.tile[data-key="0,-1"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText('Mirage City');
+  await expect(actor.locator('#severity')).toContainText('5 (Fixed');
+  const held=save().explorationAuthority3305.pendingByHero.Aldric;
+  expect(held).toMatchObject({card:{id:'EN101',uid:id},source:'First Visit',severity:5,severityMode:'fixed'});
+  const paid={...before,position:[0,-1],actions:2,stock:[]};
+  await expect.poll(disk).toEqual(paid);
+  await resolve(actor);
+  const actorPicker=encounterPicker(actor,'Mirage City');
+  await expect(actorPicker.getByRole('button',{name:'Quick Strike',exact:true})).toHaveCount(0);
+  await actorPicker.getByRole('button',{name:'Shield Bash',exact:true}).click();
+  await expect(answer(peer)).toBeVisible();
+  await expect(answer(actor)).toHaveCount(0);
+  const ownerView=await offer(actor);
+  expect(ownerView.recipients).toEqual([{hero:'Lyra',done:false}]);
+  expect(await disk()).toEqual(paid);
+  await open(peer,server);await join(peer,room,'Lyra');
+  await expect(answer(peer)).toBeVisible();
+  const recipientOffer=(await offer(peer)).recipients[0][privateKey];
+  expect(recipientOffer.options).toEqual([{value:'0:'+strike.uid,label:'Quick Strike'},
+   {value:'alternative',label:'Suffer 1 damage'}]);
+  await answer(peer).click();
+  await encounterPicker(peer,'Mirage City').getByRole('button',{name:'Quick Strike',exact:true}).click();
+  const expected={...paid,hands:[aldricHand.filter(card=>card.uid!==shield.uid),lyraHand.filter(card=>card.uid!==strike.uid)],
+   discarded:[[...paid.discarded[0],shield],[...paid.discarded[1],strike]],encounter:[id],lore:1};
+  await expect.poll(disk).toEqual(expected);
+  await expect.poll(()=>peer.evaluate(view)).toEqual(expected);
+  await expect(answer(peer)).toHaveCount(0);
+  const resolveFrames=traffic.filter(packet=>packet.data?.op==='ENCOUNTER_RESOLVE');
+  expect(resolveFrames).toHaveLength(2);
+  expect(resolveFrames[0]).toMatchObject({role:'Aldric',data:{
+   encounterSerial33621:held.encounterSerial33621,encounterChoices1070:{'memory-Aldric':'0:'+shield.uid}}});
+  expect(resolveFrames[0].data.encounterChoices1070).toEqual({'memory-Aldric':'0:'+shield.uid});
+  expect(resolveFrames[1]).toMatchObject({role:'Lyra',data:{encounterSerial33621:held.encounterSerial33621,
+   crownWhispersReply1061:{actor:'Aldric',token:recipientOffer.token,discard:'0:'+strike.uid}}});
+  await open(actor,server);await join(actor,room,'Aldric');
+  await expect.poll(()=>actor.evaluate(view)).toEqual(expected);
+  expect(errors).toEqual([]);
+  await info.attach('en101-q062-mirage-private-discards',{contentType:'application/json',
+   body:JSON.stringify({before,paid,cardUid:held.card.uid,ownerView,settled:await disk(),rejoined:await actor.evaluate(view)})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 function prepareSickenedGroveExplore(hosted){
  init('Q037',['Aldric','Lyra']);lobbyClose();
  const authored=id=>{

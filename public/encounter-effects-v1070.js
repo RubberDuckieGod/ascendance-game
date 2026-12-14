@@ -1150,9 +1150,10 @@ function omenDiscardAlternative(p){
  if(n===1&&id==='EN050')return 'Suffer 1 damage';
  if(n===1&&(id==='EN060'||id==='EN075'))return 'No effect';
  if(n!==2)return null;
- if(id==='EN060')return 'Suffer 1 damage';
+ if(id==='EN060'||id==='EN101')return 'Suffer 1 damage';
  return ['EN075','EN090','EN105'].includes(id)?'Lose Inspired':null;
 }
+function omenDiscardKey(p,hero){return (p?.card?.id==='EN101'?'memory-':'omen-')+hero}
 const floodedPassagePrivateKey='floodedPassagePrivate1061';
 const healingSpringPrivateKey='healingSpringPrivate1061';
 const healingSpringOptions=(g,hero)=>S.has(body(g,hero),'Poisoned')?
@@ -1635,34 +1636,35 @@ function resolve(current,p,choices={},env={}){
  const cleanse=(h,key,harmful=false)=>{if(!h)return;const options=S.conditions(body(g,h)).map(S.name).filter(x=>!harmful||S.isHarmful(x));const name=choose(key,'Choose a '+(harmful?'harmful ':'')+'Condition on '+h,[...new Set(options)].map(x=>opt(x)));if(name)remove(h,name)};
  const discardOptions=hero=>(R.zones(g,hero)?.hand||[]).map((card,index)=>opt(index+':'+String(card.uid||card.id),card.name||card.id));
  const discard=(h,key,alternative=null)=>{const z=R.zones(g,h),options=discardOptions(h);if(alternative)options.push(opt('alternative',alternative));if(!options.length)return false;const value=choose(key,h+': choose a card to discard',options);if(value==='alternative')return false;const i=Number(value.split(':')[0]);if(!z.hand[i])return false;const [card]=z.hand.splice(i,1);z.discard.push(card);log(h+' discards '+(card.name||card.id)+'.');return true};
- const resolveOmenDiscards=()=>{
+ const resolveOmenDiscards=(participants=all,resumeChoices={})=>{
   const alternative=omenDiscardAlternative(p);
+  const choiceKey=hero=>omenDiscardKey(p,hero);
   const applyAlternative=hero=>{
    if(alternative==='Suffer 1 damage')damage(hero,1);
    if(alternative==='Lose Inspired')remove(hero,'Inspired');
   };
-  const applyChoice=hero=>{if(!discard(hero,'omen-'+hero,alternative))applyAlternative(hero)};
-  const others=all.filter(hero=>hero!==actor);
+  const applyChoice=hero=>{if(!discard(hero,choiceKey(hero),alternative))applyAlternative(hero)};
+  const others=participants.filter(hero=>hero!==actor);
   if(!env.room){
    const order=['EN090','EN105'].includes(id)?[actor,...others]:all;
    order.forEach(applyChoice);
    return;
   }
-  applyChoice(actor);
+  if(participants.includes(actor))applyChoice(actor);
   if(!env.authoritativeCrownWhispers&&others.length)throw {crownWhispers:{}};
   if(!env.crownWhispersReplies){
    const recipients=others.flatMap(hero=>{
     const options=discardOptions(hero);
     return options.length?[{hero,options:[...options,opt('alternative',alternative)]}]:[];
    });
-   if(recipients.length)throw {crownWhispers:{recipients}};
+   if(recipients.length)throw {crownWhispers:{recipients,resumeChoices}};
   }
   for(const hero of others){
    const selected=env.crownWhispersReplies?.[hero]??'alternative';
    if(selected==='alternative'){applyAlternative(hero);continue}
-   if(choices['omen-'+hero]!==selected||!discardOptions(hero).some(option=>option.value===selected))
+   if(choices[choiceKey(hero)]!==selected||!discardOptions(hero).some(option=>option.value===selected))
     throw {error:'A chosen '+p.card.name+' card is no longer in its owner’s hand.'};
-   discard(hero,'omen-'+hero,alternative);
+   discard(hero,choiceKey(hero),alternative);
   }
  };
  const draw=(h,count)=>H.draw(g,h,count,ctx);
@@ -2254,7 +2256,29 @@ function resolve(current,p,choices={},env={}){
    case 'EN065':case 'EN080':break;
    case 'EN068':spawn('E076',n===3?2:1);if(n>0)spawn(n===1?'E073':'E075');blightRules()?.registerRite(g,k,'ENC1070-'+receipt);break;
    case 'EN067':if(n===0)inspect(g.pool,2,'Top Locations');else if(n===2){const answer=choose('rootwarden','Remove a Blight Patch or gain 25 Gold',[...(patchTiles().length?[opt('patch','Remove a Blight Patch')]:[]),opt('gold','Gain 25 Gold')]);if(answer==='patch')removePatch();else gold(25)}else{removePatch();const h=hero('rootwarden-hero','Choose a Hero to draw 2, discard 1');cycle(h,2,'rootwarden-discard')}break;
-   case 'EN070':case 'EN101':if(n===1)cycle(actor,2,'memory-discard');else if(n===2){let ignored=false;for(const h of all){if(id==='EN101'&&!ignored&&enemyRules()?.M?.hasPartyQuestItem(g,'LT185')&&choose('mirage-ignore-'+h,'Use LT185 to ignore this cost?',[opt('yes','Ignore'),opt('no','Resolve cost')])==='yes'){ignored=true;continue}if(!discard(h,'memory-'+h,'Suffer 1 damage'))damage(h,1)}}else if(n===3)spawn(id==='EN070'?'E083':'E110');break;
+   case 'EN070':
+    if(n===1)cycle(actor,2,'memory-discard');
+    else if(n===2){for(const h of all)if(!discard(h,'memory-'+h,'Suffer 1 damage'))damage(h,1);}
+    else if(n===3)spawn('E083');
+    break;
+   case 'EN101':
+    if(n===1)cycle(actor,2,'memory-discard');
+    else if(n===2){
+     const canWaive=enemyRules()?.M?.hasPartyQuestItem(g,'LT185'),waiverChoices={},participants=[];
+     let ignored=false;
+     for(const h of all){
+      if(canWaive&&!ignored){
+       const waiverKey='mirage-ignore-'+h;
+       const selected=choose(waiverKey,'Use LT185 to ignore this cost?',[opt('yes','Ignore'),opt('no','Resolve cost')]);
+       waiverChoices[waiverKey]=selected;
+       if(selected==='yes'){ignored=true;continue;}
+      }
+      if(env.room)participants.push(h);
+      else if(!discard(h,omenDiscardKey(p,h),'Suffer 1 damage'))damage(h,1);
+     }
+     if(env.room)resolveOmenDiscards(participants,waiverChoices);
+    }else if(n===3)spawn('E110');
+    break;
    case 'EN072':{
     damageWithVanish(perkTrack('c4Blight')>=6&&!g.campaign?.c4FirstCureDistilled);
     if(n===0)material(actor,'Common',herb);
@@ -2467,5 +2491,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,fungalBloomRecovery,refugeeEscort,retreatRefugeeEscort,goblinRoadblockTravel,goblinRoadblockBattles,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,materialVictoryReward,partyLootReward,partyVictoryReward,partyVictoryTerrain,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,sewerLootReward,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,omenDiscardAlternative,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,fungalBloomRecovery,refugeeEscort,retreatRefugeeEscort,goblinRoadblockTravel,goblinRoadblockBattles,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,materialVictoryReward,partyLootReward,partyVictoryReward,partyVictoryTerrain,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,sewerLootReward,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,omenDiscardAlternative,omenDiscardKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
