@@ -21068,3 +21068,102 @@ for(const multi of [false,true])test(`H006-020 ${multi?'hosted':'solo'} Beacon o
   });
  }finally{await room.close()}
 });
+
+for(const hosted of [false,true])for(const route of ['Basic','Attack card','extra turn'])test(
+ `H009-010 ${hosted?'hosted':'solo'} native Crane Stance ${route}`,async({browser},info)=>{
+ const hero='Kael',id='H009-010',strikeId='H009-006';
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,
+  heroes:{Aldric:{key:'2,0'}},orbOwner:route==='extra turn'?hero:null,
+  cards:{[hero]:[id,id,strikeId]},deckCards:{[hero]:['H009-001','H009-002','H009-004']},
+  tiles:{'0,0':{edges:{E:true,W:false}},'-1,0':{edges:{E:false,W:true}}},
+  enemies:[
+   {id:'E001',key:'0,0',patch:{name:'Local Raider',hp:30,max:30,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:'Connected Raider',hp:30,max:30,armor:0}},
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:30,max:30,armor:0}},
+   {id:'E001',key:'-1,0',patch:{name:'Closed Route Raider',hp:30,max:30,armor:0}},
+  ]},hosted);
+ const [owner]=room.pages;
+ const names=['Local Raider','Connected Raider','Distant Raider','Closed Route Raider'];
+ const view=(page,game)=>page.evaluate(({hero,id,strikeId,names,game})=>{
+  const state=game??g,W=ascEnemyWorld1074,S=ascStatusRules33627,unit=S.body(state,hero);
+  const enemies=W.all(state).map(({en})=>en);
+  const cards=zone=>zone.filter(card=>[id,strikeId].includes(card.id)).map(card=>({id:card.id,uid:card.uid}));
+  return {round:state.round,actions:unit.actions,key:W.key(S.position(state,hero)),
+   guarded:S.has(unit,'Guarded'),extended:!!unit.connectedAttackThisTurn,
+   hand:cards(unit.hand),discard:cards(unit.discard),
+   hp:names.map(name=>enemies.find(enemy=>enemy.name===name)?.hp),
+   extra:state.extraTurns33621?.active?.[hero]??null};
+ },{hero,id,strikeId,names,game});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(expected);
+ };
+ const card=(name)=>owner.locator('#runtimeHeroHand').getByRole('button',{name});
+ const basic=owner.locator('#attack');
+ const ensureNamed=async title=>{
+  const dialog=owner.getByRole('dialog',{name:title,exact:true});
+  for(const name of names.slice(0,2))await expect(dialog.getByRole('button',{name,exact:true})).toBeVisible();
+  for(const name of names.slice(2))await expect(dialog.getByRole('button',{name,exact:true})).toHaveCount(0);
+  return dialog;
+ };
+ try{
+  await owner.evaluate(()=>{
+   const W=ascEnemyWorld1074,damageEnemy=W.damageEnemy;
+   window.craneAttackAudit=[];
+   W.damageEnemy=function(game,enemy,amount,attack,...rest){
+    const result=damageEnemy.call(this,game,enemy,amount,attack,...rest);
+    if(attack?.attackerId==='Kael'&&attack.isAttack)craneAttackAudit.push({
+     enemy:enemy.name,ranged:attack.ranged,melee:attack.melee,damage:result.damage
+    });
+    return result;
+   };
+  });
+  const before=await view(owner),[stance,spare,strike]=before.hand;
+  expect(before).toMatchObject({actions:3,key:'0,0',guarded:false,extended:false,discard:[],hp:[30,30,30,30]});
+  expect([stance.id,spare.id,strike.id]).toEqual([id,id,strikeId]);
+  expect(stance.uid).not.toBe(spare.uid);
+  const profile=await owner.evaluate(()=>({damage:activeAttackValue(),armor:heroArmorValue('Kael')}));
+  await card(/^Crane Stance\b/).first().click();
+  const armed={...before,actions:2,guarded:true,extended:true,hand:[spare,strike],discard:[stance]};
+  await check(armed);
+  await expect.poll(()=>owner.evaluate(()=>heroArmorValue('Kael'))).toBe(profile.armor+1);
+  if(hosted)expect(await view(owner,await canonical(owner))).toEqual(armed);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(armed);
+  let settled;
+  if(route==='extra turn'){
+   await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+   const renewed={...armed,actions:3,extended:false,extra:'LT150'};
+   await check(renewed);
+   await basic.click();
+   settled={...renewed,actions:2,hp:[30-profile.damage,30,30,30]};
+   await check(settled);
+  }else{
+   const paidCard=route==='Attack card';
+   const button=paidCard?card(/^Dragon Fist\b/):basic,title=paidCard?'Dragon Fist: choose an Enemy':'Choose attack target';
+   await button.click();
+   let targets=await ensureNamed(title);
+   await targets.getByRole('button',{name:'Cancel',exact:true}).click();
+   await check(armed);
+   await button.click();
+   targets=await ensureNamed(title);
+   await targets.getByRole('button',{name:'Connected Raider',exact:true}).click();
+   const hit={...armed,actions:paidCard?0:1,extended:false,hp:[30,30-profile.damage-(paidCard?2:0),30,30],
+    hand:paidCard?[spare]:armed.hand,discard:paidCard?[stance,strike]:armed.discard};
+   await check(hit);
+   if(paidCard)settled=hit;
+   else{
+    await basic.click();
+    settled={...hit,actions:0,hp:[30-profile.damage,hit.hp[1],30,30]};
+    await check(settled);
+   }
+  }
+  const strikes=await owner.evaluate(()=>craneAttackAudit);
+  const expectedTargets=route==='extra turn'?['Local Raider']:route==='Basic'?['Connected Raider','Local Raider']:['Connected Raider'];
+  expect(strikes.map(hit=>hit.enemy)).toEqual(expectedTargets);
+  expect(strikes.every(hit=>hit.melee===true&&hit.ranged===false)).toBe(true);
+  if(hosted)expect(await view(owner,await canonical(owner))).toEqual(settled);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(settled);
+  await info.attach('crane-stance-player-receipt',{body:JSON.stringify({hosted,route,before,profile,armed,settled,strikes}),contentType:'application/json'});
+ }finally{await room.close()}
+});

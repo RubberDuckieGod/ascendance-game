@@ -9742,7 +9742,8 @@ function heroSnapshot3303(g,h){
  if(!g||!HERO_ROSTER_3300.includes(h))return null;
  const p=heroPosRead3303(g,h);
  return {hero:h,hp:heroHpRead3303(g,h),x:p.x,y:p.y,conditions:heroConditionsRead3303(g,h),flags:heroFlagsRead3303(g,h),
-  noHealUntilTurnEnd:!!heroObj3303(g,h)?.noHealUntilTurnEnd};
+  noHealUntilTurnEnd:!!heroObj3303(g,h)?.noHealUntilTurnEnd,
+  ...(h==='Kael'?{craneStance1061:!!heroObj3303(g,h)?.connectedAttackThisTurn}:{})};
 }
 function heroPublic3303(r){
  const g=gameFromRoom3300(r);if(!g)return null;ensureHeroStore3303(r);
@@ -9765,6 +9766,10 @@ function mergeCanonicalHeroes3303(r,incoming){
    heroHpWrite3303(incoming.game,h,s.hp);heroPosWrite3303(incoming.game,h,s.x,s.y);
    heroConditionsWrite3303(incoming.game,h,s.conditions);heroFlagsWrite3303(incoming.game,h,s.flags);
    const from=heroObj3303(canonical,h),to=heroObj3303(incoming.game,h);
+   if(h==='Kael'&&to){
+    if(from?.connectedAttackThisTurn)to.connectedAttackThisTurn=true;
+    else delete to.connectedAttackThisTurn;
+   }
    if(to)for(const field of ['statusActivation33627','wildGrowthRegenerating33627','natureRenewalRound33627','statusDurations33628','firstVisitTerrainIgnore1063','firstVisitWhetstone1063','noHealUntilTurnEnd']){if(Object.prototype.hasOwnProperty.call(from||{},field))to[field]=clone3301(from[field]);else delete to[field]}
    const fate=canonical.campaign?.heroFates?.[h];if(fate){incoming.game.campaign??={};incoming.game.campaign.heroFates??={};incoming.game.campaign.heroFates[h]=clone3301(fate)}
  }
@@ -13760,7 +13765,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&(healingSummons33627.isSeraphineSupport1061(cmd.cardId)||['H001-012','H001-014','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H010-010','H012-011','H012-016','H013-009'].includes(cmd.cardId));
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&(healingSummons33627.isSeraphineSupport1061(cmd.cardId)||['H001-012','H001-014','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-010','H009-012','H010-010','H012-011','H012-016','H013-009'].includes(cmd.cardId));
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&(cmd.cardId==='H001-016'||healingSummons33627.isMoveCard(cmd.cardId));
    const caveInCardMove=(cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.caveInMovementCard(cmd.cardId)||
@@ -15798,6 +15803,7 @@ wss.on('connection',ws=>{
    const vanguardCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.vanguard1061!==undefined);
    const battleRoarCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.battleRoar1061!==undefined);
    const twinfangCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack?.twinfangStrike1061!==undefined);
+   const craneStanceBefore=hero==='Kael'&&!!heroObj3303(g,hero)?.connectedAttackThisTurn;
    const shadowfangCombat=!!shadowfangFadeAway1061.copyId(g,hero)&&Array.isArray(cmd.enemyEvents1074)&&
     cmd.enemyEvents1074.some(event=>event.attack?.attackerId===hero&&event.attack.isAttack===true&&!event.attack.equipmentRider1061);
    const shadowleatherCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>{
@@ -16330,6 +16336,8 @@ wss.on('connection',ws=>{
    else if(enemyProof1074.consecratedChanged33627)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
    if(aldricGrantCombat||enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:chargeCombat?'heroic-charge':coordinatedCombat?'coordinated-strike':divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
    else if(enemyProof1074.whetstoneChanged1061)broadcastHero3303(r,rn,{reason:'whetstone-used',by:hero});
+   else if(craneStanceBefore&&!heroObj3303(gameFromRoom3300(r),hero)?.connectedAttackThisTurn)
+    broadcastHero3303(r,rn,{reason:'crane-stance-spent',by:hero});
    if(rowanArrow?.cardPlayed||rowanArrow?.drawn)broadcastResources3310(r,rn,{reason:'rowan-quarry-cards',by:hero});
    if(enemyProof1074.consecratingCardPlayed33627)broadcastResources3310(r,rn,{reason:'consecrating-attack',by:hero});
    if(enemyProof1074.shieldChargePlayed)broadcastResources3310(r,rn,{reason:'shield-charge-card',by:hero});

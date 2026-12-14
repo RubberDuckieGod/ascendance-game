@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
+function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,craneStance=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -140,6 +140,13 @@ function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,animal
   const card={id:'H009-012',name:'Meditate',cost:1,category:'Support',speed:'Action'};
   g.heroRuntimeStates.Kael={hp:4,maxHp:10,x:0,y:0,actions:0,conditions:['Rooted','Hexed','Guarded'],
    hand:[{...card,uid:'meditate-first'},{...card,uid:'meditate-second'}],deck:[],discard:[]};
+ }
+ if(craneStance){
+  g.activeHero='Kael';g.partyHeroes=['Kael','Aldric'];g.levels.Kael=1;
+  g.inventory.Kael=[];g.equipped.Kael={Accessory:[]};
+  const card={id:'H009-010',name:'Crane Stance',cost:1,category:'Support',speed:'Action'};
+  g.heroRuntimeStates.Kael={hp:8,maxHp:10,x:0,y:0,actions:0,conditions:[],
+   hand:[{...card,uid:'crane-first'},{...card,uid:'crane-second'}],deck:[],discard:[]};
  }
  if(animalSpeech)animalSpeechFixture(g,animalSpeech);
  return g;
@@ -3410,4 +3417,39 @@ test('H006-020 room Beacon of Hope waits for the Downed recipient and settles Se
     assert.ok(unit.statusDurations33628.Inspired.sources.some(source=>source.source===cardId));
   }
  }finally{if(owner!==r.a)owner.close();await r.close()}
+});
+
+test('H009-010 hosted Crane Stance saves its owner’s exact card and one connected attack', {timeout:20000},async()=>{
+ const roomState=await room({craneStance:true}),{a,b,dir,name}=roomState;
+ const file=path.join(dir,name+'.json'),packet='MECHANICS_COMMAND',op='PLAY_HEAL_SUMMON';
+ const play={id:'crane-stance-once',cardId:'H009-010',cardUid:'crane-second'};
+ const read=async player=>(await player.canonical()).data;
+ const view=game=>{
+  const unit=game.heroRuntimeStates.Kael;
+  return {actions:unit.actions,conditions:unit.conditions,extended:!!unit.connectedAttackThisTurn,
+   hand:uids(unit.hand),discard:uids(unit.discard)};
+ };
+ const deny=async(player,request,reason)=>{
+  const result=await player.rpc(packet,op,request);
+  assert.equal(result.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(result.data.reason,reason);
+ };
+ try{
+  const before=view((await read(a)).game);
+  assert.deepEqual(before,{actions:3,conditions:[],extended:false,hand:['crane-first','crane-second'],discard:[]});
+  await deny(b,{...play,hero:'Kael'},/your own Hero|your Hero|own Hero|control/i);
+  await deny(a,{...play,cardUid:'wrong'},/actual Crane Stance/);
+  await deny(a,{...play,targetHero:'Aldric'},/only affects Kael/);
+  fs.mkdirSync(file+'.tmp');
+  try{await deny(a,play,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(view((await read(b)).game),before);
+  const committed=await a.rpc(packet,op,play);
+  assert.equal(committed.type,'MECHANICS_COMMAND_ACK',committed.data.reason);
+  assert.deepEqual([committed.data.result.cardUid,committed.data.result.cost],['crane-second',1]);
+  const expected={...before,actions:2,conditions:['Guarded'],extended:true,hand:['crane-first'],discard:['crane-second']};
+  assert.deepEqual(view((await read(b)).game),expected);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+  assert.equal((await a.rpc(packet,op,play)).data.duplicate,true);
+  assert.deepEqual(view((await read(b)).game),expected);
+ }finally{await roomState.close()}
 });

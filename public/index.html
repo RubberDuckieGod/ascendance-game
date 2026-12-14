@@ -5520,7 +5520,8 @@ function attack(){
  globalThis.ascQuickStrike1061?.forfeit(g,hero);
  spendActiveAction(1);
  if(hero==='Aldric')g.difficultPrepared=false;else if(hero==='Lyra')g.lyra.difficultPrepared=false;else if(hero==='Seraphine')g.seraphine.difficultPrepared=false;else if(isRuntimeHero(hero))runtimeHeroState(hero).difficultPrepared=false;
- let ranged=!q.equipmentReach1061&&(q.d>0||isRangedHeroAttack(hero)),loc=ranged?locationRangedAttackModifier(from,t,hero,true):{mod:0,notes:[]};
+ const craneMelee=hero==='Kael'&&specialTarget!==undefined&&!isRangedHeroAttack(hero);
+ let ranged=!craneMelee&&!q.equipmentReach1061&&(q.d>0||isRangedHeroAttack(hero)),loc=ranged?locationRangedAttackModifier(from,t,hero,true):{mod:0,notes:[]};
  let blessing=hero==='Aldric'?(g.divineBlessing_Aldric||0):hero==='Lyra'?(g.divineBlessing_Lyra||0):hero==='Seraphine'?(g.seraphine.blessedAttack||0):0;
  const actor=window.ascStatusRules33627?.body(g,hero),savedTimeStop=Number(Number(actor?.whetstoneBonus)>0);
  if(savedTimeStop)delete actor.whetstoneBonus;
@@ -5541,7 +5542,8 @@ function attack(){
  const markedBonus=ascStatusRules33627.markedAttackBonus1061(g,hero,en);
  const withoutDeepQuiver=av+markedBonus-remainingArmor;
  let dmg=Math.max(1,withoutDeepQuiver);
- if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg,{deepQuiverDamage1061:{withoutBonus:withoutDeepQuiver,minimum:1,armor:remainingArmor}});
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg,{deepQuiverDamage1061:{withoutBonus:withoutDeepQuiver,minimum:1,armor:remainingArmor},
+  ...(craneMelee?{ranged:false,melee:true,equipmentMelee1061:true}:{})});
  else en.hp=Math.max(0,en.hp-dmg);
  {
    const armorNow=Math.max(0,effArmor(en)-totalIgnore);
@@ -6514,7 +6516,6 @@ function discardOneHeroRuntime(h,resolvingCard=null,showInLog=false){
 function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  // Card draw / self recovery / simple statuses.
  if(id==='H009-009'||id==='H010-014'){drawHeroRuntimeCards(h,2);discardOneHeroRuntime(h,c);return true}
- if(id==='H009-010'){addHeroCondition(h,'Guarded');st.connectedAttackThisTurn=true;return true}
  if(id==='H009-011'){st.nextAttackBonus=(st.nextAttackBonus||0)+2;return true}
  if(id==='H009-013'){st.nextCardDiscount=1;return true}
  if(id==='H009-014'){if((st.cardsPlayedTurn||0)>=2)drawHeroRuntimeCards(h,2);else log('Perfect Rhythm: Kael has not played two earlier cards this turn.');return true}
@@ -13599,7 +13600,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
  function apply(data,reason='server'){
    if(!data?.heroes||!g)return false;const incoming=Number(data.seq||0);if(incoming<heroSeq){diag('HERO_STATE_OLD_IGNORED_3303',{incoming,current:heroSeq,reason});return false}heroSeq=Math.max(heroSeq,incoming);
-   try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;if(s.noHealUntilTurnEnd===true)root.noHealUntilTurnEnd=true;else if(s.noHealUntilTurnEnd===false)delete root.noHealUntilTurnEnd;for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
+   try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;if(s.noHealUntilTurnEnd===true)root.noHealUntilTurnEnd=true;else if(s.noHealUntilTurnEnd===false)delete root.noHealUntilTurnEnd;
+     if(h==='Kael'&&typeof s.craneStance1061==='boolean')root.connectedAttackThisTurn=s.craneStance1061;
+     for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
      if(data.arrowsMoveState1070)window.ascEncounterEffects1070?.applyArrowsMoveState(g,data.arrowsMoveState1070);
      if(Object.hasOwn(data,'holdFast1061')){
        if(data.holdFast1061)g.holdFast1061=clone(data.holdFast1061);else delete g.holdFast1061;

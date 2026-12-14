@@ -86,6 +86,11 @@ function ownsStormcleaverCounter1061(hero,enemy){
  return postDamageStrike?.stormcleaverCounter1061&&postDamageStrike.hero===hero&&postDamageStrike.enemy===enemy;
 }
 function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(const r of C.rows){const row=ENEMY_WORKBOOK_320[r.id]??={};Object.assign(row,{...copy(r),attackText:String(r.attack),attack:num(String(r.attack).split('/')[0]),enemyType:r.type,behavior:r.profile,hp:r.hp});}if(typeof WORKBOOK_DATABASE!=='undefined')WORKBOOK_DATABASE.Enemies=C.rows.map(r=>({'Card ID':r.id,'Enemy Name':r.name,'Enemy Type':r.type,'Role':r.role,'Behavior Profile':r.profile,'Difficulty':r.difficulty,'Traits':r.traits,'Keywords':r.keywords,'Health':r.hp,'Attack':r.attack,'Armor':r.armor,'Range':r.rangeText,'Movement':r.move,'Abilities':r.abilities,'Behavior':r.behaviorText}));}
+function craneStanceMelee1061(hero,card){
+ const game=G();
+ return hero==='Kael'&&game?.phase==='Hero Phase'&&S.body(game,hero)?.connectedAttackThisTurn&&
+  (card?S.meleeAttackSource(card):!window.isRangedHeroAttack(hero));
+}
 function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.attackerId||frame.attackerId,q=W.find(G(),en),p=h&&W.key(S.position(G(),h)),ranged=opts.ranged??frame.ranged??(p&&q?p!==q.key:false);return {...frame,...opts,attackerId:h,attackerKind:opts.attackerKind||'hero',isAttack:opts.isAttack??!!frame.isAttack,ranged:!!ranged,melee:!ranged,damageType:opts.damageType||frame.damageType||'Physical',eventId:frame.eventId||'ED1074-'+(++sequence)}}
 const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
@@ -5240,9 +5245,10 @@ function wrapAttack(name,identify){
     frame.duelistTempoCard1061={cardUid:info.card.uid,
      ...(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301?{selectedEnemyId:selectedEnemy.roomEnemyId3301}:{})};
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
-   frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
+   const craneMelee=craneStanceMelee1061(info.hero,basicAttack?null:printed??info.card);
+   frame.ranged=!craneMelee&&W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
    if(bowClaim&&frame[bowClaim]){frame.ranged=true;frame.melee=false}
-   frame.equipmentMelee1061=!!frame.equipmentBasic1061||S.meleeAttackSource(printed??info.card,frame.ranged);
+   frame.equipmentMelee1061=!!frame.equipmentBasic1061||!!craneMelee||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);

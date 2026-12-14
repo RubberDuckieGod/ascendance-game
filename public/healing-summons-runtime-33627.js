@@ -936,6 +936,7 @@ async function playChosenCard(card,h,choices){
   }
   return send('PLAY_HEAL_SUMMON',{...args,tileKey:site.tileKey,insightScope:site.insightScope,purificationChoices});
  }
+ if(card.id==='H009-010')return send('PLAY_HEAL_SUMMON',args);
  if(card.id==='H009-020'){
   return send('PLAY_HEAL_SUMMON',args);
  }
