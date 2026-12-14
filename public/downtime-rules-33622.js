@@ -229,7 +229,12 @@
   g.campaign.researchPrep3252=research;
   result.choice=clone(row);return result;
  }
- function recipe(id){return clone(CRAFT_RECIPES.find(row=>row.id===id)||null)}
+ const purificationRequirement='Clear the last Ritual Token at the Ritual Circle (L024) during Q006.';
+ function recipe(id){
+  const row=clone(CRAFT_RECIPES.find(row=>row.id===id)||null);
+  if(row?.id==='CR156')row.unlock=purificationRequirement;
+  return row;
+ }
  const ironwoodOption=id=>ironwoodRecipes.has(id)?clone(ironwoodAlternative):null;
  function coreProfession(row){
   const disciplines={Blacksmithing:['Blacksmithing','Leatherworking','Tailoring','Woodworking'],Alchemy:['Alchemy'],Enchanting:['Enchanting','Sacred Crafting','Artifact Restoration','Legendary Crafting','Jewelry'],Artificing:['Campcraft','Tinkering','Settlement Crafting','Trophy Crafting']};
@@ -239,6 +244,7 @@
  function unlockError(g,row,site){
   const u=String(row.unlock||'None').trim(),c=g.campaign;
   if(row.id==='CR018')return locationQuestRules()?.watchtowerLongbowUnlocked(g)?null:u;
+  if(row.id==='CR156')return firstVisitRules()?.q006RitualPurification(g)?null:u;
   if(!u||u==='None'||/^Crafting Tier (II|III|IV|V)$/i.test(u))return null;
   if(row.id==='CR179'&&owlbearHunt()?.victory(g))return null;
   if(requiresGoblinKingVictory(row.id))return questRewards()?.goblinTrophyVictory?.(g)?null:u;
@@ -409,6 +415,10 @@
   const locked=unlockError(g,row,site);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
+  if(id==='CR156'){
+   if(firstVisitRules().purifiedTotemCore(g))return {error:'The Corrupted Totem Core is already purified.'};
+   if(materialSupplyCount(g,'LT095')>1)return {error:'The Corrupted Totem Core stock is inconsistent.'};
+  }
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
   if(useIronwood){
    if(materialSupplyCount(g,ironwoodAlternative.id)>1)return {error:'The Ironwood Log stock is inconsistent.'};
@@ -426,7 +436,9 @@
    const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
    const signet=material==='LT093'&&['CR186','CR200'].includes(id);
    const beastHeart=id==='CR177'&&material==='LT085';
-   return upgrade||id==='CR179'||crownFragment||signet||beastHeart||isPartyQuestIngredient(id,material)||useIronwood&&material===ironwoodAlternative.id?null:LOOT_META[material];
+   const physicalCore=id==='CR156'&&material==='LT095';
+   return upgrade||id==='CR179'||physicalCore||crownFragment||signet||beastHeart||isPartyQuestIngredient(id,material)||
+    useIronwood&&material===ironwoodAlternative.id?null:LOOT_META[material];
   },!upgrade&&!repairingStrongbox&&id!=='CR174'&&hasCrystal);
   const materials=[];
   for(const material of plan.materials){
@@ -623,8 +635,10 @@
  function craft(g,hero,id,options={}){
   const plan=craftState(g,hero,id,options.firstVisit||null,options.craftSite,options);if(plan.error)return plan;
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
-  // Fine Silk Bolt reworks its Fine Silk into the same printed Loot card.
-  const reworksFineSilk=id==='CR147';
+  // These recipes rework the same physical Loot copy.
+  const reworksLoot=['CR147','CR156'].includes(id);
+  const purification=id==='CR156'&&firstVisitRules();
+  if(purification&&!purification.markPurifiedTotemCore(trial))return {error:'The Totem Core cannot be purified again.'};
   let attachment;
   if(plan.upgrade){
    const forge=attachmentForge(), commandId=options.commandId||
@@ -639,7 +653,7 @@
     if(!restoresQuestItem)trial.partyQuestItems.splice(partyIndex,1);
     continue;
    }
-   if(reworksFineSilk&&material.id===row.resultId)continue;
+   if(reworksLoot&&material.id===row.resultId)continue;
    if(!consumeMaterial(rows,material.id,material.qty))return {error:'Crafting materials changed.'};
    // The result re-homes an older Hero-held copy in the Party Quest Items.
    if(restoresQuestItem||isEquipmentMaterial(material.id))continue;
@@ -676,7 +690,7 @@
     trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];
     trial.craftedSpecials.push({recipeId:id,resultId:rid,name:row.result,owner:hero,at});
    }
-   if(LOOT_META[rid].quest){if(!trial.partyQuestItems.includes(rid))trial.partyQuestItems.push(rid)}else if(!reworksFineSilk)addResult(rows,rid,'loot');
+   if(LOOT_META[rid].quest){if(!trial.partyQuestItems.includes(rid))trial.partyQuestItems.push(rid)}else if(!reworksLoot)addResult(rows,rid,'loot');
   }else if(rid==='Quest Item')trial.partyQuestItems.push(`CRAFT:${row.id}:${row.result}`);
   else if(!attachment){trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];trial.craftedSpecials.push({recipeId:row.id,resultId:rid,name:row.result,owner:hero,at})}
   trial.gold=Number(trial.gold||0)-plan.goldSpent;
@@ -689,6 +703,7 @@
   if(strongbox||stockRefinement||stockedConsumable)g.lootDeck=trial.lootDeck;
   if(reservesEquipment||equipmentStockMoved)g.equipmentDecks=trial.equipmentDecks;
   if(strongbox)g.campaign.q002=trial.campaign.q002;
+  if(purification)g.campaign[purification.q006PurificationField]=trial.campaign[purification.q006PurificationField];
   if(attachment){
    const forge=attachmentForge();
    equipmentRules().apply(g,trial);
@@ -696,5 +711,5 @@
   }
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(attachment?{attachment:attachment.receipt}:{}),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,equipmentResultStock,ordinaryEquipmentRarity,isRunicEquipmentUpgrade,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(row=>row.id==='CR156'?{...clone(row),unlock:purificationRequirement}:clone(row)),craftState,craft,equipmentResultStock,ordinaryEquipmentRarity,isRunicEquipmentUpgrade,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

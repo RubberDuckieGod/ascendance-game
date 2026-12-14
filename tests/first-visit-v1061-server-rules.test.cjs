@@ -1465,3 +1465,106 @@ for(const use of ['craft','sale'])test(`LT092 earns its physical Fetish from the
  const peer=await r.join('Aldric'),saved=(await peer.canonical()).data.game;
  for(const field of ['lootDiscard','inventory','partyQuestItems','gold'])assert.deepEqual(saved[field],settled[field],field);
 });
+
+for(const action of ['disrupt-ritual','unstable-magic'])test(`CR156 authenticates the final Q006 Ritual Token via ${action} and purifies the same Core once`,{timeout:25000},async t=>{
+ const firstVisit=require('../public/first-visit-rules-v1061.js'),crafting=require('../public/downtime-rules-33622.js');
+ const core=loot('LT095',1),materials=[core,loot('LT070',1),loot('LT059',2)];
+ const paid=action==='disrupt-ritual',initialTokens=paid?2:1;
+ const r=await cacheRoom(t,'L024',[],['LT100'],materials,null,g=>{
+  const instance=g.campaign.instanceId32537;
+  Object.assign(g.campaign,{currentQuest:'Q006',activeEvent:'WE002',questStatus:{Q006:'Available'},professionMastery3280:{Enchanting:7},
+   masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance});
+  g.gold=100;
+  g.heroRuntimeStates.Rowan.x=1;
+  const tile=g.tiles['1,0'];
+  Object.assign(tile,{ritualTokens:initialTokens,revealed:true,visited:true,enc:false});
+  if(!paid)tile.ritualReveal1061={hero:'Rowan',round:1};
+ });
+ const {rowan,aldric}=r,field=firstVisit.q006PurificationField;
+ const patch=async change=>{
+  const state=await rowan.canonical(),incoming=structuredClone(state.data);
+  change(incoming.game);
+  const reply=await rowan.wait(rowan.send('GAME_PATCH_3322',{baseRevision:state.revision,state:incoming}),
+   message=>['STATE','GAME_PATCH_REJECTED_3322'].includes(message.type));
+  assert.equal(reply.type,'STATE',reply.data.reason);
+  return (await aldric.canonical()).data.game;
+ };
+ const start=await patch(g=>{
+  g.campaign[field]={locationId:'L024',tileKey:'1,0',hero:'Rowan',round:1,action,corePurified:true};
+  g.tiles['1,0'].ritualTokens=0;
+ });
+ assert.equal(firstVisit.q006RitualPurification(start),null);
+ assert.equal(start.tiles['1,0'].ritualTokens,initialTokens);
+ const args={feature:'L024',action,...(!paid?{tileKey:'1,0',remove:true}:{})};
+ const remove=(id,client=rowan)=>client.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{id,...args});
+ assert.equal((await remove('wrong-ritual-owner',aldric)).type,'MECHANICS_COMMAND_REJECTED');
+ if(paid){
+  assert.equal((await remove('first-ritual-token')).data.result.ritualTokens,1);
+  assert.equal(firstVisit.q006RitualPurification(r.read().game),null);
+ }
+ const beforeLast=r.read().game;
+ const blocker=r.file+'.tmp';
+ fs.mkdirSync(blocker);
+ try{
+  const refused=await remove('last-ritual-token');
+  assert.match(refused.data.reason,/Ritual Circle choice could not be saved/);
+  assert.deepEqual(r.read().game,beforeLast);
+ }finally{fs.rmdirSync(blocker)}
+ const last=await remove('last-ritual-token');
+ assert.equal(last.type,'MECHANICS_COMMAND_ACK',last.data.reason);
+ assert.equal(last.data.result.ritualTokens,0);
+ const receipt={locationId:'L024',tileKey:'1,0',hero:'Rowan',round:1,action};
+ const live=(await aldric.canonical()).data.game;
+ assert.deepEqual(firstVisit.q006RitualPurification(live),receipt);
+ assert.equal(live.campaign.questStatus.Q006,'Available');
+ assert.equal(live.heroRuntimeStates.Rowan.actions,start.heroRuntimeStates.Rowan.actions-(paid?2:0));
+ assert.deepEqual(live.inventory.Rowan,materials);
+ assert.deepEqual(live.lootDeck,['LT100']);
+ assert.deepEqual(live.lootDiscard,[]);
+ assert.equal((await remove('last-ritual-token')).data.duplicate,true);
+ const stale=await patch(g=>{
+  delete g.campaign[field];g.tiles['1,0'].ritualTokens=initialTokens;
+ });
+ assert.deepEqual(firstVisit.q006RitualPurification(stale),receipt);
+ assert.equal(stale.tiles['1,0'].ritualTokens,0);
+ const current=await rowan.canonical(),c=current.data.game.campaign;
+ const retreat={id:'ritual-craft-retreat',baseRevision:current.revision,questEpoch33626:current.data.game.questTransitionAuthority33626?.epoch||0,
+  campaignId:c.instanceId32537,event:c.activeEvent,quest:c.currentQuest,day:c.day};
+ const downtime=await rowan.wait(rowan.send('QUEST_RETREAT_1061',retreat),packet=>/^QUEST_RETREAT_1061_(?:ACK|REJECTED)$/.test(packet.type));
+ assert.equal(downtime.type,'QUEST_RETREAT_1061_ACK',downtime.data.reason);
+ const token=crafting.token((await aldric.canonical()).data.game);
+ assert.equal((await rowan.rpc('DOWNTIME_COMMAND','ACTIVITY',{token,type:'Craft'})).type,'DOWNTIME_COMMAND_ACK');
+ const beforeCraft=r.read().game;
+ const closed=structuredClone(beforeCraft);
+ closed.campaign.facilityChanges={L000:{disabled:['Sacred Altar']}};
+ assert.match(crafting.craftState(closed,'Rowan','CR156').error,/Requires Sacred Altar/);
+ const missing=structuredClone(beforeCraft);
+ missing.inventory.Rowan=[loot('LT159',1),loot('LT070',1),loot('LT059',2)];
+ assert.match(crafting.craftState(missing,'Rowan','CR156').error,/Missing Corrupted Totem Core/);
+ const request={id:'purify-existing-core',token,type:'CraftRecipe',recipeId:'CR156'};
+ const submit=() => rowan.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',request);
+ fs.mkdirSync(blocker);
+ try{
+  const refused=await submit();
+  assert.match(refused.data.reason,/Downtime choice could not be saved/);
+  assert.deepEqual(r.read().game,beforeCraft);
+ }finally{fs.rmdirSync(blocker)}
+ const crafted=await submit();
+ assert.equal(crafted.type,'DOWNTIME_COMMAND_ACK',crafted.data.reason);
+ assert.equal(crafted.data.result.goldSpent,60);
+ assert.equal(crafted.data.result.resultName,'Corrupted Totem Core — Purified State');
+ function verify(state){
+  assert.equal(state.gold,beforeCraft.gold-60);
+  assert.equal(state.heroRuntimeStates.Rowan.actions,beforeCraft.heroRuntimeStates.Rowan.actions);
+  assert.deepEqual(state.inventory.Rowan,[core]);
+  assert.deepEqual(state.lootDeck,beforeCraft.lootDeck);
+  assert.deepEqual(state.lootDiscard,['LT070','LT059','LT059']);
+  assert.deepEqual(firstVisit.q006RitualPurification(state),{...receipt,corePurified:true});
+ }
+ verify((await aldric.canonical()).data.game);
+ verify(r.read().game);
+ assert.equal((await submit()).data.duplicate,true);
+ assert.match((await rowan.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...request,id:'cannot-purify-twice'})).data.reason,/already purified/);
+ await r.restart();
+ verify((await (await r.join('Aldric')).canonical()).data.game);
+});

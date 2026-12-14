@@ -698,6 +698,22 @@ function dragonHoardReward(g,tile,hero,choice,{random=Math.random}={}){
  return result.error?result:{name:dragonHoardName,choice,...result};
 }
 const altarName='Desecrated Altar';
+const q006PurificationField='q006RitualPurification1061';
+function q006RitualPurification(g){
+ const receipt=g?.campaign?.[q006PurificationField];
+ return receipt?.locationId==='L024'&&typeof receipt.hero==='string'&&!!receipt.hero&&
+  typeof receipt.tileKey==='string'&&/^-?\d+,-?\d+$/.test(receipt.tileKey)&&Number.isSafeInteger(receipt.round)&&receipt.round>0&&
+  ['disrupt-ritual','unstable-magic'].includes(receipt.action)?receipt:null;
+}
+function purifiedTotemCore(g){
+ return q006RitualPurification(g)?.corePurified===true;
+}
+function markPurifiedTotemCore(g){
+ const receipt=q006RitualPurification(g);
+ if(!receipt||receipt.corePurified)return false;
+ receipt.corePurified=true;
+ return true;
+}
 const ritualCircle=tile=>tile?.id==='L024'&&tile.revealed!==false&&!tile.faceDown&&!tile.unrevealed;
 const ritualTokens=tile=>ritualCircle(tile)?Math.max(0,Math.trunc(Number(tile.ritualTokens)||0)):0;
 const ritualSearchBlocked=tile=>ritualTokens(tile)>0;
@@ -747,6 +763,14 @@ function ritualDisruptError(g,hero,turnHero=hero){
  if(!ritualSearchBlocked(tile))return 'Stand at the revealed Ritual Circle with a Ritual Token.';
  return status().actionError(body)||(Number(body.actions||0)-Number(body.attackOnlyActions||0)<1?'Disrupt Ritual requires 1 general Action.':null);
 }
+function removeRitualToken(g,tileKey,hero,action){
+ const tile=g.tiles[tileKey],campaign=g.campaign;
+ tile.ritualTokens=ritualTokens(tile)-1;
+ if(tile.ritualTokens!==0||campaign?.currentQuest!=='Q006'||(campaign.questStatus?.Q006??'Available')!=='Available'||
+    campaign.genericQuest?.id==='Q006'&&campaign.genericQuest.resolved||q006RitualPurification(g))return;
+ campaign[q006PurificationField]={locationId:tile.id,tileKey,hero,round:g.round,action};
+ log(g,'Q006: Ritual Circle purified. CR156 Purified Totem Core is unlocked.');
+}
 function ritualAction(g,hero,cmd,env){
  const turnHero=env.turnHero??hero;
  if(cmd.action==='unstable-magic'){
@@ -754,19 +778,26 @@ function ritualAction(g,hero,cmd,env){
      ritualRevealChoice(g,hero)!==cmd.tileKey||typeof cmd.remove!=='boolean')return {error:'Use the current revealing Hero’s Unstable Magic choice.'};
   const tile=g.tiles[cmd.tileKey];
   tile.ritualReveal1061.choice=cmd.remove?'removed':'declined';
-  if(cmd.remove){tile.ritualTokens=ritualTokens(tile)-1;log(g,'Unstable Magic: removed one Ritual Token at reveal.');}
+  if(cmd.remove){removeRitualToken(g,cmd.tileKey,hero,cmd.action);log(g,'Unstable Magic: removed one Ritual Token at reveal.');}
   return {resolved:true,ritualTokens:ritualTokens(tile)};
  }
  const error=ritualDisruptError(g,hero,turnHero);
  if(error)return {error};
- const tile=g.tiles[keyOf(g,hero)];
+ const tileKey=keyOf(g,hero);
  status().body(g,hero).actions--;
- tile.ritualTokens=ritualTokens(tile)-1;
- log(g,`${hero} spends 1 Action to Disrupt Ritual. ${tile.ritualTokens} Ritual Tokens remain.`);
- return {resolved:true,cost:1,ritualTokens:tile.ritualTokens};
+ removeRitualToken(g,tileKey,hero,cmd.action);
+ const remaining=ritualTokens(g.tiles[tileKey]);
+ log(g,`${hero} spends 1 Action to Disrupt Ritual. ${remaining} Ritual Tokens remain.`);
+ return {resolved:true,cost:1,ritualTokens:remaining};
 }
 function preserveRitualCircle(before,next,{freshAttempt=false}={}){
- const same=!freshAttempt&&scope(before)===scope(next);
+ const sameCampaign=!!before?.campaign&&instance(before)===instance(next);
+ if(next.campaign){
+  const receipt=sameCampaign&&q006RitualPurification(before);
+  if(receipt)next.campaign[q006PurificationField]=clone(receipt);
+  else delete next.campaign[q006PurificationField];
+ }
+ const same=sameCampaign&&!freshAttempt&&scope(before)===scope(next);
  for(const [key,tile] of Object.entries(next.tiles||{})){
   if(tile.id!=='L024')continue;
   const old=before?.tiles?.[key];
@@ -1288,5 +1319,5 @@ function arrivalPending(g,hero,key){
   (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
 }
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,partyLootDraw,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,settleEncounterReward,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,partyLootDraw,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,q006PurificationField,q006RitualPurification,purifiedTotemCore,markPurifiedTotemCore,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,settleEncounterReward,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

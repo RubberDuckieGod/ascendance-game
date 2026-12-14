@@ -390,6 +390,61 @@ test('L024 pays exactly one general Action for Disrupt Ritual and one optional r
  assert.equal(Object.hasOwn(stale.tiles['0,0'],'ritualTokens'),false);
 });
 
+
+for(const action of ['disrupt-ritual','unstable-magic'])test(`CR156 unlocks immediately when ${action} clears the sole remaining Q006 Ritual Token`,()=>{
+ const game=fresh('L024'),tile=game.tiles['0,0'];
+ Object.assign(game.campaign,{currentQuest:'Q006',questStatus:{Q006:'Available'}});
+ Object.assign(tile,{ritualTokens:1,revealed:true});
+ if(action==='unstable-magic'){
+  assert.equal(F.ritualReveal(game,'0,0','Lyra'),true);
+  assert.match(run(game,action,{tileKey:'0,0',remove:true}).error,/revealing Hero/);
+ }
+ const hero=action==='unstable-magic'?'Lyra':'Aldric';
+ const result=run(game,action,{tileKey:'0,0',remove:true},hero);
+ assert.equal(result.ritualTokens,0);
+ const receipt={locationId:'L024',tileKey:'0,0',hero,round:game.round,action};
+ assert.deepEqual(F.q006RitualPurification(game),receipt);
+ assert.equal(game.campaign.questStatus.Q006,'Available');
+ assert.equal(game.actions,action==='disrupt-ritual'?2:3);
+ assert.equal(game.lyra.actions,3);
+ const next=structuredClone(game);
+ next.campaign.currentQuest='Q010';
+ delete next.campaign[F.q006PurificationField];
+ next.tiles={'0,0':{id:'L000',enemies:[]}};
+ F.preserveRitualCircle(game,next,{freshAttempt:true});
+ assert.deepEqual(F.q006RitualPurification(next),receipt);
+ next.campaign.instanceId32537='different-campaign';
+ F.preserveRitualCircle(game,next,{freshAttempt:true});
+ assert.equal(F.q006RitualPurification(next),null);
+});
+
+test('CR156 ignores an empty or partial Circle, other Quests, and automatic Dark Ritual token consumption',()=>{
+ const game=fresh('L024'),tile=game.tiles['0,0'];
+ Object.assign(game.campaign,{currentQuest:'Q006',questStatus:{Q006:'Available'}});
+ Object.assign(tile,{ritualTokens:0,revealed:true});
+ assert.match(run(game,'disrupt-ritual').error,/with a Ritual Token/);
+ const forged=structuredClone(game);
+ forged.campaign[F.q006PurificationField]={locationId:'L024',tileKey:'0,0',hero:'Aldric',round:1,action:'disrupt-ritual'};
+ F.preserveRitualCircle(game,forged);
+ assert.equal(F.q006RitualPurification(forged),null);
+ tile.ritualTokens=2;
+ assert.equal(run(game,'disrupt-ritual').ritualTokens,1);
+ assert.equal(F.q006RitualPurification(game),null);
+ tile.ritualTokens=2;
+ tile.enemies=[{enemyId:'E005',hp:5}];
+ assert.equal(F.ritualRoundEnd(game,game.round)[0].tokens,0);
+ assert.equal(F.q006RitualPurification(game),null);
+ game.campaign.currentQuest='Q011';
+ tile.ritualTokens=1;
+ assert.equal(run(game,'disrupt-ritual').ritualTokens,0);
+ assert.equal(F.q006RitualPurification(game),null);
+ game.campaign.currentQuest='Q006';
+ tile.ritualTokens=1;
+ assert.equal(F.ritualReveal(game,'0,0','Aldric'),true);
+ assert.equal(run(game,'unstable-magic',{tileKey:'0,0',remove:false}).ritualTokens,1);
+ assert.equal(F.q006RitualPurification(game),null);
+});
+
 function hostedEncounterDraw({deck,discard}){
  const fs=require('node:fs'),vm=require('node:vm');
  const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');

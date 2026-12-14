@@ -3342,6 +3342,10 @@ function renderInventory(){
     if((def.id==='LT192'&&window.ascOwlbearFletching1061?.selection(g,hero)?.itemKey===row.key)||
        (def.id==='LT193'&&window.ascGoblinbaneOil1061?.selection(g,hero)?.itemKey===row.key)){x.textContent='Prepared this turn';x.disabled=true;}
    }
+   if(row.kind==='loot'&&row.id==='LT095'&&window.ascFirstVisit1061?.purifiedTotemCore(g)){
+    const state=document.createElement('div');state.className='muted';state.textContent='Purified State';
+    d.querySelector('.muted').after(state);
+   }
    if(row.kind==='loot'&&row.id==='LT144'&&can){
     const button=document.createElement('button');
     const used=window.ascMechanicsRules33621?.saintIconUsed(g);

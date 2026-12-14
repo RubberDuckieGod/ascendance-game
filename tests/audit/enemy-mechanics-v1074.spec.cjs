@@ -72,6 +72,7 @@ function fixture(options={}){
   const tile=LOCS.find(location=>location.id===options.searchLocation);
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
   g.tiles['0,0']={...structuredClone(tile),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+  if(options.ritualTokens!==undefined)g.tiles['0,0'].ritualTokens=options.ritualTokens;
  }
  if(options.rockyPassSearch1061){
   const tile=structuredClone(LOCS.find(row=>row.id==='L009'));
@@ -720,6 +721,72 @@ async function canonical(page){
  await page.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
+
+
+function q006Cr156HostedView(game=g){
+ const campaign=game.campaign,circle=game.tiles['0,0'];
+ const count=(stock,id)=>stock.reduce((total,copy)=>total+(typeof copy==='string'?Number(copy===id):copy?.id===id?Number(copy.qty??1):0),0);
+ return {
+  round:game.round,quest:campaign.currentQuest,questStatus:campaign.questStatus.Q006,
+  victory:campaign.lastQuestOutcome?.quest==='Q006'&&campaign.lastQuestOutcome.outcome==='Completed'||false,
+  location:circle.id,visible:circle.revealed===true,position:game.hero,actions:game.actions,
+  tokens:Number(circle.ritualTokens||0),unlock:campaign.q006RitualPurification1061??null,
+  captain:game.tiles['2,0'].enemies.some(enemy=>enemy.workbookId==='E006'&&enemy.hp>0),
+  coreStock:count(game.lootDeck,'LT095'),ownedCore:count(game.inventory.Aldric,'LT095'),
+ };
+}
+
+test('CR156 hosted final Q006 Disrupt Ritual unlocks Purified Totem Core before victory and survives rejoin',async({browser},info)=>{
+ const hero='Aldric';
+ const room=await setup(browser,{quest:'Q006',party:[hero,'Lyra'],actor:hero,allowSocketPeer:true,round:5,
+  turnActions:{[hero]:3},searchLocation:'L024',ritualTokens:2,poolCards:[],
+  questState:{questStatus:{Q006:'Available'}},
+  heroes:{Lyra:{key:'1,0'}},tiles:{'2,0':{id:'L023',name:'Prison Pens'}},
+  enemies:[{id:'E006',key:'2,0'}]},true);
+ const [owner,peer]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(q006Cr156HostedView);
+ const peerRead=async()=>q006Cr156HostedView(await (room.peer?room.peer.state():canonical(peer)));
+ const check=async expected=>{
+  await expect.poll(()=>read(owner)).toEqual(expected);
+  await expect.poll(peerRead).toEqual(expected);
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({round:5,quest:'Q006',questStatus:'Available',victory:false,location:'L024',
+   visible:true,position:{x:0,y:0},actions:3,tokens:2,unlock:null,captain:true,ownedCore:0});
+  expect(before.coreStock).toBeGreaterThan(0);
+  await expect.poll(peerRead).toEqual(before);
+  await owner.setViewportSize({width:390,height:844});
+  await expect(owner.locator('#ascPhone1074')).toBeVisible();
+  await owner.locator('#phoneLocationInfo1074').click();
+  const panel=owner.locator('#phoneRitualCircle1061');
+  const disrupt=panel.getByRole('button',{name:'Disrupt Ritual · 1 Action',exact:true});
+  await expect(panel).toContainText('Ritual Tokens: 2/3');
+  await disrupt.click();
+  const first={...before,actions:2,tokens:1};
+  await check(first);
+  await expect(panel).toContainText('Ritual Tokens: 1/3');
+  await disrupt.click();
+  const final={...before,actions:1,tokens:0,
+   unlock:{locationId:'L024',tileKey:'0,0',hero,round:5,action:'disrupt-ritual'}};
+  await check(final);
+  await expect(disrupt).toHaveCount(0);
+  await expect(panel).toContainText('Ritual Tokens: 0/3');
+  expect(await owner.evaluate(()=>ascFirstVisit1061.q006RitualPurification(g))).toEqual(final.unlock);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(q006Cr156HostedView(saved)).toEqual(final);
+  await reload(room,0,{claimTurn:false});
+  if(peer)await reload(room,1,{claimTurn:false});
+  await check(final);
+  expect(dialogs).toEqual([]);
+  await info.attach('cr156-hosted-final-ritual-token',{contentType:'application/json',
+   body:JSON.stringify({socketPeer:!!room.peer,before,first,final,restored:await read(owner)})});
+ }finally{await room.close()}
+});
 
 for(const multi of [false,true])for(const eligible of [true,false])test(`L009 Rocky Pass First Visit ${eligible?'automatically opens its physical free Search':'awards 10 Gold when no Search is eligible'} in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',round:1,
