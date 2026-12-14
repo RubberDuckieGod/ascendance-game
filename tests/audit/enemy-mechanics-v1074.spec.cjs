@@ -16000,6 +16000,8 @@ for(const hosted of [false,true])test(
   const retreated={...active,day:2,downtime:true,outcome:'Retreated'};
   for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(retreated);
   await owner.locator('#questTransition').getByRole('button',{name:/^Begin Q005\b/}).click();
+  const briefing=owner.getByRole('dialog',{name:/^Q005\b/});
+  await briefing.getByRole('button',{name:'Begin Q005',exact:true}).click();
   const retried={quest:'Q005',round:1,day:2,downtime:false,outcome:'Retreated',card:null,defeated:null,elites:[],equipment:0,loss:true};
   for(const page of room.pages)await expect.poll(()=>state(page),{timeout:15000}).toMatchObject(retried);
   if(hosted){
