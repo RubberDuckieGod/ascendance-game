@@ -3518,3 +3518,106 @@ test('actual room: CR018 paid Beacon survives Q003 retreat and crafts before vic
   await stop(proc);fs.rmSync(dir,{recursive:true,force:true});
  }
 });
+
+test('LT069 actual room: paid Q014 Scholar’s Row Search supplies CR144 through Retreat, rollback and rejoin',{timeout:25000},async t=>{
+ const D=require('../public/downtime-rules-33622.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-earned-ink-craft-')),p=await port(),sockets=[];
+ const room='LT069-Q014-SCOUT-KIT',file=path.join(dir,room+'.json'),g=game(false);
+ const loot=id=>({id,qty:1,key:`loot:${id}`,kind:'loot'});
+ const startStock=['LT069','LT069','LT027','LT027'];
+ const support=[loot('LT052'),loot('LT047')];
+ Object.assign(g,{activeHero:'Aldric',hero:{x:0,y:-1},gold:40,lootDeck:startStock,
+  inventory:{Aldric:structuredClone(support),Rowan:structuredClone(support)},
+  tiles:{'0,0':{id:'L051',name:'Valewatch',terrain:'Settlement',type:'Settlement',
+   traits:['Urban','Settlement','Hub'],edges:{N:1,E:1,S:1,W:1},revealed:true,visited:true,enemies:[]},
+   '0,-1':{id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane'],
+    edges:{N:1,E:1,S:1,W:0},revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1,enemies:[]}},
+  searchDeck:[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}],pool:[]});
+ Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
+ Object.assign(g.campaign,{currentQuest:'Q014',activeEvent:'WE005',day:2,questStatus:{Q014:'Available'},
+  masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537,
+  professionMastery3280:{Artificing:2}});
+ const readDisk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const join=async(hero,credential)=>{
+  const socket=await client(p,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',credential?{rejoinToken3321:credential}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  const credentialPacket=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+  return {socket,token:credentialPacket.data.token};
+ };
+ let proc;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const {socket:actor,token}=await join('Aldric'),{socket:peer}=await join('Rowan');
+  assert.ok(token);
+  const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  const actions=claim.data.turn.actions.Aldric;
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,-1',eligibleCardIds:['SD001']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD001');
+  assert.equal(draw.data.turn.actions.Aldric,actions-1);
+  const resolve={id:'resolve-scholar-ink',canonicalHiddenCache1061:true};
+  const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
+  assert.equal(reward.data.result.hiddenCacheReward.itemId,'LT069');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+  const earned=(await peer.canonical()).data.game;
+  for(const state of [earned,readDisk()]){
+   assert.deepEqual(state.lootDeck,['LT069','LT027','LT027']);
+   assert.deepEqual(state.inventory,{Aldric:[...support,loot('LT069')],Rowan:support});
+   assert.deepEqual(state.lootDiscard,[]);
+   assert.equal(state.tiles['0,-1'].searchCount,1);
+   assert.equal(state.roomAuthority3300.actions.Aldric,actions-1);
+  }
+  const current=await actor.canonical(),c=current.data.game.campaign;
+  const retreatAt=actor.send('QUEST_RETREAT_1061',{id:'q014-after-scholar-search',baseRevision:current.revision,
+   campaignId:c.instanceId32537,quest:c.currentQuest,event:c.activeEvent,day:c.day,
+   questEpoch33626:current.data.game.questTransitionAuthority33626?.epoch??0});
+  const retreat=await actor.wait(retreatAt,m=>/^QUEST_RETREAT_1061_(ACK|REJECTED)$/.test(m.type));
+  assert.equal(retreat.type,'QUEST_RETREAT_1061_ACK',retreat.data.reason);
+  const resting=(await peer.canonical()).data.game;
+  assert.equal(resting.campaign.lastQuestOutcome.outcome,'Retreated');
+  assert.equal(resting.campaign.questStatus.Q014,'Available');
+  assert.deepEqual(resting.inventory,earned.inventory);
+  const common={token:D.token(resting),questEpoch33626:resting.questTransitionAuthority33626?.epoch??0};
+  const craft={...common,id:'craft-scout-kit-from-scholar-ink',type:'CraftRecipe',recipeId:'CR144'};
+  for(const player of [actor,peer]){
+   const activity=await player.rpc('DOWNTIME_COMMAND','ACTIVITY',{...common,type:'Craft'});
+   assert.equal(activity.type,'DOWNTIME_COMMAND_ACK',activity.data.reason);
+  }
+  const unavailable=await peer.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...craft,id:'peer-has-no-ink'});
+  assert.equal(unavailable.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(unavailable.data.reason,/Missing Runic Ink/);
+  const before=(await peer.canonical()).data.game;
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',craft);
+   assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+   assert.deepEqual((await peer.canonical()).data.game,before);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const accepted=await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,15);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),[['LT052',1],['LT069',1],['LT047',1]]);
+  const seen=(await peer.canonical()).data.game;
+  for(const socket of sockets)socket.close();
+  await stop(proc);proc=await start(dir,p);
+  const {socket:restored}=await join('Aldric',token);
+  const replay=await restored.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',craft);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  for(const state of [seen,(await restored.canonical()).data.game,readDisk()]){
+   assert.equal(state.gold,25);
+   assert.deepEqual(state.roomAuthority3300.actions,before.roomAuthority3300.actions);
+   assert.deepEqual(state.lootDeck,['LT069','LT027']);
+   assert.deepEqual(state.inventory,{Aldric:[loot('LT027')],Rowan:support});
+   assert.deepEqual(state.lootDiscard,['LT052','LT069','LT047']);
+  }
+  t.diagnostic(JSON.stringify({quest:'Q014',site:earned.tiles['0,-1'].id,search:reward.data.result.hiddenCacheReward,
+   searchActions:[actions,actions-1],recipe:'CR144',result:seen.inventory.Aldric,stockBefore:startStock,stockAfter:seen.lootDeck,
+   discarded:seen.lootDiscard,gold:[before.gold,seen.gold],rolledBack:true,authenticatedRejoin:true,replay:replay.data.duplicate}));
+ }finally{for(const socket of sockets)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});}
+});

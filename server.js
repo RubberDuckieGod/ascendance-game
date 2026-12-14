@@ -10372,6 +10372,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  if(prepared.quest==='Q005'||prepared.quest==='Q010')clearFreshSabotage1061(next,g);
  const reconnaissance=applyReconnaissance1061(g,next);if(reconnaissance.error)return reconnaissance;
  if(masterworksDowntimeCapability1061.enabled(g)&&setupStash)next.campaign.partyStash1061=setupStash;
+ encounterEffects1070.settleCacheTeardown(g,next);
  next.campaign.repPerks3360=setupPerks;
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
  statusRules33627.woundReconcile(next);
@@ -16121,12 +16122,16 @@ wss.on('connection',ws=>{
     proposedResources1075.equipped?.[hero]?.Armor==='EQ083'&&statusRules33627.armorDefenseReady1061(g,hero,'EQ083');
    const armedVolatile=hero==='Malachar'&&t?.turnHero===hero&&
     statusRules33627.volatileMagicCard1061(heroCardZones3310(g,hero),proposedResources1075.cards?.[hero]);
-   const equipmentBaseline=downtimeShopBaseline||(resourceEcho||vaelisCast||vaelisFree||timeStopCard||boundWandCast||boundReinforced||armedVolatile||runicEquipmentCasts.length||runicSpellweaver||apprenticeQuickCast)&&{...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
+   const cacheDisposal=encounterEffects1070.cacheEquipmentDisposals(g,{...g,
+    inventory:proposedResources1075.inventory??g.inventory,equipped:proposedResources1075.equipped??g.equipped,
+    equipmentDecks:proposedResources1075.equipmentDecks??g.equipmentDecks}).length>0;
+   const equipmentBaseline=downtimeShopBaseline||(resourceEcho||vaelisCast||vaelisFree||timeStopCard||boundWandCast||boundReinforced||armedVolatile||runicEquipmentCasts.length||runicSpellweaver||apprenticeQuickCast||cacheDisposal)&&{...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
    const priorVigor=party3300(g).filter(h=>mechanics33621.equipped(g,h,'EQ097'));
    const weaponIdentity=h=>JSON.stringify([g.equipped?.[h]?.Weapon,equipmentInstances1061.equippedAt(g,h,'Weapon')?.instanceId]);
    const sharpened=party3300(g).filter(h=>g[whetstone1061.field]?.[h]||statusRules33627.body(g,h)?.firstVisitWhetstone1063);
    const previousWeapons=new Map(sharpened.map(h=>[h,weaponIdentity(h)]));
    r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,proposedResources1075,hero);rememberResource3310(r,id);r.resourceSeq3310++;
+   if(cacheDisposal)encounterEffects1070.recordCacheEquipmentDisposals(g);
    for(const cast of runicEquipmentCasts)(cast.store[cast.field]??={})[hero]=cast.claim;
    apprenticeWand1061.record(g,hero,apprenticeQuickCast);
    if(vaelisCast){
@@ -16598,7 +16603,10 @@ wss.on('connection',ws=>{
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(boarChargeResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to place the printed Boar Charge Enemies.');return;}
-   if(saboteursCacheResolve&&cmd.spawnedEnemies?.length){reject("Saboteur's Cache does not place an Enemy at this Severity.");return;}
+   if(saboteursCacheResolve&&cmd.spawnedEnemies?.length){
+    reject(Number(pending.severity)<5?"Saboteur's Cache does not place an Enemy at this Severity.":
+     "Reload the latest rules to place the printed Saboteur's Cache Enemies.");return;
+   }
    if(trapperSnareResolve&&cmd.spawnedEnemies?.length){reject("Trapper's Snare does not place an Enemy at this Severity.");return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
@@ -17154,6 +17162,7 @@ wss.on('connection',ws=>{
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
    const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302,roundEnd:mineRound1061,q004ChiefDefeat,spiritWolf}),true,failedQuestReset3302,phaseMapReveal);
+   if(failedQuestReset3302)encounterEffects1070.settleCacheTeardown(priorGame,merged.game);
    if(phaseReactions){
     commitPhaseReactions1061(merged.game,phaseReactions);
     freshTracksPhase1061.commit(merged.game,phaseReactions.freshTracksPlays1061);
@@ -17186,7 +17195,9 @@ wss.on('connection',ws=>{
     }
    }
    if(!failedQuestReset3302){
-    goblinSignal1061.recordDefeats(merged.game,[...reactionDefeats,...braceRewards].map(({enemyId})=>({enemyId,hpBefore:1,hpAfter:0})));
+    const defeats=[...reactionDefeats,...braceRewards].map(({enemyId})=>({enemyId,hpBefore:1,hpAfter:0}));
+    goblinSignal1061.recordDefeats(merged.game,defeats);
+    encounterEffects1070.recordEncounterDefeats(merged.game,defeats);
     goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleBeastRewards1061(r,merged.game,Number(t.round));settleFirstVisitCaches1061(r,merged.game);
    }
    const rescueOutcome=merged.game.campaign?.lastQuestOutcome;

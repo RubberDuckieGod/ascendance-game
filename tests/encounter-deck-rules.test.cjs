@@ -68,9 +68,10 @@ test('Abandoned Goblin Camp, Spider Webs, Undertow, Warden Patrol, and Crown Whi
  for(const [id,allowed,blocked] of cases){
   const card={...catalogs.find(entry=>entry.id===id),uid:id+'-reveal-copy'};
   for(const terrain of allowed.split('; '))assert.equal(merchant.eligibleEncounterIndex([card],{terrain}),0,id+' '+terrain);
-  const fallback={id:'EN013',uid:'eligible-following-copy'},deck=[card,fallback];
-  assert.equal(merchant.eligibleEncounterIndex([card],{terrain:blocked}),-1);
-  assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:blocked}),1);
+  const fallback={id:'EN003',uid:'eligible-following-copy'},deck=[card,fallback];
+  const outdoorLocation={terrain:blocked,traits:['Outdoor']};
+  assert.equal(merchant.eligibleEncounterIndex([card],outdoorLocation),-1);
+  assert.equal(merchant.eligibleEncounterIndex(deck,outdoorLocation),1);
   assert.deepEqual(deck,[card,fallback]);
  }
 });

@@ -123,6 +123,7 @@
   if(!(typeof mpMode!=='undefined'&&mpMode==='remote')&&window.ascPartyResources1058){window.ascPartyResources1058.beginQuest(g,Number(before.partyResourceEpoch1058||0)+1);delete g.partyResourceSources1058;window.ascPartyResourceExtras1058?.setup(g);}
   if(!roomMode())window.ascEncounterEffects1070?.setupDeepRoadFractures(g);
   rules.applySetupFates(before,g,quest,carry);
+  if(!roomMode())window.ascEncounterEffects1070?.settleCacheTeardown(before,g);
   for(const hero of partyHeroes()){
    const state=searchHeroState(hero);state.hp=rules.setupMaxHealth(g,hero);if(hero==='Aldric')g.conditions=[];else state.conditions=[];
    if(carry.replacements.includes(hero)){
@@ -437,7 +438,10 @@
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,args);
     window.ascHotfix1067.preserveHiddenTrail(before,g);
-    if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+    if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)){
+     if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+     if(!roomMode())window.ascEncounterEffects1070?.settleCacheTeardown(before,g);
+    }
     retryShardStart(before,qid);
     return out;
    }

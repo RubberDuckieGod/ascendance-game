@@ -15905,6 +15905,114 @@ for(const hosted of [false,true])for(const severity of [2,4])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(
+ `EN017 ${hosted?'hosted':'solo'} Severity ${hosted?7:6} Saboteur's Cache holds the Equipment and named Elites through combat`,async({browser},info)=>{
+ const uid='native-physical-saboteurs-elite-cache',severity=hosted?7:6,equipment='EQ001';
+ const room=await setup(browser,{quest:'Q005',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  equipped:{Aldric:{Weapon:'EQ008'}},rareFindEquipment:equipment,
+  encounterCard:'EN017',encounterFixedSeverity:severity,encounterCopyUid:uid,
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [owner]=room.pages;
+ const state=page=>page.evaluate(id=>{
+  const quantity=hero=>(g.inventory[hero]||[]).filter(item=>item.kind==='equipment'&&item.id===id)
+   .reduce((sum,item)=>sum+item.qty,0);
+  const cache=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN017');
+  return {gold:g.gold,position:ascEnemyWorld1074.key(ascStatusRules33627.position(g,'Aldric')),
+   pending:pEnc?.card?.id==='EN017'?{uid:pEnc.card.uid,source:pEnc.source,hero:pEnc.origin.hero,severity:pEnc.severity??pEnc.roll}:null,
+   held:cache?{uid:cache.card?.uid??null,stage:cache.stage,ids:cache.enemyIds,
+    defeated:cache.defeatedIds,recipient:cache.equipmentReward?.recipient??null}:null,
+   enemies:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemyId322(enemy)),
+   discard:g.encDiscard.map(card=>card.uid),stock:g.equipmentDecks.Common,inventory:[quantity('Aldric'),quantity('Lyra')]};
+ },equipment);
+ try{
+  const before=await state(owner),roster=hosted?['E011','E012']:['E011'];
+  expect(before).toMatchObject({gold:37,position:'0,0',stock:[equipment],discard:[],inventory:[0,0],enemies:[]});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>state(owner)).toMatchObject({position:'1,0',pending:{uid,source:'First Visit',hero:'Aldric',severity},stock:[equipment]});
+  const text=hosted?'Gain 1 Equipment; 1 E011 + 1 E012 appear':'Gain 1 Equipment; then 1 E011 appears';
+  await expect(owner.locator('#encEffect')).toHaveText(text);
+  await owner.locator('#resolveEnc').click();
+  const assignment=owner.getByRole('dialog',{name:"Saboteur's Cache",exact:true});
+  await expect(assignment).toContainText('Choose which Hero takes Rusted Shortsword.');
+  await assignment.getByRole('button',{name:'Lyra',exact:true}).click();
+  const during={gold:37,pending:null,position:'1,0',stock:[],discard:[],inventory:[0,1],enemies:roster,
+   held:{uid,stage:'combat',defeated:[],recipient:'Lyra'}};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(during);
+  const opened=await state(owner);
+  for(const [index,kind] of roster.entries()){
+   await owner.locator('#attack').click();
+   const target=owner.getByRole('dialog',{name:'Choose attack target',exact:true});
+   if(roster.length-index>1||await target.isVisible())
+    await target.getByRole('button',{name:kind==='E011'?/^Goblin Saboteur\b/:/^Goblin Trapper\b/}).click();
+   const strike=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+   await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+   const remaining=roster.slice(index+1);
+   const expected={...during,enemies:remaining,discard:remaining.length?[]:[uid],held:{...opened.held,
+    uid:remaining.length?uid:null,stage:remaining.length?'combat':'resolved',defeated:opened.held.ids.slice(0,index+1)}};
+   for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(expected);
+  }
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject({discard:[uid],inventory:[0,1],enemies:[],held:{uid:null,stage:'resolved'}});
+  }
+  await info.attach('en017-native-elite-cache-reward',{body:JSON.stringify({hosted,severity,before,opened,final:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(
+ `EN017 ${hosted?'hosted':'solo'} Q005 Retreat and retry forfeits the exact Equipment when both live Elites leave`,async({browser},info)=>{
+ const uid='native-saboteurs-q005-forfeiture',campaign='native-saboteurs-retreat-'+(hosted?'hosted':'solo');
+ const room=await setup(browser,{quest:'Q005',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE002',day:1,questStatus:{Q004:'Completed',Q005:'Available'},history:[],
+   instanceId32537:campaign,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:campaign},
+  rareFindEquipment:'EQ001',encounterCard:'EN017',encounterFixedSeverity:7,encounterCopyUid:uid,
+  tiles:{
+   '0,0':{id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [owner]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const row=Object.values(g.printedHazardCombat1070||{}).find(entry=>entry.cardId==='EN017');
+  return {quest:g.campaign.currentQuest,round:g.round,day:g.campaign.day,downtime:g.campaign.downtime,
+   outcome:g.campaign.lastQuestOutcome?.outcome??null,card:row?.card?.uid??null,defeated:row?.defeatedIds??null,
+   elites:ascEnemyWorld1074.all(g).filter(({en})=>['E011','E012'].includes(enemyId322(en))).map(({en})=>enemyId322(en)),
+   equipment:(g.inventory.Lyra||[]).filter(item=>item.kind==='equipment'&&item.id==='EQ001').reduce((count,item)=>count+item.qty,0),
+   loss:g.adventureLog?.some(line=>line.includes('both Elite Goblins left play without defeat'))??false};
+ });
+ try{
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect(owner.locator('#encEffect')).toHaveText('Gain 1 Equipment; 1 E011 + 1 E012 appear');
+  await owner.locator('#resolveEnc').click();
+  await owner.getByRole('dialog',{name:"Saboteur's Cache",exact:true}).getByRole('button',{name:'Lyra',exact:true}).click();
+  const active={quest:'Q005',round:3,day:1,downtime:false,outcome:null,card:uid,defeated:[],elites:['E011','E012'],equipment:1,loss:false};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(active);
+  await owner.locator('#campaignRetreatTop').click();
+  await owner.getByRole('dialog',{name:'Retreat from Q005?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
+  const retreated={...active,day:2,downtime:true,outcome:'Retreated'};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(retreated);
+  await owner.locator('#questTransition').getByRole('button',{name:/^Begin Q005\b/}).click();
+  const briefing=owner.getByRole('dialog',{name:/^Q005\b/});
+  await briefing.getByRole('button',{name:'Begin Q005',exact:true}).click();
+  const retried={quest:'Q005',round:1,day:2,downtime:false,outcome:'Retreated',card:null,defeated:null,elites:[],equipment:0,loss:true};
+  for(const page of room.pages)await expect.poll(()=>state(page),{timeout:15000}).toMatchObject(retried);
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(retried);
+  }
+  await info.attach('en017-native-q005-forfeiture',{body:JSON.stringify({hosted,active,retreated,result:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const scenario of ['choose','decline','occupied'])test(
  `SD005 solo Forest Path First Visit after actual Q005 Crushing Blow ${scenario}`,async({browser},info)=>{
  const hero='Lyra';
