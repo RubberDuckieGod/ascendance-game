@@ -716,6 +716,16 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(event.vanguardAttackBasis1061)event.vanguardAttackBasis1061=shift(event.vanguardAttackBasis1061);
   if(hostedGuidance)event.guidingLight1061=guidance;
  }
+ const spiritBasis=weaponBasis??event.vanguardAttackBasis1061;
+ const spiritMark=(!roomBound||hostedGuidance)&&W.spiritMarkQuote(gg,en,event,amount,spiritBasis);
+ if(spiritMark){
+  amount+=W.roundAttackBonusDamage(amount,spiritMark.math);
+  const shift=basis=>({...basis,withoutBonus:basis.withoutBonus+1});
+  if(weaponBasis)weaponBasis=shift(weaponBasis);
+  if(quiverDamage)quiverDamage=shift(quiverDamage);
+  if(event.vanguardAttackBasis1061)event.vanguardAttackBasis1061=shift(event.vanguardAttackBasis1061);
+  if(hostedGuidance)event.spiritMark1061=spiritMark;
+ }
  const roarRules=window.ascHealingSummonsRules33627;
  const roarBonus=event.isAttack&&event.attackerKind==='hero'&&!event.equipmentRider1061&&roarRules?.battleRoarBonus1061(gg,event.attackerId);
  const roarBasis=weaponBasis??event.vanguardAttackBasis1061;
@@ -1037,7 +1047,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
-  guidingLightApplied1061:!!guidance,
+  guidingLightApplied1061:!!guidance,spiritMarkApplied1061:!!spiritMark,
   mordrenLifeDrain1061:paidMordrenSpell&&mordrenSpell.cardId==='H014-008'&&!roomBound,
   suppressQ004Journal:online()&&!equipmentPhaseId(),trophyHunter:!roomBound,
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,

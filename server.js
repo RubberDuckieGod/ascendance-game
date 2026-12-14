@@ -3368,6 +3368,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(guidingLight!==undefined&&(!guide||!isDeepStrictEqual(guidingLight,guide)))
    return {error:'Guiding Light requires the first allied Attack on the Scepter’s marked Enemy this Round.'};
   if(guide)incoming+=enemyWorld1074.guidingLightDamage(incoming,guide);
+  const markClaim=attack.spiritMark1061;
+  const spiritMark=enemyWorld1074.spiritMarkBasic(trial,q.enemy,attack);
+  if(markClaim!==undefined||spiritMark){
+   const quote=enemyWorld1074.spiritMarkQuote(trial,q.enemy,attack,incoming,markClaim?.math);
+   if(attack.attackerId!==hero||trial.roomAuthority3300?.turnHero!==hero||!quote||!isDeepStrictEqual(markClaim,quote))
+    return {error:'Spirit Mark requires its marked Enemy and the current wearer’s paid Oak Quarterstaff Attack.'};
+   incoming+=enemyWorld1074.roundAttackBonusDamage(incoming,quote.math);
+  }
   const roar=attack.battleRoar1061;
   if(roar!==undefined){
    const earned=healingSummons33627.battleRoarReceipt1061(trial,attack.attackerId);
@@ -3988,7 +3996,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     damageType:ballista?'Force':String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
     encounterPiercing1061:piercing,...(kindledFocus?{kindledFocus1061:kindledFocus}:{}),eventId},
    {afterHeroDamage:recordHeroDamage,equipmentAttackId,trophyHunter:true,recordFadeAway1061:allowFadeAway,arcaneLensCard1061:lensCard,...stormcleaverOptions,
-    guidingLightApplied1061:!!guide,
+    guidingLightApplied1061:!!guide,spiritMarkApplied1061:!!spiritMark,
     mordrenLifeDrain1061:ev===mordrenSpell?.hit&&mordrenSpell.cardId==='H014-008',
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
     dragonfireAttack:dragonfire||emberEquipment!==undefined||huntEmber,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
@@ -9710,6 +9718,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  cloakVanish1061.preserve(current,next,{freshAttempt:freshAttempt||questOpening,phaseResult});
  enemyWorld1074.preserveGuidingLight(current,next,{phaseResult,freshAttempt:freshAttempt||questOpening});
+ enemyWorld1074.preserveSpiritMark(current,next,{freshAttempt:freshAttempt||questOpening});
  delete next[cloakVanishRoom1061.proofField];
  encounterEffects1070.preserveWolfPackLosses(freshAttempt?null:current,next);
  delete next[arcaneBarrier1061.proofField];
@@ -15430,7 +15439,9 @@ wss.on('connection',ws=>{
      enemyWorld1074.guidingLightTarget(g,event.attack.attackerId,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
    const executionerCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.executionerBasic1061);
    const dragonLanceCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.weaponId==='EQ033');
-   const perfectFormBaseline=glaiveSweepingCombat||guidingLightCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const spiritMarkCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack&&
+    (event.attack.spiritMark1061||enemyWorld1074.spiritMarkTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
+   const perfectFormBaseline=glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -15777,6 +15788,7 @@ wss.on('connection',ws=>{
      Object.assign(r,perfectFormBaseline);
      if(encounterPiercingCombat){rejectPerfectForm('The encounter Attack could not be saved. Try the same Attack.');return}
      if(guidingLightCombat){rejectPerfectForm('Guiding Light could not be saved. Try the same Attack.');return}
+     if(spiritMarkCombat){rejectPerfectForm('Spirit Mark could not be saved. Try the same Attack.');return}
      if(executionerCombat){rejectPerfectForm('The Executioner’s Axe Attack could not be saved. Try the same Attack.');return}
      if(dragonLanceCombat){rejectPerfectForm('The Dragon Lance Attack could not be saved. Try the same Attack.');return}
      if(glaiveSweepingCombat){rejectPerfectForm('Sweeping Arc could not be saved. Try the same Attack.');return}
