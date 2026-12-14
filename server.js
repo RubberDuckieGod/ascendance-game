@@ -2700,6 +2700,9 @@ function planArcaneMissile1061(g,cmd,hero,events,{timeStopCard,realityCard}){
  if(hero!=='Vaelis'||!body||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||!claim)return fail;
  const held=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
  const card=held.length===1&&held[0],alternate=timeStopCard||realityCard;
+ const sovereignty=claim.sovereignty===true&&tagged.length===2&&!!enemyWorld1074.arcaneMissileSovereignty(g,hero,card);
+ if(claim.sovereignty!==undefined&&!sovereignty)
+  return {error:'Arcane Sovereignty needs Vaelis’s available level-13 use and a second Enemy outside an Arcane Location.'};
  const waived=!!alternate&&alternate.uid===card?.uid;
  if(alternate&&(!waived||timeStopCard&&realityCard||claim.spellEchoId!==undefined||claim.encounter!==undefined))return fail;
  const echo=claim.spellEchoId===undefined?null:archmageEcho1061.choice(g,hero,claim.spellEchoId,card);
@@ -2722,7 +2725,7 @@ function planArcaneMissile1061(g,cmd,hero,events,{timeStopCard,realityCard}){
     !isDeepStrictEqual(claim,{cardUid:claim.cardUid,primaryEventId:claim.primaryEventId,
      ...(plainPaid?{paid:true}:{}),...(echo?{spellEchoId:echo.id}:{}),
      ...(encounterDiscount?{encounter:encounterDiscount.encounter}:{}),...(parallel?{parallel}:{}),
-     ...(tagged.length===2?{secondaryEventId:claim.secondaryEventId}:{})}))return fail;
+     ...(tagged.length===2?{secondaryEventId:claim.secondaryEventId}:{}),...(sovereignty?{sovereignty:true}:{})}))return fail;
  const [primary,secondary]=tagged,first=primary.attack,second=secondary?.attack;
  if(first.eventId!==claim.primaryEventId||
     first.arcaneMissileCardUid1061!==claim.cardUid||first.arcaneMissileSecond1061!==undefined||
@@ -2739,7 +2742,7 @@ function planArcaneMissile1061(g,cmd,hero,events,{timeStopCard,realityCard}){
     statusRules33627.actionError(body)||getHeroActions3300(g,hero)-Number(body.attackOnlyActions||0)<cost||
     (!free&&runicVaelisParallel1061(g,hero,card))||free&&(!/\bArcane\b/i.test(card.traits||'')||
      (archmage&&body.archmageStaffRound32612===g.round)||g.campaign?.downtime||g.campaign?.campaignEnded))return fail;
- return {card,primary,secondary,claim,archmage,encounterDiscount,cost,echo,waived,parallel};
+ return {card,primary,secondary,claim,archmage,encounterDiscount,cost,echo,waived,parallel,sovereignty};
 }
 function settleSacrificialAttack1061(game,hero,attack,incoming){
  const claimed=attack.sacrificialPower1061;
@@ -3566,9 +3569,13 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     return {error:'Arcane Missile’s primary Enemy must be visible in Vaelis’s Location or one revealed open connection away.'};
   }
   if(ev===missile?.secondary){
-   const origin=enemyWorld1074.arcaneMissileOrigin(trial,hero);
+   const origin=missile.sovereignty?enemyWorld1074.arcaneMissileSovereignty(trial,hero,missile.card):enemyWorld1074.arcaneMissileOrigin(trial,hero);
    if(!origin||!enemyWorld1074.arcaneMissileTarget(trial,origin,q.enemy)||attack.ranged!==(origin!==q.tileKey))
     return {error:'Arcane Missile’s second Enemy must be visible in Vaelis’s Arcane Location or one revealed open connection away.'};
+   if(missile.sovereignty){
+    if(!enemyWorld1074.useArcaneMissileSovereignty(trial,hero,missile.card))return {error:'Arcane Sovereignty has already been used this Round.'};
+    log('Arcane Sovereignty: Arcane Missile treats its Arcane Location prerequisite as satisfied.');
+   }
   }
   if(mastersHuntPlan){
    const verified=withEnemyRules1074(trial,()=>mastersHunt1061.hit(trial,mastersHuntPlan,eventIndex,q,attack,incoming));
@@ -4829,6 +4836,7 @@ function enemyPhaseSource1074(before,next,failedReset=false){
       W.key(statusRules33627.position(next,hero))!==to)return 'The Oasis Covenant Seal needs its exact qualifying route Move.';
   }
  }
+ enemyWorld1074.preserveArcaneSovereignty(before,next);
  enemyWorld1074.preserveBannerAttacks(before,next);
  encounterEffects1070.preserveShamanicTotemAttack(before,next);
  encounterEffects1070.preserveWolfRiderActivations(before,next);
@@ -10375,6 +10383,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  noWitnesses1061.preserve(current,next,{freshAttempt});
  kaelSequence1061.preserve(current,next,{freshAttempt});
  mechanics33621.preserveWorldTreeHeart(current,next,{freshAttempt});
+ enemyWorld1074.preserveArcaneSovereignty(current,next,{freshAttempt:freshAttempt||questOpening});
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
  enemyWorld1074.preserveTrailwise(current,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveTrophyHunter(current,next,{freshAttempt});
@@ -13274,6 +13283,7 @@ wss.on('connection',ws=>{
      legendaryBastion1061.preserve(null,m.data.game,{freshAttempt:true});
      wandTimeShift1061.preserve(null,m.data.game);
      knightsLongsword1061.preserve(null,m.data.game);
+     enemyWorld1074.preserveArcaneSovereignty(null,m.data.game,{freshAttempt:true});
      enemyWorld1074.preserveDragonfire(null,m.data.game,{freshAttempt:true});
      enemyWorld1074.preserveSteelWarhammer(null,m.data.game,{freshAttempt:true});
      enemyWorld1074.preserveSteelBattleAxe(null,m.data.game,{freshAttempt:true});
@@ -15146,6 +15156,7 @@ wss.on('connection',ws=>{
       legendaryBastion1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       wandTimeShift1061.preserve(r.adventureStarted?openingGame:null,snap.game);
       knightsLongsword1061.preserve(r.adventureStarted?openingGame:null,snap.game);
+      enemyWorld1074.preserveArcaneSovereignty(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       enemyWorld1074.preserveDragonfire(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       enemyWorld1074.preserveSteelWarhammer(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       enemyWorld1074.preserveSteelBattleAxe(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});

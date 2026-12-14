@@ -1956,6 +1956,71 @@ test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intel
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`H004-L13 ${hosted?'hosted':'solo'} Arcane Sovereignty grants the selected Missile splash from an ordinary Location`,async({browser},info)=>{
+ const hero='Vaelis';
+ const room=await setup(browser,{party:hosted?[hero,'Mira']:[hero],actor:hero,turnActions:{Vaelis:3},
+  heroLevels:{Vaelis:13},heroXp:{Vaelis:9000},equipped:{Vaelis:{Weapon:'EQ045',Accessory:['EQ106']}},
+  cards:{Vaelis:['H004-002','H004-002']},deckCards:{Vaelis:['H004-001','H004-003','H004-004','H004-006']},
+  tiles:{'0,0':{id:'L003',name:'Alderton Road',terrain:'Road',traits:['Road'],arcaneUntilRound:0}},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:20,maxHp:20,armor:0}},{id:'E002',key:'-1,0',patch:{hp:20,maxHp:20,armor:0}}]},hosted);
+ const [owner,peer]=room.pages,observed=peer||owner,cascadeDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  cascadeDialogs.push(dialog.message());
+  if(!hosted&&dialog.type()==='prompt'&&dialog.message().startsWith('Choose a card to discard\n'))return dialog.accept('1');
+  return dialog.dismiss();
+ });
+ const read=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Vaelis'),receipt=g.enemyRules1074?.arcaneSovereignty1061;
+  return {round:g.round,level:g.levels.Vaelis,actions:hero.actions,
+   hand:hero.hand.map(({uid})=>uid),discard:hero.discard.map(({uid})=>uid),deck:hero.deck.map(({uid})=>uid),
+   sourceArcane:ascEnemyWorld1074.arcaneLocation(g,'0,0'),
+   used:receipt?{round:receipt.round,cardId:receipt.cardId,cardUid:receipt.cardUid}:null,
+   hp:['1,0','-1,0'].map(key=>g.tiles[key].enemies[0]?.hp)};
+ });
+ const commands=()=>owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message.data)
+  .filter(data=>data?.weaponAttack33621?.arcaneMissile1061));
+ const hand=owner.locator('#runtimeHeroHand');
+ const primary=owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy',exact:true});
+ const second=owner.getByRole('dialog',{name:'Arcane Sovereignty: choose a different Enemy for 1 damage',exact:true});
+ const choosePrimary=async()=>{
+  await hand.getByRole('button',{name:'Arcane Missile · 1',exact:true}).first().click();
+  await primary.getByRole('button',{name:/Goblin Raider/}).click();
+  await expect(second.getByRole('button',{name:/Goblin Archer/})).toBeVisible();
+  await expect(second.getByRole('button',{name:/Goblin Raider/})).toHaveCount(0);
+ };
+ try{
+  const before=await read(observed),[first,spare]=before.hand;
+  expect(before).toMatchObject({level:13,actions:3,sourceArcane:false,used:null,hp:[20,20]});
+  const damage=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  await choosePrimary();
+  expect((await read(owner)).hp).toEqual([20-damage,20]);
+  if(hosted){expect(await read(peer)).toEqual(before);expect(await commands()).toEqual([])}
+  await second.getByRole('button',{name:'Skip Arcane Sovereignty',exact:true}).click();
+  const skipped={...before,actions:2,hand:[spare],discard:[first],hp:[20-damage,20]};
+  await expect.poll(()=>read(observed)).toEqual(skipped);
+  await expect.poll(()=>read(owner)).toEqual(skipped);
+  await choosePrimary();
+  expect((await read(owner)).hp).toEqual([20-2*damage,20]);
+  if(hosted)expect(await read(peer)).toEqual(skipped);
+  await second.getByRole('button',{name:/Goblin Archer/}).click();
+  const used={round:before.round,cardId:'H004-002',cardUid:spare};
+  const [cascadeDiscard,cascadeKeep]=before.deck;
+  const final={...skipped,actions:1,hand:hosted?[]:[cascadeKeep],
+   discard:hosted?[first,spare]:[first,spare,cascadeDiscard],deck:hosted?before.deck:before.deck.slice(2),hp:[20-2*damage,19],used};
+  await expect.poll(()=>read(observed)).toEqual(final);
+  await expect.poll(()=>read(owner)).toEqual(final);
+  const packets=await commands();
+  if(hosted){
+   expect(packets).toHaveLength(2);
+   expect(packets.map(row=>row.weaponAttack33621.arcaneMissile1061.sovereignty)).toEqual([undefined,true]);
+   expect(packets.map(row=>row.enemyEvents1074.map(event=>event.afterDamage))).toEqual([[damage],[damage,1]]);
+  }
+  expect(cascadeDialogs).toEqual(hosted?[]:[expect.stringMatching(/^Choose a card to discard\n1\. Arcane Bolt\n2\. Frost Nova$/)]);
+  await info.attach('arcane-missile-arcane-sovereignty',{contentType:'application/json',body:JSON.stringify({before,skipped,final,cascadeDialogs})});
+ }finally{await room.close()}
+});
+
 test('H004-002 hosted Parallel Casting resolves the 0-Action Missile before the separate Arcane choice',async({browser},info)=>{
  const hero='Vaelis';
  const room=await setup(browser,{party:[hero,'Mira'],actor:hero,turnActions:{Vaelis:3},

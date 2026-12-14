@@ -6570,8 +6570,9 @@ function extraDealDirect(q,n,label,card){
   q001AfterEnemyDefeat();
  }
 }
-function arcaneMissileSecondTargets1061(hero,card,primary){
- const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
+function arcaneMissileSecondTargets1061(hero,card,primary,sovereignty=false){
+ const world=window.ascEnemyWorld1074;
+ const origin=sovereignty?world?.arcaneMissileSovereignty(g,hero,card):world?.arcaneMissileOrigin(g,hero);
  if(!origin)return [];
  return extraLegalEnemyTargets(hero,card).filter(q=>q.en!==primary&&world.arcaneMissileTarget(g,origin,q.en));
 }
@@ -6583,16 +6584,22 @@ function resolveArcaneMissileSecondary1061(hero,card,primary,declared){
   return;
  }
  if(declared&&!selected)return;
- const choices=arcaneMissileSecondTargets1061(hero,card,primary);
+ const sovereignty=!declared&&!(mpMode==='remote'&&mpRoom)&&
+  !!window.ascEnemyWorld1074?.arcaneMissileSovereignty(g,hero,card);
+ const choices=arcaneMissileSecondTargets1061(hero,card,primary,sovereignty);
  if(!choices.length)return;
+ const name=sovereignty?'Arcane Sovereignty':'Arcane Missile';
  const choice=selected?choices.find(({en,t})=>en===selected.en&&t===selected.t):
-  choices[Number(prompt('Arcane Missile: choose another Enemy for 1 damage (0 = Decline)\n'+
+  choices[Number(prompt(`${name}: choose another Enemy for 1 damage (0 = Decline)\n`+
    choices.map((q,index)=>`${index+1}. ${q.en.name} — ${q.t.name}`).join('\n')))-1];
- if(choice)applyArcaneMissileSecondary1061(hero,card,primary,choice);
+ if(choice)applyArcaneMissileSecondary1061(hero,card,primary,choice,sovereignty);
 }
-function applyArcaneMissileSecondary1061(hero,card,primary,choice){
- const damage=window.ascEnemyRuntime1074?.arcaneMissileDamage1061(hero,card,primary,choice.en);
- if(damage==null)return extraDealDirect({...choice,attackerId:hero},1,card.name,card);
+function applyArcaneMissileSecondary1061(hero,card,primary,choice,sovereignty=false){
+ const damage=window.ascEnemyRuntime1074?.arcaneMissileDamage1061(hero,card,primary,choice.en,sovereignty);
+ if(damage==null){
+  if(!sovereignty)return extraDealDirect({...choice,attackerId:hero},1,card.name,card);
+  return;
+ }
  log(`Arcane Missile: ${choice.en.name} suffers ${damage} damage.`);
  if(choice.en.hp>0)return;
  if(!(mpMode==='remote'&&mpRoom))window.creditKill3259?.(hero,choice.en,card.name);
@@ -10829,18 +10836,20 @@ if(typeof addHeroCondition==='function'){
    window.ascStatusRules33627.activationToken(g,hero)===turn&&
    (!(mpMode==='remote'&&room)||mpConnected()&&window.ascRoomTurn33618?.state()?.turnHero===hero);
   if(!chooser?.choose||pendingHandAttack||!isCurrent())return false;
-  const targets=()=>arcaneMissileSecondTargets1061(hero,card,primary).map(target=>({...target,key:key(target.x,target.y)}));
+  const sovereignty=!!world.arcaneMissileSovereignty(game,hero,card);
+  const targets=()=>arcaneMissileSecondTargets1061(hero,card,primary,sovereignty).map(target=>({...target,key:key(target.x,target.y)}));
   const choices=targets();
   if(!choices.length)return true;
   const controller=new AbortController(),pending={controller,isCurrent};
   pendingHandAttack=pending;
   try{
-   const picked=await chooseHandAttackTarget(chooser,'Arcane Missile: choose a different Enemy for 1 damage',
-    choices,'Skip secondary damage',controller.signal);
+   const title=sovereignty?'Arcane Sovereignty: choose a different Enemy for 1 damage':'Arcane Missile: choose a different Enemy for 1 damage';
+   const picked=await chooseHandAttackTarget(chooser,title,choices,
+    sovereignty?'Skip Arcane Sovereignty':'Skip secondary damage',controller.signal);
    if(controller.signal.aborted||!isCurrent())return false;
    if(picked){
     const legal=targets().find(target=>sameHandAttackTarget(target,picked));
-    if(legal)applyArcaneMissileSecondary1061(hero,card,primary,legal);
+    if(legal)applyArcaneMissileSecondary1061(hero,card,primary,legal,sovereignty);
    }
    return true;
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}

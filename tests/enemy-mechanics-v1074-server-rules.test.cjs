@@ -26602,6 +26602,121 @@ for(const waiver of ['Time Stop','Master of Reality'])for(const follow of [true,
  assert.equal((await resumed.rpc('COMBAT_COMMAND','',args)).data.duplicate,true);
 });
 
+const sovereigntyMissile=uid=>({id:'H004-002',uid,name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'});
+function sovereigntyFixture(game,enemy,{level=13,arcane=false,lens=false}={}){
+ const hero='Vaelis';
+ game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
+ game.levels[hero]=level;game.xp[hero]=level===13?9000:7850;
+ Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ game.heroRuntimeStates={Vaelis:{x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],deck:[],discard:[],
+  hand:[sovereigntyMissile('sovereignty-first'),sovereigntyMissile('sovereignty-spare')]}};
+ game.equipped[hero]={Weapon:'EQ045',Accessory:lens?['EQ106']:[]};game.inventory[hero]=[];
+ const second={...copy(enemy),enemyUid1074:'sovereignty-second'};
+ game.tiles['0,0'].enemies=[second];game.tiles['1,0'].enemies=[enemy];
+ game.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'sovereignty-outside'}];
+ if(arcane)game.tiles['0,0'].arcaneUntilRound=game.round;
+}
+
+test('H004-L13 Arcane Sovereignty spends one Round use on a physical Missile without making its Location Arcane',()=>{
+ const g=fixture('E001',{setup:(game,enemy)=>sovereigntyFixture(game,enemy,{level:12,lens:true})});
+ const hero='Vaelis',card=sovereigntyMissile('exact-sovereignty-uid');
+ assert.equal(W.arcaneMissileSovereignty(g,hero,card),null);
+ g.levels[hero]=13;
+ assert.equal(W.arcaneMissileSovereignty(g,hero,{...card,_free3360:true}),null);
+ assert.equal(W.arcaneMissileSovereignty(g,hero,{...card,id:'H004-001'}),null);
+ g.tiles['0,0'].arcaneUntilRound=g.round;
+ assert.equal(W.arcaneMissileSovereignty(g,hero,card),null);
+ assert.equal(W.arcaneSovereigntyUsed(g),false);
+ delete g.tiles['0,0'].arcaneUntilRound;
+ assert.equal(W.arcaneMissileSovereignty(g,hero,card),'0,0');
+ assert.equal(W.useArcaneMissileSovereignty(g,hero,card),true);
+ assert.equal(W.arcaneSovereigntyUsed(g),true);
+ assert.equal(W.arcaneMissileOrigin(g,hero),null);
+ const second=g.tiles['0,0'].enemies[0],health=second.hp;
+ const effect=W.damageEnemy(g,second,1,{attackerId:hero,attackerKind:'hero',isAttack:false},
+  {arcaneLensCard1061:{...card,missileFollowUp:true}});
+ assert.equal(effect.damage,1);
+ assert.equal(second.hp,health-1);
+ assert.equal(W.useArcaneMissileSovereignty(g,hero,card),false);
+ const prior=copy(g);
+ // Victory Exploration advances the Campaign Day while keeping the same board and Round.
+ g.campaign.day++;
+ g.campaign.afterQuestExplore32920={active:true,quest:g.campaign.currentQuest,startedRound:g.round};
+ assert.notEqual(W.scope(g),W.scope(prior));
+ W.state(g);
+ assert.equal(W.arcaneSovereigntyUsed(g),true);
+ const refreshed=copy(g);
+ delete refreshed.enemyRules1074.arcaneSovereignty1061;
+ W.preserveArcaneSovereignty(prior,refreshed);
+ assert.equal(W.arcaneSovereigntyUsed(refreshed),true);
+ refreshed.campaign.questAttempt='following-attempt';
+ W.preserveArcaneSovereignty(g,refreshed,{freshAttempt:true});
+ assert.equal(W.arcaneSovereigntyUsed(refreshed),false);
+ g.round++;
+ assert.equal(W.arcaneSovereigntyUsed(g),false);
+ assert.equal(W.arcaneMissileSovereignty(g,hero,card),'0,0');
+});
+
+for(const skipFirst of [false,true])test(`H004-L13 hosted Arcane Sovereignty resolves a distinct paid Missile after ${skipFirst?'Skip':'save rollback'}`,async()=>{
+ const hero='Vaelis';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:20,maxHp:20,armor:0},
+  setup:(game,enemy)=>sovereigntyFixture(game,enemy,{lens:skipFirst})});
+ const state=async(client=b)=>(await client.canonical()).data.game;
+ const view=game=>({actions:S.body(game,hero).actions,hand:S.body(game,hero).hand.map(row=>row.uid),
+  discard:S.body(game,hero).discard.map(row=>row.uid),hp:['1,0','0,0','2,0'].map(key=>game.tiles[key].enemies[0]?.hp),
+  sovereignty:game.enemyRules1074?.arcaneSovereignty1061??null});
+ function packet(game,key,{splash='0,0',sovereignty=true,id='sovereignty-resolve'}={}){
+  const first=game.tiles['1,0'].enemies[0],second=splash&&game.tiles[splash].enemies[0];
+  const firstId=`${id}-attack`,secondId=`${id}-second`;
+  const hit=({target,eventId,incoming,isAttack,ranged})=>({enemyId:target.roomEnemyId3301,incoming,afterDamage:incoming,
+   beforeState:target.enemyState1074||{},attack:{eventId,attackerId:hero,attackerKind:'hero',isAttack,weaponAttack:false,ranged,
+    damageType:'Physical',...(isAttack?{equipmentCard1061:'H004-002',arcaneMissileCardUid1061:key}:{arcaneMissileSecond1061:true})}});
+  const enemyEvents1074=[hit({target:first,eventId:firstId,incoming:3,isAttack:true,ranged:true})];
+  if(second)enemyEvents1074.push(hit({target:second,eventId:secondId,incoming:1,isAttack:false,ranged:splash!=='0,0'}));
+  return {id,enemyEvents1074,changes:enemyEvents1074.map(({enemyId,afterDamage})=>({enemyId,hpDelta:-afterDamage})),
+   weaponAttack33621:{arcaneMissile1061:{cardUid:key,primaryEventId:firstId,...(skipFirst?{}:{paid:true}),
+    ...(second?{secondaryEventId:secondId}:{}),...(sovereignty?{sovereignty:true}:{})}}};
+ }
+ const submit=(args,client=a)=>client.rpc('COMBAT_COMMAND','',args);
+ const before=await state(),initial=view(before),[firstUid,spareUid]=initial.hand;
+ assert.equal(Number(before.levels[hero]),13);
+ assert.equal(W.arcaneMissileOrigin(before,hero),null);
+ assert.equal((await submit({...packet(before,firstUid),hero},b)).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await submit(packet(before,firstUid,{id:'no-splash',splash:null}))).data.reason,/Arcane Sovereignty/);
+ assert.match((await submit(packet(before,firstUid,{id:'outside',splash:'2,0'}))).data.reason,/second Enemy.*open connection/);
+ assert.match((await submit(packet(before,firstUid,{id:'unqualified',sovereignty:false}))).data.reason,/second Enemy.*Arcane Location/);
+ assert.deepEqual(view(await state()),initial);
+ if(skipFirst){
+  const skipped=await submit(packet(before,firstUid,{id:'skip',splash:null,sovereignty:false}));
+  assert.equal(skipped.type,'COMBAT_COMMAND_ACK',skipped.data.reason);
+  assert.deepEqual(view(await state()),{...initial,actions:initial.actions-1,hand:[spareUid],discard:[firstUid],hp:[17,20,20]});
+ }
+ const current=await state(),staged=view(current),uid=skipFirst?spareUid:firstUid,valid=packet(current,uid);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await submit(valid)).data.reason,/Arcane Missile could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(view(await state()),staged);
+ const accepted=await submit(valid);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.arcaneMissile1061.sovereignty,true);
+ assert.equal(accepted.data.arcaneMissile1061.damage,1);
+ const after=await state(),scope=after.enemyRules1074?.arcaneSovereignty1061?.scope;
+ assert.equal(typeof scope,'string');
+ const expected={actions:staged.actions-1,hand:staged.hand.filter(id=>id!==uid),discard:[...staged.discard,uid],
+  hp:[staged.hp[0]-3,19,20],sovereignty:{scope,round:after.round,cardId:'H004-002',cardUid:uid}};
+ assert.deepEqual(view(after),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal(W.arcaneLocation(after,'0,0'),false);
+ assert.equal((await submit(valid)).data.duplicate,true);
+ if(!skipFirst)assert.match((await submit(packet(after,spareUid,{id:'used'}))).data.reason,/Arcane Sovereignty/);
+ assert.deepEqual(view(await state()),expected);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view(await state(resumed)),expected);
+});
+
 for(const lens of [false,true])test(
  `H004-002 hosted Parallel Casting settles one different Arcane Missile for 0 Actions ${lens?'with':'without'} Lens`,async()=>{
  const hero='Vaelis',follow=!lens;
