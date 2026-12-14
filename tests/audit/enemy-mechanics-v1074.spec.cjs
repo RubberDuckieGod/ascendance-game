@@ -15855,6 +15855,49 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(
+ `EN008 ${hosted?'hosted':'solo'} paid Road Search awards one source-matched Fleeing Refugees Loot copy`,async({browser},info)=>{
+ const uid='native-fleeing-refugees',searchUid='native-road-arrows-in-bark',stock=['LT013','LT052','LT118','LT052'];
+ const severity=hosted?2:1;
+ const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},searchLocation:'L047',
+  searchCard:'SD062',searchCardUid:searchUid,encounterCard:'EN008',encounterFixedSeverity:severity,
+  encounterCopyUid:uid,lootStock:stock},hosted);
+ const [owner]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const qty=(hero,id)=>(g.inventory[hero]||[]).filter(item=>item.id===id).reduce((sum,item)=>sum+item.qty,0);
+  return {gold:g.gold,reputation:g.reputation,actions:heroActionCount('Aldric'),searches:g.tiles['0,0'].searchCount,
+   search:pSearch?.card?.id==='SD062'?{uid:pSearch.card.uid}:null,
+   encounter:pEnc?.card?.id==='EN008'?{uid:pEnc.card.uid,source:pEnc.source,severity:pEnc.severity??pEnc.roll}:null,
+   discard:g.encDiscard.map(card=>card.uid),stock:g.lootDeck,searchStock:g.searchDeck.map(card=>card.uid),
+   enemies:ascEnemyWorld1074.all(g).length,linen:[qty('Aldric','LT052'),qty('Lyra','LT052')]};
+ });
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({gold:37,actions:3,searches:0,discard:[],stock,linen:[0,0],searchStock:[searchUid]});
+  await owner.locator('#search').click();
+  await expect.poll(()=>state(owner)).toMatchObject({actions:2,search:{uid:searchUid}});
+  await owner.locator('#resolveSearch').click();
+  await expect.poll(()=>state(owner)).toMatchObject({actions:2,searches:1,search:null,
+   encounter:{uid,source:'Search Card',severity},stock,linen:[0,0],discard:[]});
+  await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
+  if(hosted)await expect(room.pages[1].locator('#resolveEnc')).toBeHidden();
+  await owner.locator('#resolveEnc').click();
+  const recipient=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
+  await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
+  await recipient.getByRole('button',{name:'Lyra',exact:true}).click();
+  const after={gold:37,reputation:before.reputation,actions:2,searches:1,search:null,encounter:null,discard:[uid],
+   stock:['LT013','LT118','LT052'],searchStock:[searchUid],linen:[0,1],enemies:0};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(after);
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(after);
+  }
+  await info.attach('en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,before,final:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EN006 hosted paid Broken Barricade takes exactly one Action from the next Hero turn',async({browser},info)=>{
  const searchUid='native-paid-broken-barricade',snareUid='native-physical-trappers-snare';
  const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,

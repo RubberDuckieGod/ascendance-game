@@ -202,7 +202,7 @@ function eligibleEncounterIndex(deck,location,source){
   if(['EN004','EN013'].includes(card.id))return ['forest','plains'].includes(printedTerrain);
   if(['EN002','EN005','EN025'].includes(card.id))return ['forest','road'].includes(printedTerrain);
   if(card.id==='EN014')return ['forest','hills'].includes(printedTerrain)||terrain.includes('cavern');
-  if(['EN007','EN011','EN029'].includes(card.id))return roadOrSettlement;
+  if(['EN007','EN008','EN011','EN029'].includes(card.id))return roadOrSettlement;
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN017')return ['ruins','road','forest'].includes(printedTerrain);
   if(card.id==='EN019')return roadOrSettlement||printedTerrain==='forest';
