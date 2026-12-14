@@ -500,7 +500,8 @@ function install(){
     const current=offer.lootName?sewerLootChoiceCurrent(h,receipt,offer.lootName):
      encounterChoiceCurrent(()=>R.beastRewardOffers(g,h).some(entry=>entry.id===receipt));
     cmd.recipient=await window.ascGameChoice.choose({title:offer.name,
-     message:offer.lootName?`Choose a Hero to receive ${offer.lootName}.`:'Choose a Hero to receive the Crafting Material.',
+     message:offer.lootName?`Choose a Hero to receive ${offer.lootName}.`:
+      `Choose a Hero to receive the ${offer.lootType||'Crafting Material'}.`,
      options:offer.recipients.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:'Cancel'});
     if(cmd.recipient===null||!current())return;
    }

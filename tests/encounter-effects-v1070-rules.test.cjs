@@ -14,10 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN054'].includes(card.id)||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054'].includes(card.id)||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -3640,4 +3640,94 @@ test('EN047 Deep Nest waits for exact defeats before the one stocked material or
  assert.deepEqual(E.beastRewardOffers(disappeared,'Aldric'),[]);
  assert.equal(disappeared.gold,100);
  assert.deepEqual(disappeared.lootDeck,stock);
+});
+
+const stalkerRules=require('../public/enemy-world-v1074.js');
+const stalkerTerrain=require('../public/merchant-terrain-rules-33627.js');
+function stalkerEncounterFixture({severity=4,event='WE010',withFracture=true}={}){
+ const draw=pending({...card('EN051'),uid:'printed-deep-stalkers'},severity);
+ const game=fixture(draw.card);
+ Object.assign(game.campaign,{activeEvent:'WE010',currentQuest:'Q028',c3Instability:withFracture?3:2});
+ game.tiles=causewayTiles();
+ E.setupDeepRoadFractures(game);
+ game.campaign.activeEvent=event;
+ return {game,draw};
+}
+test('EN051 Stalkers on the Road comes from Ancient, Deep Road or Cavern Travel terrain',()=>{
+ const stalkers=card('EN051');
+ for(const location of [{terrain:'Ancient'},{type:'Deep Road'},{terrain:'Cavern'}])
+  assert.equal(stalkerTerrain.eligibleEncounterIndex([stalkers],location,'Travel'),0);
+ for(const location of [{terrain:'Mine'},{terrain:'Forge'},{name:'Deep Road Village',terrain:'Urban'}])
+  assert.equal(stalkerTerrain.eligibleEncounterIndex([stalkers],location,'Travel'),-1);
+});
+test('EN051 exact two-Hero rosters hold one physical card and only offer rewards after tracked defeats',()=>{
+ for(const [severity,roster] of [[2,['E058']],[4,['E058','E058']],[6,['E058','E058','E057']],[7,['E058','E058','E059']]]){
+  const {game,draw}=stalkerEncounterFixture({severity});
+  game.lootDeck=['LT117','LT041','LT001','LT001'];
+  const result=E.resolve(game,draw,{},env);assert.ok(!result.error,result.error);
+  const opened=result.game;
+  assert.deepEqual(opened.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),roster);
+  const [battle]=Object.values(opened[E.beastRewardKey]);
+  assert.equal(battle.card.uid,'printed-deep-stalkers');assert.deepEqual(opened.encDiscard,[]);
+  assert.deepEqual(E.beastRewardOffers(opened,'Aldric'),[]);
+  const opponents=opened.tiles['0,0'].enemies.slice();
+  for(const enemy of opponents.slice(0,-1))stalkerRules.damageEnemy(opened,enemy,enemy.hp);
+  assert.deepEqual(E.settleBeastRewards(opened),[]);
+  stalkerRules.damageEnemy(opened,opponents.at(-1),opponents.at(-1).hp);
+  E.settleBeastRewards(opened);
+  const [option]=E.beastRewardOffers(opened,'Aldric');
+  assert.equal(option.gold,25);
+  const choice=severity===2?'loot':'gold';
+  const staff=E.claimBeastReward(opened,'Aldric',{receipt:option.id,choice,recipient:choice==='loot'?'Rowan':undefined},env);
+  assert.equal(staff.error,undefined);
+  if(choice==='loot'){
+   assert.equal(opened.gold,game.gold);
+   assert.deepEqual(staff.beastReward.lootIds,['LT001']);
+   assert.deepEqual(opened.lootDeck,['LT117','LT041','LT001']);
+   assert.deepEqual(opened.inventory.Rowan.map(item=>item.id),['LT001']);
+  }else{
+   assert.equal(opened.gold,game.gold+25);
+   assert.deepEqual(opened.lootDeck,game.lootDeck);
+  }
+  assert.deepEqual(opened.encDiscard.map(copy=>copy.uid),['printed-deep-stalkers']);
+  assert.match(E.claimBeastReward(opened,'Aldric',{receipt:option.id,choice}).error,/No Encounter/);
+ }
+});
+test('EN051 WE010 Fracture affects only the first placed Stalker’s first actual Attack',()=>{
+ for(const [event,fracture,expected] of [['WE010',true,1],['WE010',false,0],['WE011',true,0]]){
+  const {game,draw}=stalkerEncounterFixture({event,withFracture:fracture});
+  const opened=E.resolve(game,draw,{},env).game;
+  assert.ok(opened);
+  const [first,second]=opened.tiles['0,0'].enemies;
+  opened.phase='Enemy Phase';
+  stalkerRules.activationStart(opened,first);
+  stalkerRules.activationEnd(opened,first);
+  S.end(first,{token:'held-without-attacking'});
+  opened.round++;
+  stalkerRules.activationStart(opened,first);stalkerRules.activationStart(opened,second);
+  const attack={isAttack:true,melee:true};
+  assert.equal(stalkerRules.attackMods(opened,second,'Aldric',attack).attackBonus,0);
+  assert.equal(stalkerRules.attackMods(opened,first,'Aldric',{...attack,preview:true}).attackBonus,expected);
+  assert.equal(stalkerRules.attackMods(opened,first,'Aldric',attack).attackBonus,expected);
+  assert.equal(stalkerRules.attackMods(opened,first,'Rowan',attack).attackBonus,expected,'redirect keeps the same Attack modifier');
+  stalkerRules.run(opened,first,'afterAttack',[stalkerRules.context(opened,first).heroes.find(hero=>hero.id==='Rowan')],{attack:{...attack,damage:1}});
+  assert.equal(stalkerRules.attackMods(opened,first,'Rowan',attack).attackBonus,0);
+ }
+});
+
+test('EN051 unambiguous party scaling changes only printed ordinary Stalkers and protects the Elite',()=>{
+ for(const [severity,ordinary,elite] of [[1,1,[]],[3,2,[]],[7,2,['E059']]]){
+  for(const size of [1,2,3,4]){
+   const {game,draw}=stalkerEncounterFixture({severity});
+   const extras=['Lyra','Elara'].slice(0,Math.max(0,size-2));
+   game.partyHeroes=['Aldric','Rowan'].slice(0,size).concat(extras);
+   for(const hero of extras){
+    if(hero==='Lyra')game.lyra={hp:8,maxHp:8,x:0,y:0};
+    else game.heroRuntimeStates[hero]={hp:8,maxHp:8,x:0,y:0};
+   }
+   const expected=Math.max(1,ordinary+size-2);
+   const outcome=E.resolve(game,draw,{},env);
+   assert.deepEqual(outcome.game?.tiles['0,0'].enemies.map(en=>en.workbookId).sort(),[...Array(expected).fill('E058'),...elite]);
+  }
+ }
 });

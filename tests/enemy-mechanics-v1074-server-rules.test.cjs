@@ -8084,6 +8084,76 @@ test('H001-008 pauses the typed Driving Assault departure and spends the retaine
  assert.equal(W.pendingHoldLineDeparture(after),null);
 });
 
+for(const worn of [false,true])test(`H001-006 EQ143 authentic paid Shield Charge records ${worn?'worn':'carried'} Token settlement`,async t=>{
+ const hero='Aldric',charge={id:'H001-006',uid:'shield-charge-tempo-physical',name:'Shield Charge',
+  cost:2,speed:'Action',range:'Self',traits:'Martial; Shield'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:6,max:6,armor:2},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroDeck=[charge];
+  g.equipped[hero]={Weapon:'EQ003',Accessory:worn?['EQ143']:[]};
+  g.equipmentDecks={Common:[]};
+  if(!worn)g.inventory[hero]=[{key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1}];
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const before=await read();
+ assert.deepEqual(before.heroHand.map(card=>card.uid),[charge.uid]);
+ assert.equal(before.actions,3);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${charge.uid}`});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const ready=await read(),enemy=one(ready),enemyId=enemy.roomEnemyId3301,eventId='shield-tempo-plain-incoming';
+ const eligible=W.starterAttackBonuses(ready,hero,enemy,{isAttack:true,melee:W.starterMeleeCard(charge,true)});
+ assert.deepEqual(eligible,worn?['EQ143']:[]);
+ const A=require('../public/enemy-hero-attack-v1074.js');
+ const quoted=A.preview(ready,hero,{key:'1,0'}).attackValue;
+ const damage=Math.max(1,quoted-W.effectiveEnemyArmor(ready,enemy));
+ assert.equal(damage,worn?2:1);
+ const combat={id:eventId,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+  enemyId,incoming:damage,afterDamage:damage,beforeState:enemy.enemyState1074,
+  attack:{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,
+   equipmentCard1061:charge.id,shieldChargeCardUid1061:charge.uid,damageType:'Physical',eventId},
+ }]};
+ const foreign=copy(combat);
+ foreign.id='foreign-shield-tempo';
+ foreign.enemyEvents1074[0].attack.shieldChargeCardUid1061='foreign-card';
+ const refused=await a.rpc('COMBAT_COMMAND','',foreign);
+ assert.equal(refused.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(refused.data.reason,/paid physical card/i);
+ assert.equal(one(await read()).hp,6);
+ assert.equal(starterUsed(await read(),hero,'EQ143'),undefined);
+ const attack=await a.rpc('COMBAT_COMMAND','',combat);
+ assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',combat)).data.duplicate,true);
+ assert.deepEqual(attack.data.shieldCharge1061,{cardUid:charge.uid,attackEventId:eventId,enemyId,fromKey:'1,0'});
+ const after=await read(),receipt=starterUsed(after,hero,'EQ143');
+ assert.deepEqual(receipt,worn?{round:after.round,eventId}:undefined);
+ assert.equal(one(after).hp,6-damage);
+ assert.deepEqual(after.heroDiscard.map(card=>card.uid),[charge.uid]);
+ assert.deepEqual([after.hero.x,after.hero.y,after.actions],[1,0,1]);
+ const pending=W.pendingShieldChargePush1061(after,hero);
+ assert.equal(pending.enemyId,enemyId);assert.ok(pending.destinations.includes('2,0'));
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const restored=await connect(name,hero);
+ const resumed=await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(W.pendingShieldChargePush1061(resumed.data.game,hero),pending);
+ assert.deepEqual(starterUsed(resumed.data.game,hero,'EQ143'),receipt);
+ const push=await restored.rpc('COMBAT_COMMAND','',{id:'shield-tempo-push',changes:[],enemyEvents1074:[{
+  kind:'forcedMove',enemyId,fromKey:'1,0',toKey:'2,0',beforeState:one(after).enemyState1074,
+  eventId:'shield-tempo-push-event',attackerId:hero,allowed:true,shieldChargeCardUid1061:charge.uid,
+ }]});
+ assert.equal(push.type,'COMBAT_COMMAND_ACK',push.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(W.find(saved,enemyId).key,'2,0');
+ assert.deepEqual(starterUsed(saved,hero,'EQ143'),receipt);
+ t.diagnostic(JSON.stringify({worn,eligible,damage:6-one(after).hp,actions:after.actions,receipt,enemyId,
+  settledTile:W.find(saved,enemyId).key,cardUid:charge.uid}));
+});
+
 for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemy’s origin ${withStance?'after Hasted Hold the Line and rejoin':'after the ordinary paid push'}`,async()=>{
  const R=require('../public/battlefield-support-v1071.js'),hero='Aldric';
  const stance={id:'H001-008',uid:'hold-line-for-shield-charge',name:'Hold the Line',cost:1,speed:'Action'};

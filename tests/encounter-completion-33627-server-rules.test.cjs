@@ -10014,3 +10014,119 @@ test('EN047 authenticated Ironspine draw preserves its roster and one durable vi
   });
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('EN051 authentic Stalkers on the Road binds Fracture and both paid victory rewards',{timeout:60000},async t=>{
+ const scenarios=[
+  {room:'STALKERS-ANCIENT-LOOT',site:'L103',severity:1,fracture:true,roster:['E058'],reward:'loot',firstVisit:true},
+  {room:'STALKERS-CAVERN-GOLD',site:'L106',severity:2,roster:['E058'],reward:'gold'},
+  {room:'STALKERS-FRACTURE-DUO',site:'L104',severity:4,fracture:true,roster:['E058','E058']},
+  {room:'STALKERS-MINER',site:'L103',severity:6,roster:['E058','E058','E057']},
+  {room:'STALKERS-ELITE',site:'L104',severity:7,roster:['E058','E058','E059']},
+  {room:'STALKERS-OFF-TERRAIN',site:'L095',severity:1,error:/No eligible Travel Encounter/},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-stalkers-road-')),port=await freePort(),clients=[];
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const weapon=equipment.find(card=>card.id==='EQ008');
+ const basic=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const effects=regionalEncounterEffects,world=roadblockWorld;
+ const read=async client=>(await client.canonical()).data.game;
+ const battle=game=>Object.values(game[effects.beastRewardKey]||{}).find(row=>row.cardId==='EN051');
+ const ack=(packet,type)=>assert.equal(packet.type,`${type}_ACK`,packet.data.reason);
+ let child;
+ async function join(room,hero,rejoinToken3321){
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return socket;
+ }
+ async function hit(actor,room,enemyId,strike){
+  ack(await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'}),'TURN_COMMAND');
+  const current=await read(actor),target=world.find(current,enemyId).en;
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',
+   eventId:`${room}-paid-${strike}`};
+  const incoming=Math.max(1,basic+weapon.attack+Number(current.inspired)-Math.max(0,target.armor-2));
+  const beforeState=structuredClone(target.enemyState1074||{}),damage=world.damageEnemy(current,target,incoming,attack);
+  assert.ok(damage.damage>0);
+  ack(await actor.rpc('COMBAT_COMMAND',null,{id:attack.eventId,sourceHash1074:world.C.source.sha256,
+   changes:[{enemyId,hpDelta:-damage.damage,remove:damage.defeated===true}],
+   enemyEvents1074:[{enemyId,incoming,afterDamage:damage.damage,beforeState,attack}]}),'COMBAT_COMMAND');
+  return damage.defeated;
+ }
+ try{
+  for(const row of scenarios){
+   const game=roadblockGame({...row,quest:'Q028',event:'WE010',stock:['LT117','LT041','LT001','LT001']});
+   const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN051');
+   game.encDeck=[{...printed,uid:'printed-stalkers-from-stock',fixedSeverity:row.severity}];
+   game.campaign.c3Instability=row.fracture?3:2;
+   effects.setupDeepRoadFractures(game);
+   fs.writeFileSync(path.join(dir,row.room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  child=await start(dir,port,{confirmListeningChild:true});
+  for(const row of scenarios)await t.test(row.room,async()=>{
+   let actor=await join(row.room,'Aldric'),peer=await join(row.room,'Lyra');
+   ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+   const initial=await read(peer),origin={x:0,y:0};
+   const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:row.firstVisit?'First Visit':'Travel',origin});
+   if(row.error){
+    assert.match(draw.data.reason,row.error);
+    assert.deepEqual((await read(peer)).encDeck,initial.encDeck);
+    return;
+   }
+   ack(draw,'EXPLORATION_COMMAND');
+   const pending=draw.data.result.pending;
+   assert.equal(pending.card.uid,'printed-stalkers-from-stock');
+   assert.equal(pending.severity,row.severity);
+   const resolve={id:row.room+'-resolve',encounterSerial33621:pending.encounterSerial33621};
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...resolve,encounterSerial33621:0})).data.reason,/current Stalkers on the Road/);
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...resolve,spawnedEnemies:[{id:'E058'}]})).data.reason,/printed opponents/);
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).type,'EXPLORATION_COMMAND_REJECTED');
+   ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve),'EXPLORATION_COMMAND');
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+   const opened=await read(peer),bound=battle(opened),roster=opened.tiles['0,0'].enemies;
+   assert.deepEqual(roster.map(unit=>unit.workbookId),row.roster);
+   assert.deepEqual(roster.map(unit=>unit.roomEnemyId3301),bound.enemyIds);
+   assert.deepEqual(roster.map(unit=>!!unit.enemyState1074?.fracturedStalkerAttack1070),roster.map((unit,i)=>i===0&&!!row.fracture));
+   assert.equal(bound.card.uid,pending.card.uid);
+   assert.deepEqual(opened.encDiscard,[]);
+   assert.equal(opened.gold,initial.gold);
+   const claim={id:row.room+'-claim',receipt:bound.id,choice:row.reward||'gold',...(row.reward==='loot'?{recipient:'Lyra'}:{})};
+   const pay=(socket,command)=>socket.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',command);
+   assert.match((await pay(actor,claim)).data.reason,/No Encounter reward is ready/);
+   if(!row.reward)return;
+   let defeated=false;
+   for(let strike=1;strike<=3&&!defeated;strike++)defeated=await hit(actor,row.room,bound.enemyIds[0],strike);
+   assert.equal(defeated,true);
+   const ready=await read(peer),file=path.join(dir,row.room+'.json');
+   assert.equal(battle(ready).stage,'ready');
+   assert.deepEqual(battle(ready).defeatedIds,bound.enemyIds);
+   assert.deepEqual(ready.encDiscard,[]);
+   const [offer]=effects.beastRewardOffers(ready,'Aldric');
+   assert.equal(offer.gold,25);assert.equal(offer.loot,true);
+   assert.deepEqual(offer.recipients,['Aldric','Lyra']);
+   assert.match((await pay(peer,claim)).data.reason,/No Encounter reward is ready/);
+   assert.match((await pay(actor,{...claim,choice:'loot',recipient:'Rowan'})).data.reason,/available source-matched Loot card/);
+   if(row.reward==='loot'){
+    const rollback=file+'.tmp';fs.mkdirSync(rollback);
+    try{
+     assert.match((await pay(actor,claim)).data.reason,/Stalkers on the Road reward could not be saved/);
+     assert.deepEqual(battle(await read(peer)),battle(ready));
+     assert.deepEqual((await read(peer)).inventory,ready.inventory);
+    }finally{fs.rmdirSync(rollback);}
+   }
+   ack(await pay(actor,claim),'MECHANICS_COMMAND');
+   assert.equal((await pay(actor,claim)).data.duplicate,true);
+   assert.match((await pay(actor,{...claim,choice:row.reward==='gold'?'loot':'gold'})).data.reason,/different Encounter reward choice/);
+   function verify(state){
+    assert.equal(battle(state).stage,'resolved');
+    assert.deepEqual(state.encDiscard.map(card=>card.uid),[pending.card.uid]);
+    assert.equal(state.gold,initial.gold+(row.reward==='gold'?25:0));
+    assert.deepEqual(state.lootDeck,row.reward==='loot'?['LT117','LT041','LT001']:initial.lootDeck);
+    if(row.reward==='loot')assert.equal(state.inventory.Lyra.find(item=>item.id==='LT001')?.qty,1);
+   }
+   for(const game of [await read(actor),await read(peer),JSON.parse(fs.readFileSync(file,'utf8')).state.game])verify(game);
+   const token=(await peer.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+   peer.close();peer=await join(row.room,'Lyra',token);
+   verify(await read(peer));
+  });
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});

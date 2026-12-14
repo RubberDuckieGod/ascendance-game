@@ -1446,3 +1446,134 @@ for(const [severity,hosted] of [[2,false],[1,true]]){
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });
 }
+
+function stalkersRoadView(game=g){
+ const battle=Object.values(game.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN051');
+ return {hero:ascEnemyWorld1074.key(game.hero),round:game.round,actions:game.actions,gold:game.gold,
+  road:ascEncounterEffects1070.hazardsAt(game,'1,0').map(token=>token.kind),
+  enemies:ascEnemyWorld1074.all(game,false).map(({key,en})=>({key,id:enemyId322(en),hp:en.hp,
+   uid:en.roomEnemyId3301,fracture:!!en.enemyState1074?.fracturedStalkerAttack1070})),
+  attacks:game.adventureLog.filter(line=>typeof line==='string'&&line.includes('ENEMY ATTACK — Deep Road Stalker')),
+  stock:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),loot:game.lootDeck,
+  lyraLoot:game.inventory.Lyra?.filter(item=>item.id==='LT001').map(item=>item.qty)||[],
+  battle:battle?{stage:battle.stage,copy:battle.card?.uid??null,remaining:battle.enemyIds,
+   defeated:battle.defeatedIds,reward:battle.reward??null}:null};
+}
+for(const [hosted,fracture] of [[false,true],[true,false],[true,true]])gameTest(
+ `EN051 paid Stalkers on the Road ${fracture?(hosted?'hosted Fracture first Attack':'solo Fracture first Attack'):'hosted Loot after victory'}`,
+ async({browser,server},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const pages=await Promise.all(contexts.map(ctx=>ctx.newPage())),[actor,peer]=pages;
+ const room='PAIDSTALKERS'+Date.now()+Math.floor(Math.random()*100000),errors=[];
+ const file=path.join(server.dir,room+'.json'),name='Stalkers on the Road';
+ const row={id:'EN051',name,quest:'Q028',event:'WE010',origin:'L106',site:'L103',
+  remaining:['EN050'],earlier:'EN054',instability:fracture?3:2};
+ for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+ const read=page=>page.evaluate(stalkersRoadView);
+ const dismissArrival=async()=>{
+  const feature=actor.locator('dialog#firstVisitDialog1061[open]');
+  if(await feature.isVisible())await feature.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+ };
+ try{
+  await Promise.all(pages.map(page=>open(page,server)));
+  await actor.evaluate(prepareOmenTravel,{row,severity:2,hosted});
+  const initial=await actor.evaluate(({hosted,fracture})=>{
+   g.gold=37;g.lootDeck=['LT117','LT041','LT001','LT001'];
+   g.heroHand=[];g.heroDeck=[];g.heroDiscard=[];g.conditions=['Inspired'];
+   g.lyraHand=[];g.lyraDeck=[];g.lyraDiscard=[];g.lyra.conditions=[];
+   g.hp=g.maxHp=20;
+   if(!fracture){
+    g.inventory.Lyra=g.inventory.Lyra.filter(item=>item.id!=='LT001');
+    const stock=Object.values(g.equipmentDecks).find(deck=>deck.includes('EQ008'));
+    if(!stock)throw Error('Missing the physical Dragonsteel Longsword.');
+    stock.splice(stock.indexOf('EQ008'),1);
+    addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+    g.equipped.Aldric.Weapon='EQ008';
+   }
+   if(!hosted)g.partyHeroes=['Aldric'];
+   ascEncounterEffects1070.setupDeepRoadFractures(g,{authoritative:true});
+   ascEncounterEffects1070.revealDeepRoadFracture(g,'1,0');
+   render();
+   return serializableGameState();
+  },{hosted,fracture});
+  if(hosted){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  }
+  await dismissArrival();
+  const before=await read(actor);
+  expect(before).toMatchObject({hero:'0,0',actions:3,gold:37,enemies:[],
+   road:fracture?['fracture']:[],stock:['paid-omen-target','omen-stock-EN050'],spent:['omen-prior-discard']});
+  await actor.locator('.tile[data-key="1,0"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText(name);
+  await expect(actor.locator('#severity')).toContainText('2 (Fixed');
+  await expect.poll(()=>read(actor)).toMatchObject({hero:'1,0',actions:fracture?1:2,stock:['omen-stock-EN050']});
+  await resolve(actor);
+  const expected={hero:'1,0',gold:37,road:before.road,stock:['omen-stock-EN050'],spent:before.spent,
+   enemies:[{key:'1,0',id:'E058',hp:10,uid:expect.any(String),fracture}],
+   battle:{stage:'combat',copy:'paid-omen-target',remaining:[expect.any(String)],defeated:[],reward:null}};
+  for(const page of pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const bound=await read(actor);
+  expect(bound.battle.remaining).toEqual([bound.enemies[0].uid]);
+  await expect(actor.locator('dialog#firstVisitDialog1061[open]')).toBeVisible();
+  await dismissArrival();
+  const reward=actor.locator('#beastEncounterReward1061');
+  await expect(reward).toBeHidden();
+  if(fracture){
+   const after=[],disk=[];
+   for(const round of [before.round,before.round+1]){
+    if(hosted)await claim(actor);
+    await expect(actor.locator('#pass32521')).toBeEnabled();
+    await actor.locator('#pass32521').click();
+    if(hosted){
+     await peer.locator('#startTurn33618').click();
+     await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
+     await peer.locator('#pass32521').click();
+    }
+    const decline=actor.locator('#declineReaction');
+    await expect.poll(async()=>await decline.isVisible()||(await read(actor)).round===round+1).toBe(true);
+    if(await decline.isVisible())await decline.click();
+    await expect.poll(()=>read(actor)).toMatchObject({round:round+1,enemies:[{id:'E058',uid:bound.enemies[0].uid,fracture:false}]});
+    const last=await read(actor);
+    expect(last.attacks[0]).toMatch(new RegExp('Enemy Attack '+(round===before.round?6:5)+' ·'));
+    after.push(last);
+    if(hosted){
+     const roundProof={round:last.round,enemies:last.enemies,attacks:last.attacks,battle:last.battle};
+     await expect.poll(()=>read(peer)).toMatchObject(roundProof);
+     const saved=await actor.evaluate(stalkersRoadView,JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+     expect(saved).toMatchObject(roundProof);
+     disk.push(saved);
+     if(round===before.round){
+      await open(peer,server);await join(peer,room,'Lyra');
+      await expect.poll(()=>read(peer)).toMatchObject(roundProof);
+     }
+    }
+   }
+   await info.attach('en051-actual-fracture-first-attack',{contentType:'application/json',body:JSON.stringify({before,bound,after,disk})});
+  }else{
+   const pay=async()=>{
+    const old=await read(actor);
+    await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+    const weapon=actor.getByRole('dialog',{name:/Dragonsteel Longsword/});
+    await expect.poll(async()=>await weapon.isVisible()||(await read(actor)).actions===old.actions-1).toBe(true);
+    if(await weapon.isVisible())await weapon.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+    await expect.poll(async()=>{const latest=await read(actor);return (latest.enemies[0]?.hp||0)<old.enemies[0].hp}).toBe(true);
+   };
+   await pay();if((await read(actor)).enemies.length)await pay();
+   await expect(reward).toContainText('Stalkers on the Road reward');
+   await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+   const victory=await read(actor);
+   expect(victory.battle).toMatchObject({stage:'ready',copy:'paid-omen-target',defeated:bound.battle.remaining});
+   await reward.getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+   await encounterPicker(actor,name).getByRole('button',{name:/Lyra Nightshade/}).click();
+   const finish={gold:37,loot:['LT117','LT041','LT001'],lyraLoot:[1],spent:[...before.spent,'paid-omen-target'],
+    battle:{stage:'resolved',copy:null,reward:{choice:'loot',gold:0,lootIds:['LT001'],recipient:'Lyra'}}};
+   for(const page of pages)await expect.poll(()=>read(page)).toMatchObject(finish);
+   expect(await actor.evaluate(stalkersRoadView,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toMatchObject(finish);
+   await open(peer,server);await join(peer,room,'Lyra');
+   await expect.poll(()=>read(peer)).toMatchObject(finish);
+   await info.attach('en051-paid-defeat-and-loot',{contentType:'application/json',body:JSON.stringify({before,bound,victory,after:await read(peer)})});
+  }
+  expect(errors).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(ctx=>ctx.close()))}
+});

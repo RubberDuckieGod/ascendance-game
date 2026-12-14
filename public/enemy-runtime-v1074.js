@@ -1800,6 +1800,7 @@ async function resolveAttack(en,target,meta={}){
   const atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus));
   const out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));
   if(!out.error){
+   delete en.enemyState1074?.fracturedStalkerAttack1070;
    settleCloseGuardAttack1061(gg,en);
    log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));
    lavaVentAfterEnemyAttack(gg,en);
@@ -7029,15 +7030,26 @@ function drivingAssaultContext1061(){
  return {turnHero:online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero(),
   pending:!!(pLoc||pSearch||pEnc||immediatePending||maulChoice()||window.ascHealingSummonsRules33627?.hasPending(game,h))};
 }
-function takeDrivingAssaultTempo1061(enemy,cardUid){
+function takeAldricCardMoveTempo1061(enemy){
  const game=G(),frame=heroAttack;
- if(frame?.attackerId!=='Aldric'||frame.equipmentCard1061!=='H001-005'||!frame.equipmentMelee1061||
-    frame.drivingAssaultCard1061?.cardUid!==cardUid||frame.targetUid!==W.uid(game,enemy)||
-    !drivingAttackReady1061(enemy,cardUid))return 0;
- if(!W.starterAttackBonuses(game,'Aldric',enemy,{...frame,melee:true}).includes('EQ143'))return 0;
+ if(frame?.attackerId!=='Aldric'||!frame.equipmentMelee1061||frame.targetUid!==W.uid(game,enemy)||
+    !W.starterAttackBonuses(game,'Aldric',enemy,{...frame,melee:true}).includes('EQ143'))return 0;
  W.recordStarterAttackBonuses(game,'Aldric',['EQ143'],frame.eventId);
  log(W.starterAttackMessages.EQ143);
  return 1;
+}
+function takeDrivingAssaultTempo1061(enemy,cardUid){
+ const frame=heroAttack;
+ if(frame?.equipmentCard1061!=='H001-005'||frame.drivingAssaultCard1061?.cardUid!==cardUid||
+    !drivingAttackReady1061(enemy,cardUid))return 0;
+ return takeAldricCardMoveTempo1061(enemy);
+}
+function takeShieldChargeTempo1061(enemy,card){
+ const game=G(),frame=heroAttack;
+ if(card?.id!=='H001-006'||!card.uid||frame?.shieldChargeCardUid1061!==card.uid||
+    !cardHand('Aldric').some(held=>held.id===card.id&&held.uid===card.uid)||
+    W.find(game,enemy,false)?.key!==W.key(S.position(game,'Aldric')))return 0;
+ return takeAldricCardMoveTempo1061(enemy);
 }
 function drivingAttackReady1061(enemy,cardUid){
  const game=G(),rules=globalThis.ascAldricDrivingAssault1061,stage=rules?.current(game);
@@ -7450,7 +7462,7 @@ window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepin
  ownsStormcleaverCounter1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q012BannerDestroyed,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,takeDrivingAssaultTempo1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,canDeferArcaneMissile1061,queueArcaneMissileChoice1061,reserveArcaneMissile1061,arcaneMissileRoomPending1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q012BannerDestroyed,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,takeDrivingAssaultTempo1061,takeShieldChargeTempo1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,canDeferArcaneMissile1061,queueArcaneMissileChoice1061,reserveArcaneMissile1061,arcaneMissileRoomPending1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,
  handlesStormBowChainShot1061:hero=>[basicWandCapture1061,basicWandPending1061].some(
   capture=>capture?.game===G()&&capture.hero===hero&&!!(capture.followUp.stormBowBasic1061||capture.followUp.stormBowCard1061)),

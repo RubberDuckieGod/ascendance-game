@@ -321,6 +321,7 @@
   if(id==='E051'&&local.some(e=>eid(e)==='E051'))add(1,'PackHunger');
   if(id==='E052'&&moved>0)add(1,'CrushingLunge');
   if(id==='E057'&&targetIsHero&&allPieces(c).some(x=>String(x.key)===String(target.key)&&/cave.?in|fracture/i.test(x.kind)))add(1,'MiningSwing');
+  if(id==='E058'&&s.fracturedStalkerAttack1070)add(1,'BrokenDeepsFracture');
   if(id==='E058'&&!used(c,'FromTheDark',encounter(c))){if(s.beganUnengaged)add(1,'FromTheDark');receipt(p,'FromTheDark',encounter(c))}
   if(id==='E065'&&target&&(target.discardedThisRound===true||String(target.discardedRound)===round(c)))add(1,'EchoOfFailure');
   if(id==='E069'&&local.some(e=>eid(e)==='E069'))add(1,'Swarm');
@@ -508,7 +509,10 @@
   if(id==='E026'&&damageDone>0)leave('FlybyAttack',{ignoreEngagement:true});
   if(id==='E045'&&!p.state.specialStepUsed){leave('VeilStep',{ignoreEngagement:true,ignoreTerrain:true,specialStep:true});if(p.effects.length)p.state.specialStepUsed=true}
   if(id==='E053')leave('CutAndRun');
-  if(id==='E058'&&!local.length)leave('SlipAway');
+  if(id==='E058'){
+   delete p.state.fracturedStalkerAttack1070;
+   if(!local.length)leave('SlipAway');
+  }
   if(id==='E073'&&!here(c,heroes(c)).length)leave('FadeToGreen');
   if(id==='E089'&&!here(c,heroes(c)).length&&terrain(c,c.enemy.key,/coast|sea/))leave('Submerge');
   if(id==='E052'&&target&&num(c.attack?.beforeArmor)>=4&&permits(c,'CaveIn'))emit(p,c,'Stonebreaker','piece',{kind:'CaveIn',key:target.key,duration:'encounter'});
