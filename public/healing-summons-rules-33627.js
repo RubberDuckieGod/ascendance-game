@@ -2481,7 +2481,7 @@ function advanceAbilityMove(g,h,tileKey,args,context,ability,move=abilityMoves(g
   return {error:'Choose the Foggy Meadow entry effect before moving.'};
  return {...perfectFinaleHop(g,h,null,move,args,context,{ability}),cost:move.cost};
 }
-const stormBladesMoves=abilityMoves;
+function stormBladesMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true,caveInMove:true})}
 function stormBladesAdvance(g,h,tileKey,context={}){
  const move=stormBladesMoves(g,h).find(row=>row.key===tileKey);
  if(!move)return {error:'Storm of Blades needs a legal connected Move.'};

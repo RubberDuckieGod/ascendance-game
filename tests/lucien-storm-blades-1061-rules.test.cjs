@@ -50,6 +50,33 @@ test('Storm of Blades spends only a real Difficult Terrain surcharge and refuses
  assert.equal(g.heroRuntimeStates.Lucien.actions,0);
  assert.equal(W.key(W.pos(g,'Lucien')),'1,0');
 });
+for(const independentTerrain of [false,true])
+test(`SD058 Storm of Blades pays and clears Rubble ${independentTerrain?'with independent terrain':'shared with Weak Supports'}`,()=>{
+ const g=setup(),origin=g.tiles['0,0'],unit=g.heroRuntimeStates.Lucien;
+ g.campaign.currentQuest='Q009';
+ Object.assign(origin,{id:'L018',name:'Abandoned Mine',terrain:'Mine',rubbleSearch:true,rubble1058:1,
+  rubbleIntroducedDifficultTerrain1058:!independentTerrain,traits:['Underground','Mine','Difficult Terrain'],enemies:[]});
+ Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave'});
+ unit.actions=Number(independentTerrain);
+ assert.match(strike(g,'second').error,/different legal Enemy/);
+ assert.equal(unit.actions,Number(independentTerrain));
+ assert.equal(W.key(W.pos(g,'Lucien')),'0,0');
+ assert.equal(origin.rubbleSearch,true);
+ assert.equal(Rules.receipt(g),null);
+
+ unit.actions++;
+ const moved=strike(g,'second');
+ assert.equal(moved.cost,independentTerrain?2:1);
+ assert.equal(unit.actions,0);
+ assert.equal(W.key(W.pos(g,'Lucien')),'1,0');
+ assert.ok(moved.attack.damage>0);
+ assert.deepEqual(Rules.receipt(g).attacks.map(attack=>attack.targetId),['second']);
+ assert.equal(origin.rubbleSearch,undefined);
+ assert.equal(origin.rubble1058,undefined);
+ assert.equal(origin.rubbleIntroducedDifficultTerrain1058,undefined);
+ assert.deepEqual(origin.traits,independentTerrain?['Underground','Mine','Difficult Terrain']:['Underground','Mine']);
+});
+
 test('Storm of Blades preserves an active choice and declining consumes the completed use only once',()=>{
  const g=setup();
  assert.equal(Rules.resolve(g,'Aldric',{choice:'strike'},turn).error.includes('Level 15'),true);

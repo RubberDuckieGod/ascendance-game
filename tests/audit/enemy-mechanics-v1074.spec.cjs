@@ -21286,3 +21286,119 @@ test(`SD058 ${hosted?'hosted':'solo'} Perfect Finale clears Cave-In on its ${dep
   await info.attach('sd058-perfect-finale-rubble',{body:JSON.stringify({hosted,departure,before,first,after:await measure(owner)}),contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const {hosted,prepared} of [{hosted:false,prepared:false},{hosted:false,prepared:true},{hosted:true,prepared:true}])
+test(`SD043 ${hosted?'hosted':'solo'} Q063 Solar Seal Cinder Seer Attack ${prepared?'prepared':'control'}`,async({browser},info)=>{
+ const defender='Rowan',payer='Lyra',obelisk='0,-1',tomb='0,1',uid='fallen-obelisk-prepared-position-copy',seal='L215#2';
+ // A progressed two-Hero quest: the earlier Seals and ordinary foes are gone.
+ // Lyra kept Stealth from an earlier Shadowstep into the Tomb and can still interact.
+ const room=await setup(browser,{quest:'Q063',party:[defender,payer],actor:defender,turnActions:{[payer]:3},
+  heroes:{[defender]:{key:obelisk,hp:30,maxHp:30},[payer]:{key:tomb,conditions:['Stealth'],stealth:true}},
+  keepStartingEquipment:defender,cards:{[defender]:[],[payer]:[]},searchCard:'SD043',searchCardUid:uid,
+  tiles:{[obelisk]:{id:'L210',name:'Fallen Obelisk',terrain:'Ruins',type:'Obelisk Ruin',traits:['Sunscar','Obelisk'],
+   edges:{S:1},revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1},
+   '0,0':{id:'L214',name:'Whispering Dunes',terrain:'Desert',edges:{N:1,S:1},revealed:true},
+   [tomb]:{id:'L215',name:'Tomb of Kings',terrain:'Ruins',edges:{N:1},revealed:true,searchLimit:0}},
+  enemies:[{id:'E115',key:tomb}],questState:{activeEvent:'WE021',questStatus:{Q063:'Available'},
+   c56Quest:{id:'Q063',resolved:false,counters:{},flags:{revealed:{L210:true,L214:true,L215:true},optional:{}},objectives:{
+    'L215#0':{loc:'L215',hp:0,max:2},'L215#1':{loc:'L215',hp:0,max:2},[seal]:{loc:'L215',hp:1,max:2},
+   }}}},hosted);
+ const [searcher,actor=searcher]=room.pages;
+ const read=page=>page.evaluate(({defender,payer,obelisk,seal,hosted})=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,unit=S.body(g,defender);
+  const boss=W.all(g).find(row=>enemyId322(row.en)==='E115');
+  return {round:g.round,defenderHp:unit.hp,payerHp:S.body(g,payer).hp,payerActions:heroActionCount(payer),
+   armor:heroArmorValue(defender),positions:[heroPos(defender),heroPos(payer)],
+   targetable:[defender,payer].map(hero=>S.canEnemyTarget(g,hero)),distance:distance(0,1,0,-1),
+   seal:g.campaign.c56Quest.objectives[seal].hp,boss:{key:boss.key,hp:boss.en.hp,range:boss.en.range},
+   paid:W.finalObjectiveAttackReceipt(g)??null,
+   pending:W.state(g).pending.filter(W.isFinalObjectiveAttack).length,
+   receipt:S.preparedPositionReceipt(g,obelisk),stock:g.searchDeck.map(card=>card.uid),
+   discard:(g.partySearchDiscard1058||[]).map(card=>card.uid),count:g.tiles[obelisk].searchCount,
+   attacks:g.adventureLog.filter(line=>line.includes(hosted?'ENEMY ATTACK — Cinder Seer':'Q063 final Solar Seal: Cinder Seer')&&
+    /d6 \d+| rolls \d+/.test(line))};
+ },{defender,payer,obelisk,seal,hosted});
+ try{
+  const before=await read(searcher);
+  expect(before).toMatchObject({seal:1,defenderHp:30,payerActions:3,armor:2,targetable:[true,false],distance:2,
+   positions:[{x:0,y:-1},{x:0,y:1}],boss:{key:tomb,hp:30,range:2},paid:null,pending:0,
+   receipt:null,stock:[uid],discard:[],count:0,attacks:[]});
+  if(prepared){
+   await searcher.locator('#search').click();
+   await searcher.waitForFunction(copy=>pSearch?.card?.uid===copy,uid);
+   await searcher.locator('#resolveSearch').click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round:before.round,defenderHp:30,
+    receipt:{round:before.round,used:[]},stock:[],discard:[uid],count:1});
+  }
+  if(hosted){
+   await searcher.locator('#pass32521').click();
+   await actor.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero&&ascRoomTurn33618.state()?.passed?.Rowan);
+   await actor.locator('#startTurn33618').click();
+   await actor.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,payer);
+  }else{
+   await actor.evaluate(hero=>{switchHero(hero);Math.random=()=>0.55},payer);
+  }
+  await actor.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect.poll(()=>read(actor)).toMatchObject({round:before.round,seal:0,payerActions:2,pending:0,attacks:[expect.any(String)]});
+  const final=await read(actor),[line]=final.attacks;
+  const hit=line.match(hosted?/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/:
+   /rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage/);
+  expect(hit).toBeTruthy();
+  expect(line).toContain('Rowan');
+  const [die,attack,armor,damage]=hit.slice(1).map(Number);
+  expect(attack).toBe(6);
+  expect(armor).toBe(before.armor+Number(prepared));
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  if(hosted)expect(final.paid).toMatchObject({hero:payer,result:{cost:1,sealId:seal,tileKey:tomb}});
+  const expected={...before,seal:0,payerActions:2,defenderHp:before.defenderHp-damage,paid:final.paid,attacks:[line],
+   receipt:prepared?{scope:final.receipt.scope,round:before.round,used:[defender]}:null,
+   stock:prepared?[]:[uid],discard:prepared?[uid]:[],count:Number(prepared)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await info.attach('sd043-q063-cinder-seer-native',{contentType:'application/json',
+   body:JSON.stringify({hosted,prepared,before,after:await read(actor),die,attack,armor,damage})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`SD058 ${hosted?'hosted':'solo'} Storm of Blades clears shared Cave-In on its named Attack move`,async({browser},info)=>{
+ const hero='Lucien',mine='0,0',cavern='1,0',enemyName='Cavern Raider';
+ const room=await setup(browser,{quest:'Q009',party:[hero,'Mira'],actor:hero,turnActions:{[hero]:1},
+  heroLevels:{[hero]:15},heroXp:{[hero]:11900},heroes:{Mira:{key:'-2,0'}},spentSearchCard:'SD058',
+  tiles:{[mine]:{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,searchLimit:1,searchCount:1,edges:{E:true}},
+  [cavern]:{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],edges:{W:true}}},
+  enemies:[{id:'E001',key:cavern,patch:{name:enemyName,hp:50,max:50,armor:0}}]},hosted);
+ const [owner,peer]=room.pages,button=owner.locator('#heroAbilities3360 [data-lv3360="15"]');
+ const dialog=page=>page.getByRole('dialog',{name:'Storm of Blades — choose an Enemy',exact:true});
+ const measure=page=>page.evaluate(({hero,mine,cavern})=>{
+  const unit=runtimeHeroState(hero),tile=g.tiles[mine],victim=g.tiles[cavern].enemies[0];
+  return {x:unit.x,actions:heroActionCount(hero),hp:victim.hp,traits:tile.traits,
+   rubble:[tile.rubbleSearch??null,tile.rubble1058??null,tile.rubbleIntroducedDifficultTerrain1058??null],
+   attacks:(ascLucienStorm1061.receipt(g)?.attacks||[]).map(({tileKey,damage})=>({tileKey,damage})),
+   search:[g.searchDeck,g.partySearchDiscard1058].map(cards=>(cards||[]).filter(card=>card.id==='SD058').length)};
+ },{hero,mine,cavern});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>measure(page)).toEqual(expected);
+ };
+ try{
+  const before=await measure(owner);
+  expect(before).toEqual({x:0,actions:1,hp:50,traits:['Underground','Mine','Difficult Terrain'],
+   rubble:[true,1,true],attacks:[],search:[0,1]});
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+  if(peer)await expect(dialog(peer)).toHaveCount(0);
+  await dialog(owner).getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await button.evaluate(element=>element.click());
+  await dialog(owner).getByRole('button',{name:new RegExp(enemyName)}).click();
+  await expect.poll(async()=>(await measure(owner)).attacks.length).toBe(1);
+  const after=await measure(owner),[{damage,tileKey}]=after.attacks;
+  expect(damage).toBeGreaterThan(0);
+  expect(tileKey).toBe(cavern);
+  await check({...before,x:1,actions:0,hp:50-damage,traits:['Underground','Mine'],rubble:[null,null,null],attacks:[{tileKey,damage}]});
+  await reload(room,0,{claimTurn:false});
+  await check(after);
+  await info.attach('sd058-storm-blades-rubble',{body:JSON.stringify({hosted,before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
