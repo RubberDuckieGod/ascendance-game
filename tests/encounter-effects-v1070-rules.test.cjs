@@ -17,12 +17,90 @@ function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<8
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN054'||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||card.id==='EN054'||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('EN036 four Sewer Stalker bands bind real enemies, check only the first phase, and award one physical Loot',()=>{
+ const sewer=card('EN036'),merchant=require('../public/merchant-terrain-rules-33627.js');
+ assert.equal(merchant.eligibleEncounterIndex([sewer],{terrain:'Underground'}),0);
+ assert.equal(merchant.eligibleEncounterIndex([sewer],{terrain:'Urban',traits:['Sewer']}),0);
+ assert.equal(merchant.eligibleEncounterIndex([sewer],{terrain:'Road'}),-1);
+ assert.equal(merchant.terrainTravelWorldModifier({campaign:{activeEvent:'WE007'}},{terrain:'Underground'}),1);
+ assert.equal(merchant.terrainTravelWorldModifier({campaign:{activeEvent:'WE007'}},{terrain:'Urban',traits:['Sewer']}),0);
+ const rows=[['E039'],['E039','E039'],['E039','E039','E035'],['E039','E039','E039','E036']];
+ for(const [index,roster] of rows.entries()){
+  const severity=index*2+1,base=fixture(sewer),uid='physical-sewer-stalker';
+  Object.assign(base.tiles['0,0'],{id:'L076',name:'Sewer Junction',terrain:'Underground',traits:['Sewer'],revealed:true});
+  Object.assign(base.heroRuntimeStates.Rowan,{x:1,conditions:[]});
+  base.lootDeck=[{id:'LT001',qty:2},'LT161','LT157'];
+  base.inventory.Rowan=[{kind:'loot',id:'LT001',qty:3}];
+  const p=pending({...sewer,uid},severity),run=E.resolve(base,p,{},env);
+  assert.ok(run.game,run.error);
+  const game=run.game,row=Object.values(game.printedHazardCombat1070)[0];
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),roster);
+  assert.deepEqual(row.enemyIds,run.result.spawned.map(spawned=>spawned.roomEnemyId));
+  assert.equal(row.card.uid,uid);assert.equal(game.encDiscard.length,0);
+  const ambient=env.makeEnemy('E039');ambient.roomEnemyId3301='ambient-stalker';
+  game.tiles['1,0'].enemies.push(ambient);
+  if(severity===7){
+   S.body(game,'Aldric').conditions.push('Poisoned');
+   S.recordApplication(S.body(game,'Aldric'),'Poisoned',{round:1,source:'Filth Bite',duration:'Until the end of the next turn.'});
+  }
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+  assert.equal(row.poisonCheck,undefined);
+  assert.deepEqual(E.settleHazardCombat(game,{completedRound:1}),[]);
+  assert.equal(S.has(S.body(game,'Rowan'),'Poisoned'),false);
+  assert.equal(S.has(S.body(game,'Aldric'),'Poisoned'),severity===7);
+  if(severity===7){
+   assert.deepEqual(row.poisonCheck,{round:1,poisoned:['Aldric']});
+   assert.ok(S.body(game,'Aldric').statusDurations33628.Poisoned.sources.some(source=>
+    source.source===row.id&&source.duration==='Until removed.'));
+   S.remove(S.body(game,'Aldric'),'Poisoned');
+   E.settleHazardCombat(game,{completedRound:1});
+   E.settleHazardCombat(game,{completedRound:2});
+   assert.equal(S.has(S.body(game,'Aldric'),'Poisoned'),false);
+  }else assert.equal(row.poisonCheck,undefined);
+
+  const departed=structuredClone(game);
+  departed.tiles['0,0'].enemies=[];
+  assert.equal(E.settleHazardCombat(departed)[0].itemId,undefined);
+  assert.deepEqual(departed.lootDeck,base.lootDeck);
+  E.recordEncounterDefeats(game,row.enemyIds.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));
+  game.tiles['0,0'].enemies=[];
+  assert.deepEqual(E.settleHazardCombat(game,{random:()=>0})[0].lootIds,['LT001']);
+  assert.deepEqual(game.lootDeck,[{id:'LT001',qty:1},'LT161','LT157']);
+  assert.equal(game.inventory.Aldric.find(item=>item.id==='LT001').qty,3);
+  assert.deepEqual(game.encDiscard.map(card=>card.uid),[uid]);
+  assert.equal(game.tiles['1,0'].enemies[0].roomEnemyId3301,'ambient-stalker');
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+ }
+});
+
+test('EN036 party scaling adjusts only the unambiguous Stalker bodies and protects the Elite Agent',()=>{
+ const sewer=card('EN036'),g=fixture(sewer);
+ Object.assign(g.tiles['0,0'],{id:'L076',name:'Sewer Junction',terrain:'Underground',revealed:true});
+ g.lyra={hp:8,x:0,y:0,conditions:[]};
+ g.heroRuntimeStates.Elara={hp:8,x:0,y:0,conditions:[]};
+ const heroes=['Aldric','Rowan','Lyra','Elara'];
+ for(const count of [1,2,3,4]){
+  g.partyHeroes=heroes.slice(0,count);
+  for(const severity of [1,3,7]){
+   const p=pending(sewer,severity),out=E.resolve(g,p,{},env);
+   assert.ok(out.game,out.error);
+   const names=out.game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId);
+   const printed=severity===1?1:severity===3?2:3;
+   const expected=Math.max(1,printed+count-2);
+   assert.equal(names.filter(id=>id==='E039').length,expected);
+   assert.equal(names.filter(id=>id==='E036').length,Number(severity===7));
+  }
+  const mixed=pending(sewer,5);
+  assert.equal(E.supports(mixed,g),count===2);
+ }
+});
+
 for(const severity of [5,6])test(`EN037 Severity ${severity} accepts each Hero’s eligible Loot and does not resolve its use`,()=>{
  const flooded=card('EN037'),g=fixture(flooded),p=pending(flooded,severity);
  g.tiles['0,0'].terrain='Underground';

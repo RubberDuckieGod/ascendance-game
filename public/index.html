@@ -3996,7 +3996,7 @@ function encounterSeverityResolution(source,origin={},card=null){
  let explicit=origin.fixedSeverity??origin.severity??card?.fixedSeverity??card?.severity,
      fixed=normalizeFixedEncounterSeverity(explicit);
  if(fixed!==null){return {mode:'fixed',severity:fixed,baseRoll:null,modifier:0,label:`Fixed Severity ${explicit}`}}
- const terrain=['EN035','EN037','EN040'].includes(card?.id)&&window.ascMerchantTerrainRules33627;
+ const terrain=['EN035','EN036','EN037','EN040'].includes(card?.id)&&window.ascMerchantTerrainRules33627;
  const stonebrookTravel=['EN002','EN008','EN009','EN017','EN030'].includes(card?.id)&&window.ascEncounterDeckRules33624;
  const modifier=terrain?terrain.terrainTravelWorldModifier(g,g.tiles[key(origin.x,origin.y)]):
   stonebrookTravel?stonebrookTravel.abandonedCampWorldRoll(g):worldEncounterSeverityModifier();

@@ -16626,6 +16626,91 @@ function ordinaryRoadblockView(game){
    .map(({source,detail,delta})=>({source,detail,delta}))};
 }
 
+for(const hosted of [false,true])for(const poison of [false,true])test(`EN036 ${hosted?'hosted':'solo'} native Sewer Stalker ${poison?'checks Poisoned after the first Enemy Phase':'assigns one physical Loot after a paid victory'}`,async({browser},info)=>{
+ const ownerHero='Aldric',other='Lyra',severity=poison?7:1,uid='native-Sewer-Stalker-'+severity;
+ const room=await setup(browser,{
+  quest:'Q019',party:[ownerHero,other],actor:ownerHero,turnActions:{Aldric:3,Lyra:1},
+  heroes:{Aldric:{conditions:poison?['Hidden']:[]},Lyra:{key:'0,0'}},
+  questState:{activeEvent:'WE007',questStatus:{Q019:'Available'}},
+  equipped:{Aldric:{Weapon:'EQ119'}},encounterCard:'EN036',encounterFixedSeverity:severity,encounterCopyUid:uid,lootStock:['LT001'],
+  tiles:{
+   '0,0':{id:'L078',name:'Smuggler Tunnel',terrain:'Underground',traits:['Underground','Tunnel'],edges:{W:false,E:true}},
+   '1,0':{id:'L076',name:'Sewer Junction',terrain:'Underground',traits:['Underground','Sewer'],keywords:['Difficult Terrain','Dark'],
+    edges:{W:true,E:false},enc:true,encounterLevel:2,visited:false,revealed:true,revealResolved:true,
+    firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  },
+ },hosted);
+ const [owner,peer=owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,row=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN036');
+  const heroes=Object.fromEntries(['Aldric','Lyra'].map(hero=>{
+   const unit=S.body(g,hero);
+   const items=(g.inventory[hero]||[]).filter(item=>item.id==='LT001').reduce((sum,item)=>sum+item.qty,0);
+   return [hero,{hp:unit.hp,key:W.key(S.position(g,hero)),conditions:(unit.conditions||[]).map(S.name),
+    poison:unit.statusDurations33628?.Poisoned??null,canTarget:S.canEnemyTarget(g,hero),items}];
+  }));
+  const pending=pEnc?.card?.id==='EN036'?{uid:pEnc.card.uid,source:pEnc.source,severity:pEnc.severity??pEnc.roll,
+   modifier:pEnc.worldModifier}:null;
+  return {gold:g.gold,round:g.round,actions:heroActionCount('Aldric'),pending,heroes,
+   enemies:g.tiles['1,0'].enemies.map(enemy=>({id:W.enemyId(enemy),uid:enemy.roomEnemyId3301,hp:enemy.hp})),
+   held:row&&{stage:row.stage,uid:row.card?.uid??null,enemyIds:row.enemyIds,poisonCheck:row.poisonCheck??null,
+    reservedLoot:row.reservedLoot??null,reward:row.reward??null},
+   deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),loot:g.lootDeck};
+ });
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+ };
+ try{
+  await trackIncomingArmor(room,ownerHero);
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,pending:null,enemies:[],deck:[uid],discard:[],loot:['LT001'],
+   heroes:{Aldric:{key:'0,0',canTarget:!poison,items:0},Lyra:{key:'0,0',items:0}}});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,pending:{uid,source:'First Visit',severity,modifier:0},discard:[],
+   heroes:{Aldric:{key:'1,0'},Lyra:{key:'0,0'}}});
+  await owner.locator('#resolveEnc').click();
+  await check({pending:null,deck:[],discard:[],loot:['LT001'],held:{stage:'combat',uid,poisonCheck:null,reservedLoot:null}});
+  const opened=await read(owner);
+  expect(opened.enemies.map(enemy=>enemy.id)).toEqual(poison?['E039','E039','E039','E036']:['E039']);
+  expect(opened.held.enemyIds).toEqual(opened.enemies.map(enemy=>enemy.uid));
+  let settled;
+  if(poison){
+   const round=await finishRound(room);
+   expect(await owner.evaluate(()=>enemyAudit1074.attacks.some(attack=>attack.hero==='Aldric'))).toBe(false);
+   settled={round,discard:[],loot:['LT001'],held:{stage:'combat',uid,poisonCheck:{round:opened.round,poisoned:['Aldric']}},
+    heroes:{Lyra:{key:'0,0',hp:opened.heroes.Lyra.hp,conditions:[]},Aldric:{key:'1,0',hp:opened.heroes.Aldric.hp-Number(!hosted),
+     conditions:expect.arrayContaining(['Poisoned']),poison:{sources:[expect.objectContaining({duration:'Until removed.'})]}}}};
+  }else{
+   for(let attacks=0;attacks<2&&(await read(owner)).enemies.length;attacks++){
+    const enemy=(await read(owner)).enemies[0];
+    await owner.locator('#attack').click();
+    const target=owner.getByRole('dialog',{name:'Choose attack target',exact:true});
+    if(await target.isVisible())await target.getByRole('button',{name:/^Sewer Stalker/}).click();
+    await expect.poll(async()=>(await read(owner)).enemies[0]?.hp??0).toBeLessThan(enemy.hp);
+   }
+   await check({enemies:[],discard:[],loot:[],held:{stage:'ready',uid,reservedLoot:'LT001'},
+    heroes:{Aldric:{items:0},Lyra:{items:0}}});
+   const assign=owner.getByRole('button',{name:'Assign Minor Healing Potion',exact:true});
+   if(hosted){
+    await expect(peer.getByRole('button',{name:'Assign Minor Healing Potion',exact:true})).toHaveCount(0);
+    expect((await read(owner)).actions).toBe(0);
+    await expect.poll(()=>assign.evaluate(button=>ascEncounterEffectsRuntime1070.ownsEncounterControl(button,'Aldric'))).toBe(true);
+   }
+   await assign.click();
+   const picker=owner.getByRole('dialog',{name:'Sewer Stalker',exact:true});
+   await picker.getByRole('button',{name:'Lyra Nightshade',exact:true}).click();
+   settled={gold:before.gold,enemies:[],discard:[uid],loot:[],held:{stage:'resolved',uid:null,reservedLoot:null,
+    reward:{hero:'Lyra',itemId:'LT001',defeated:true}},heroes:{Aldric:{items:0},Lyra:{items:1}}};
+  }
+  await check(settled);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(settled);
+  const after=await read(room.pages[hosted?1:0]);
+  await info.attach('en036-native-sewer-stalker',{contentType:'application/json',body:JSON.stringify({poison,before,opened,after})});
+ }finally{await room.close()}
+});
+
 const firstVisitRoadblock=page=>page.locator('#board .tile[data-key="1,0"] .tname').click();
 
 for(const hosted of [false,true])for(const {severity,roster,gold} of roadblockBands)test(

@@ -12445,6 +12445,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   deck=>merchantTerrain33627.eligibleEncounterIndex(deck,encounterLocation));
  const arrows=encounterEffects1070.arrowsOfDead(g.encDeck[index]?.id);
  const flooded=g.encDeck[index]?.id==='EN037';
+ const sewerStalker=g.encDeck[index]?.id==='EN036';
  const quietCell=g.encDeck[index]?.id==='EN035';
  const fleeingRefugees=g.encDeck[index]?.id==='EN008';
  const saboteursCache=g.encDeck[index]?.id==='EN017';
@@ -12494,6 +12495,8 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   return {error:'Enter the revealed Location before drawing Flooded Passage.'};
  if(quietCell&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Urban, Structure, or Ruins Location before drawing Quiet Crown Cell.'};
+ if(sewerStalker&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
+  return {error:'Enter the revealed Underground or Sewer Location before drawing Sewer Stalker.'};
  if(crossbows&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Urban or Road Location before drawing Crossbows Above.'};
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021','EN037'].includes(card.id);
@@ -12501,13 +12504,13 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
- const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||crossbows||quietCell||saboteursCache||fleeingRefugees||card.id==='EN002')&&!searchPending?undefined:cmd.fixedSeverity);
+ const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||sewerStalker||crossbows||quietCell||saboteursCache||fleeingRefugees||card.id==='EN002')&&!searchPending?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
  const event=g.campaign?.activeEvent||'WE001';
  let worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
- if(arrows||flooded||crossbows||quietCell){
+ if(arrows||flooded||sewerStalker||crossbows||quietCell){
   const eventModifier=merchantTerrain33627.terrainTravelWorldModifier(g,encounterLocation);
   if(!searchPending)worldModifier=eventModifier;
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
@@ -13721,7 +13724,9 @@ wss.on('connection',ws=>{
    const shadowStepMove=cmd.op==='SHADOW_STEP_1061';
    const beastLore1061=cmd.op==='BEAST_LORE_1061';
    const beastRewardClaim=cmd.op==='CLAIM_BEAST_ENCOUNTER_1061';
-   const roadblockClaim=beastRewardClaim&&g?.[encounterEffects1070.beastRewardKey]?.[cmd.receipt]?.cardId==='EN054';
+   const roadblockReward=g?.[encounterEffects1070.beastRewardKey]?.[cmd.receipt];
+   const partyEncounterClaim=beastRewardClaim&&(roadblockReward?.cardId==='EN054'?roadblockReward:
+    encounterEffects1070.sewerLootReward(g,cmd.receipt));
    const clearBeastWebs=cmd.op==='CLEAR_BEAST_WEBS_1061';
    const clearEncounterHazard=cmd.op==='CLEAR_ENCOUNTER_HAZARD';
    const strongboxOpen1061=cmd.op==='OPEN_Q002_STRONGBOX';
@@ -13797,9 +13802,9 @@ wss.on('connection',ws=>{
     (enemyWorld1074.q058NeedsChoice(g)||g?.mechanicsProcessed33621?.includes(id));
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
-   if(roadblockClaim&&(!ws.joinReady||!ws.rejoinToken3321||
+   if(partyEncounterClaim&&(!ws.joinReady||!ws.rejoinToken3321||
       restoreClaims3321(r)[hero]?.hash!==hashRejoin3321(ws.rejoinToken3321))){
-    reject('Only the authenticated Hero may choose the Compact Roadblock reward.');return;
+    reject(`Only the authenticated Hero may choose the ${partyEncounterClaim.name} reward.`);return;
    }
    const priorTwinfangDecline=cardTwinDecline&&twinfangFlurry1061.cardDeclineReceipt(g,hero,id);
    if(priorTwinfangDecline){
@@ -13935,8 +13940,8 @@ wss.on('connection',ws=>{
    if(firstVisitReward1061&&(t.pendingByHero?.[hero]||t.phase!=='Hero Phase')){reject(`Resolve the current effect before choosing the ${firstVisitReward1061.label} reward.`);return}
    r.mechanicsCommands33621??=new Set(g.mechanicsProcessed33621||[]);
    if(r.mechanicsCommands33621.has(id)){
-    if(roadblockClaim){
-     const saved=g[encounterEffects1070.beastRewardKey][cmd.receipt].claim;
+    if(partyEncounterClaim){
+     const saved=partyEncounterClaim.claim;
      if(saved?.id!==id||saved.hero!==hero||saved.choice!==cmd.choice||saved.recipient!==(cmd.recipient??null)){
       reject('That command id belongs to a different Encounter reward choice.');return;
      }
@@ -16991,11 +16996,12 @@ wss.on('connection',ws=>{
    const boarChargeResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN013'&&encounterEffects1070.supports(pending,g);
    const saboteursCacheResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN017'&&encounterEffects1070.supports(pending,g);
    const refugeeResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN008'&&encounterEffects1070.supports(pending,g);
-   const explicitEncounterResolve=refugeeResolve||arrowsResolve||roadblockResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
+   const sewerStalkerResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN036'&&encounterEffects1070.supports(pending,g);
+   const explicitEncounterResolve=sewerStalkerResolve||refugeeResolve||arrowsResolve||roadblockResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
    const tracksEncounter=card=>encounterEffects1070.goblinRoadblockTravel({card,source:cmd.source})||
-    ['EN002','EN006','EN008','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+    ['EN002','EN006','EN008','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN036','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
@@ -17018,7 +17024,7 @@ wss.on('connection',ws=>{
    if(roadblockResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Goblin Roadblock Enemies.');return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
-   if(op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id)&&cmd.spawnedEnemies?.length){
+   if((sewerStalkerResolve||op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id))&&cmd.spawnedEnemies?.length){
     reject('Resolve the current '+pending.card.name+' and its printed opponents.');return;
    }
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';

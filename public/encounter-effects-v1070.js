@@ -5,7 +5,7 @@ const LOOT={"LT001":{"name":"Minor Healing Potion","rarity":"Common","category":
 const supported={
  EN001:[0,1,2,3],EN006:[0],EN013:[0],
  EN002:[0,1,2,3],EN003:[0,1,2,3],EN004:[0,1,2,3],EN005:[0,1,2,3],EN007:[0,1,2,3],EN008:[0,1,2,3],EN009:[1,2,3],EN010:[0,1,2,3],EN011:[0,1,2,3],EN012:[0,1,2,3],EN014:[0,1,2,3],EN015:[0,1,2,3],EN016:[0,1,2,3],EN017:[0,1,2,3],EN018:[0,1,2,3],EN019:[2,3],EN020:[0,1,2,3],EN021:[0,1,2,3],EN022:[0,1,2,3],EN023:[0,1,2,3],EN025:[0,1,2,3],EN026:[0,1,2,3],EN027:[0,1,2,3],EN030:[0,1,2,3],
- EN032:[0,1,2,3],EN033:[0,1,2,3],EN034:[0,1],EN035:[0,1,2,3],EN037:[0,1,2,3],EN038:[0,1,2,3],EN040:[0,1,2,3],EN044:[0,1,2,3],
+ EN032:[0,1,2,3],EN033:[0,1,2,3],EN034:[0,1],EN035:[0,1,2,3],EN036:[0,1,2,3],EN037:[0,1,2,3],EN038:[0,1,2,3],EN040:[0,1,2,3],EN044:[0,1,2,3],
  EN046:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN054:[0,1,2,3],EN056:[0,1,2,3],
  EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
@@ -84,6 +84,7 @@ function refugeeRoster(g,p){
 const supports=(p,g)=>!!supported[p?.card?.id]?.includes(band(p))&&
  (p.card.id!==arrowsFromTrees||!!arrowsFromTreesRoster(g,band(p)))&&
  (p.card.id!==goblinRoadblock||!!goblinRoadblockRoster(g,p))&&
+ (p.card.id!==sewerStalker||!g||!!sewerStalkerRoster(g,band(p)))&&
  (!refugeeEscort(p)||!!refugeeRoster(g,p));
 const crossbowsAbove='EN032';
 const crossbowsRosters=[['E034'],['E034','E034'],['E034','E034','E033'],['E034','E034','E036']];
@@ -110,6 +111,16 @@ function quietCrownCellRoster(band,partySize){
  if(partySize===1&&enemies.length>1)enemies.pop();
  else if(partySize>2)enemies.push(...Array(Math.min(partySize-2,2)).fill('E035'));
  return enemies;
+}
+const sewerStalker='EN036';
+const sewerStalkerRosters=[['E039'],['E039','E039'],['E039','E039','E035'],['E039','E039','E039','E036']];
+function sewerStalkerRoster(g,n){
+ const count=living(g).length,roster=sewerStalkerRosters[n].slice();
+ // The mixed ordinary roster in 5–6 does not name the species to adjust.
+ if(count<1||n===2&&count!==2)return null;
+ if(count===1&&roster.length>1)roster.splice(roster.lastIndexOf('E039'),1);
+ else if(count>2)roster.push(...Array(Math.min(count-2,2)).fill('E039'));
+ return roster;
 }
 const arrowsOfDead=id=>id==='EN040';
 const arrowsRoster=[['E041'],['E041','E041'],['E041','E041','E040'],['E041','E041','E044']];
@@ -349,7 +360,7 @@ function recordEncounterDefeats(g,hits=[],{confirmedRoadblock=false}={}){
  const defeated=new Set(hits.filter(hit=>Number(hit.hpBefore)>0&&hit.hpAfter!=null&&Number(hit.hpAfter)===0).map(hit=>hit.enemyId));
  if(!defeated.size)return;
  const tracked=[...beastRows(g).filter(row=>needsBoundDefeats(row.cardId)),
-  ...hazardCombatRows(g).filter(row=>row.cardId===saboteursCache)];
+  ...hazardCombatRows(g).filter(row=>row.cardId===saboteursCache||row.cardId===sewerStalker)];
  for(const row of tracked)if(row.stage==='combat'&&
     (row.cardId!==goblinRoadblock||confirmedRoadblock)){
   row.defeatedIds=[...new Set([...row.defeatedIds,...row.enemyIds.filter(id=>defeated.has(id))])];
@@ -397,6 +408,13 @@ function settleBeastRewards(g,{random=Math.random}={}){
 const beastRewardOwner=(g,row)=>row?.cardId===compactRoadblock?hazardFollowUpHero(g,row):row?.hero;
 const materialRecipients=(g,row)=>living(g).filter(hero=>beastEligibleLoot(g,{...row,hero}).length>0);
 function claimBeastReward(g,hero,cmd,{random=Math.random}={}){
+ const sewer=hazardCombatRows(g).find(row=>row.id===cmd?.receipt&&row.cardId===sewerStalker&&row.stage==='ready');
+ if(sewer){
+  if(hazardFollowUpHero(g,sewer)!==hero||cmd.choice!=='loot'||!sewerLootRecipients(g,sewer).includes(cmd.recipient))
+   return {error:'Choose a living party Hero who can receive the Sewer Stalker Loot.'};
+  if(typeof cmd.id==='string')sewer.claim={id:cmd.id,hero,choice:cmd.choice,recipient:cmd.recipient};
+  return {beastReward:assignSewerLoot(g,sewer,cmd.recipient)};
+ }
  const row=g?.[beastRewardKey]?.[cmd?.receipt];
  const gold=beastChoiceGold.get(row?.cardId);
  if(row?.stage!=='ready'||beastRewardOwner(g,row)!==hero||!gold||!living(g).includes(hero))return {error:'No Encounter reward is ready for this Hero.'};
@@ -412,13 +430,18 @@ function claimBeastReward(g,hero,cmd,{random=Math.random}={}){
  return {beastReward:{...awardBeast(g,row,cmd.choice,random),name:row.name}};
 }
 function beastRewardOffers(g,hero){
- return beastRows(g).filter(row=>row.stage==='ready'&&beastRewardOwner(g,row)===hero&&beastChoiceGold.has(row.cardId))
+ const sewer=hazardCombatRows(g).filter(row=>row.cardId===sewerStalker&&row.stage==='ready'&&hazardFollowUpHero(g,row)===hero)
+  .map(row=>{
+   const recipients=sewerLootRecipients(g,row),lootName=LOOT[row.reservedLoot].name;
+   return {id:row.id,name:row.name,loot:recipients.length>0,recipients,lootName,lootLabel:'Assign '+lootName};
+  });
+ return sewer.concat(beastRows(g).filter(row=>row.stage==='ready'&&beastRewardOwner(g,row)===hero&&beastChoiceGold.has(row.cardId))
   .map(row=>{
    const offer={id:row.id,name:row.name,gold:beastChoiceGold.get(row.cardId)};
    if(row.cardId!==compactRoadblock)return {...offer,loot:beastEligibleLoot(g,row).length>0};
    const recipients=materialRecipients(g,row);
    return {...offer,loot:recipients.length>0,recipients,lootLabel:'Draw one source-matched Crafting Material'};
-  });
+  }));
 }
 function spiderWebs(g,hero){
  const sources=body(g,hero)?.statusDurations33628?.Rooted?.sources||[];
@@ -594,6 +617,7 @@ const merchantRules=()=>typeof module==='object'&&module.exports?require('./merc
 const hazardCombatRows=g=>Object.values(g?.[hazardCombatKey]||{}).filter(row=>row.scope===R.scope(g));
 const hazardCombatActive=g=>hazardCombatRows(g).some(row=>row.stage==='combat');
 const hazardCombatOwns=(g,token)=>hazardCombatRows(g).some(row=>row.token===token);
+const sewerLootReward=(g,id)=>hazardCombatRows(g).find(row=>row.id===id&&row.cardId===sewerStalker);
 const shamanicTotem='EN018';
 const wolfRiderSweep='EN023';
 const wolfRiderActivationField='wolfRiderSweep1070';
@@ -875,11 +899,44 @@ function settleCacheTeardown(before,next){
  }
  return discarded;
 }
+function sewerLootRecipients(g,row){
+ const item=row.reservedLoot,def=LOOT[item];
+ return def?living(g).filter(hero=>firstVisitRules().cacheLootFits(g,hero,item,def.stack)):[];
+}
+function assignSewerLoot(g,row,hero){
+ const id=row.reservedLoot,inventory=((g.inventory??={})[hero]??=[]);
+ const held=inventory.find(item=>item.kind==='loot'&&item.id===id&&!item.instanceId);
+ if(held)held.qty=Number(held.qty||0)+1;
+ else inventory.push({key:'loot:'+id,kind:'loot',id,qty:1});
+ delete row.reservedLoot;
+ row.stage='resolved';row.reward={hero,itemId:id,defeated:true};
+ (g.encDiscard??=[]).push(row.card);delete row.card;
+ (g.adventureLog??=[]).unshift(`Sewer Stalker: ${hero} receives ${LOOT[id].name}.`);
+ return {id:row.id,hero,cardId:row.cardId,name:row.name,gold:0,choice:'loot',lootIds:[id],recipient:hero};
+}
+function sewerStalkerPoison(g,row,completedRound,random){
+ if(row.severity<7||completedRound!==row.round||row.poisonCheck)return;
+ const sites=new Set(Object.entries(g.tiles||{}).filter(([,tile])=>(tile.enemies||[]).some(enemy=>
+  Number(enemy.hp)>0&&row.enemyIds.includes(enemy.roomEnemyId3301)&&enemyRules().enemyId(enemy)==='E039')).map(([key])=>key));
+ const log=line=>(g.adventureLog??=[]).unshift('Sewer Stalker: '+line);
+ const poisoned=[];
+ for(const hero of living(g).filter(hero=>sites.has(at(pos(g,hero))))){
+  const unit=body(g,hero),wasPresent=S.has(unit,'Poisoned');
+  if(S.offBoard(unit)||!S.application(unit,'Poisoned',{game:g,hero,random,log}).allowed)continue;
+  if(!wasPresent)H.grant(g,hero,'Poisoned',{random,log});
+  if(!S.has(unit,'Poisoned'))continue;
+  S.recordTemporaryApplication(unit,'Poisoned',{source:row.id,wasPresent,round:completedRound,duration:'Until removed.'});
+  poisoned.push(hero);
+  log(hero+' gains Poisoned after the first Enemy Phase.');
+ }
+ row.poisonCheck={round:completedRound,poisoned};
+}
 function settleHazardCombat(g,{completedRound,random=Math.random,drawLoot}={}){
  const live=new Set(Object.values(g.tiles||{}).flatMap(tile=>(tile.enemies||[]).filter(en=>Number(en.hp)>0).map(en=>en.roomEnemyId3301)));
  const results=[];
  for(const row of hazardCombatRows(g)){
   if(row.stage!=='combat')continue;
+  if(row.cardId===sewerStalker)sewerStalkerPoison(g,row,completedRound,random);
   if(row.enemyIds.some(id=>live.has(id))){
    if(row.cardId==='EN021'&&completedRound===row.round)row.late=true;
    continue;
@@ -927,6 +984,23 @@ function settleHazardCombat(g,{completedRound,random=Math.random,drawLoot}={}){
    award.cleansed=(g.partyHeroes||[]).filter(hero=>enemyRules().removeHeroStatus(g,hero,'Weakened').removed);
    g.gold=Number(g.gold||0)+award.gold;
    (g.adventureLog??=[]).unshift('Shamanic Totem: the party gains 25 Gold and removes Weakened from all Heroes.');
+  }
+  if(row.cardId===sewerStalker){
+   const defeated=row.enemyIds.every(id=>row.defeatedIds.includes(id));
+   const draw=defeated&&firstVisitRules().partyLootDraw(g,g.tiles[row.tileKey],living(g),random);
+   if(draw){
+    const stock=firstKingCrownStock();
+    g.lootDeck=stock.takeLootCopies(stock.lootStock(g),draw.id,1);
+    row.reservedLoot=draw.id;
+    if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
+    if(draw.heroes.length===1)results.push(assignSewerLoot(g,row,draw.heroes[0]));
+    else{
+     row.stage='ready';
+     results.push(award);
+    }
+    continue;
+   }
+   row.reward={hero:null,itemId:null,defeated};
   }
   if(arrowsOfDead(row.cardId)){
    const hero=hazardFollowUpHero(g,row);
@@ -1394,7 +1468,7 @@ function resolve(current,p,choices={},env={}){
   return {error:'Resolve Freewake Sloop at the Hero’s revealed Coast or Dock Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
- if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
+ if((arrowsOfDead(id)||id===sewerStalker||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
   return {error:'Resolve '+p.card.name+' at the acting Hero’s revealed Encounter Location.'};
  if(id==='EN089'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
@@ -1828,6 +1902,7 @@ function resolve(current,p,choices={},env={}){
    case 'EN033':if(n===0)log('Pass without incident.');else if(n===1){const answer=choose('watch-pay','Pay 10 Gold or lose 1 Action',[...(g.gold>=10?[opt('pay','Pay 10 Gold')]:[]),opt('action','Lose 1 Action')]);if(answer==='pay')gold(-10);else body(g,actor).actions=Math.max(0,Number(body(g,actor).actions||0)-1)}else if(Number(g.campaign?.factionReputation3342?.crownWatch||0)>0)log('Positive Crown Watch Reputation: pass without combat.');else if(n===2)spawn('E038');else group(['E038',2],['E036',1]);break;
    case 'EN034':if(n===1)for(const h of all){const answer=choose('market-'+h,h+': spend 1 Action next turn or suffer 1 damage',[opt('action','Spend 1 Action next turn'),opt('damage','Suffer 1 damage')]);if(answer==='action')penalty(h);else damage(h,1)}break;
    case quietCrownCell:for(const enemy of quietCrownCellRoster(n,all.length))spawn(enemy);break;
+   case sewerStalker:for(const enemy of sewerStalkerRoster(g,n))spawn(enemy);break;
    case 'EN037':{
     if(n===0)log('Cross safely.');
     else if(n===1){
@@ -2174,7 +2249,7 @@ function resolve(current,p,choices={},env={}){
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
   if(masterCraft)masterCraft.finish(g,p,spawned.length?g.activeEncounter320.token:null);
   const heldCrossing=id==='EN021'&&n===3&&spawned.length>0;
-  const heldCombatCard=spawned.length>0&&(id===arrowsFromTrees||id===shamanicTotem||id===wolfRiderSweep||id===crossbowsAbove||id===quietCrownCell||id===saboteursCache||id==='EN090'||heldCrossing);
+  const heldCombatCard=spawned.length>0&&(id===arrowsFromTrees||id===shamanicTotem||id===wolfRiderSweep||id===crossbowsAbove||id===quietCrownCell||id===saboteursCache||id===sewerStalker||id==='EN090'||heldCrossing);
   if(spawned.length&&(id==='EN007'||arrowsOfDead(id)||heldCombatCard)){
    const enemyIds=spawned.map(enemy=>enemy.roomEnemyId);
    const cartLootTags=id==='EN007'?t.enemies.filter(enemy=>enemyIds.includes(enemy.roomEnemyId3301))
@@ -2183,7 +2258,8 @@ function resolve(current,p,choices={},env={}){
     hero:actor,tileKey:k,serial,firstVisitTileKey:p.firstVisitTileKey||null,
     tags:String(p.card.terrain||'').split(';').map(tag=>tag.trim()),round:g.round,stage:'combat',
     enemyIds,...(cartLootTags?{burningCartLootTags:cartLootTags}:{}),
-    ...(arrowsOfDead(id)?{severity:Number(p.severity??p.roll)}:{}),
+    ...(arrowsOfDead(id)||id===sewerStalker?{severity:Number(p.severity??p.roll)}:{}),
+    ...(id===sewerStalker?{defeatedIds:[]}:{}),
     ...(id===saboteursCache?{defeatedIds:[],equipmentReward:cacheEquipment||null}:{}),
     ...(heldCombatCard?{card:copy(p.card)}:{})};
   }
@@ -2206,5 +2282,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,refugeeEscort,retreatRefugeeEscort,goblinRoadblockTravel,goblinRoadblockBattles,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,refugeeEscort,retreatRefugeeEscort,goblinRoadblockTravel,goblinRoadblockBattles,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,sewerLootReward,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
