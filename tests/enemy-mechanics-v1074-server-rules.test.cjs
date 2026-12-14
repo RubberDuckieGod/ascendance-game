@@ -32488,3 +32488,50 @@ for(const mode of ['ally-worn','ally-carried','self-only'])test(`H006-019 authen
  }
  t.diagnostic(JSON.stringify({mode,round:q.round,enemyId,bannerHero,dealt,base,armor,damage,receipt}));
 });
+
+test('H006-003 authenticated paid Q060 Heartshock binds the actual Enemy and recipient across rollback, retry and rejoin',async t=>{
+ const hero='Seraphine',ally='Lyra',chainId='L198#0',name='SMITE-HEARTSHOCK',file=path.join(dir,name+'.json');
+ const card={id:'H006-003',uid:'seraphine-smite-heartshock',name:'Smite Evil',speed:'Action',category:'Attack',cost:1,range:'Your Location'};
+ const transition=require('../public/quest-transition-rules-33626.js');
+ const seed=fixture('E105',{setup(g,serik){
+  Object.assign(g.campaign,{currentQuest:'Q060',activeEvent:'WE020',questStatus:{Q060:'Available'},c56Quest:{id:'Q060',resolved:false,
+   flags:{revealed:{L198:true},transformed:false,q060ChainCount:3,q060PartySize:2},
+   objectives:Object.fromEntries([chainId,'L198#1','L198#2'].map(id=>[id,{loc:'L198',hp:2,max:2,kind:'Deep Chain',label:'Deep Chain'}]))}});
+  g.partyHeroes=[hero,ally];g.activeHero=hero;
+  g.seraphine={x:0,y:0,hp:10,maxHp:10,actions:3,conditions:[]};
+  g.lyra.x=0;g.lyra.y=0;
+  g.seraphineHand=[card];g.seraphineDeck=[];g.seraphineDiscard=[];
+  g.equipped[hero]=transition.starting(hero).equipment;g.inventory[hero]=[];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   actions:{[hero]:3,[ally]:0},passed:{},started:{[hero]:true,[ally]:false},startSeqByHero:{[hero]:1,[ally]:0},activationSeq:1,seq:1};
+  Object.assign(g.tiles['0,0'],{id:'L198',name:'Leviathan Heart',revealed:true});
+  assert.equal(W.q060BindOpening(g,'0,0'),true);
+  W.damageEnemy(g,serik,40,{isAttack:true,attackerId:ally,eventId:'prepared-q060-transformation'});
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const owner=await connect(name,hero),peer=await connect(name,ally);
+ for(const client of [owner,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const view=game=>({round:game.round,actions:S.body(game,hero).actions,chain:W.q060ChainHealth(game)[chainId],
+  health:Object.fromEntries([hero,ally].map(name=>[name,S.body(game,name).hp])),
+  target:{id:W.enemyId(one(game)),uid:one(game).roomEnemyId3301,hp:one(game).hp,receipt:one(game).heroDamageRecipients1061??null}});
+ const before=view(await readCoordinated(peer));
+ assert.deepEqual([before.round,before.actions,before.chain,before.target.id,before.target.hp,before.target.receipt],[1,3,2,'E106',44,null]);
+ const pay=()=>owner.rpc('MECHANICS_COMMAND','Q060_DAMAGE_CHAIN_1074',{id:'smite-paid-deep-chain',tileKey:'0,0',chainId});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await pay()).data.reason,/could not be saved/);
+  assert.deepEqual(view(await readCoordinated(peer)),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const paid=await pay();
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.damage,paid.data.result.affectedHeroes.length],[1,1,1]);
+ const [victim]=paid.data.result.affectedHeroes;
+ const hitView={...before,actions:2,chain:1,health:{...before.health,[victim]:before.health[victim]-1},
+  target:{...before.target,receipt:{round:before.round,heroes:[victim]}}};
+ assert.deepEqual(view(await readCoordinated(peer)),hitView);
+ assert.equal((await pay()).data.duplicate,true);
+ const after=await rejoinCharge(peer);
+ for(const game of [await readCoordinated(after),JSON.parse(fs.readFileSync(file,'utf8')).state.game])
+  assert.deepEqual(view(game),hitView);
+ t.diagnostic(JSON.stringify({before,after:hitView,paidChain:paid.data.result.chainId,exactVictim:victim}));
+});

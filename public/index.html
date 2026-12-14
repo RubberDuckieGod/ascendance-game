@@ -2432,9 +2432,10 @@ function seraphineEnemyHere(label){let t=g.tiles[key(g.seraphine.x,g.seraphine.y
 function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){
  clearHiddenOnAttack('Seraphine');
  const avenging=label==='Avenging Light'&&window.ascEnemyWorld1074?.avengingLightQualified1061(g,e);
+ const smiteBonus=label==='Smite Evil'&&enemyDamagedHeroThisRound(e)?1:0;
  const bless=g.seraphine.blessedAttack||0;
  g.seraphine.blessedAttack=0;
- const av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+bless+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Seraphine',e)||0);
+ const av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+smiteBonus+bless+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Seraphine',e)||0);
  const arm=ignoreArmor||avenging?0:effArmor(e);
  let dmg=Math.max(1,av-arm);
  if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:1,armor:arm}});
@@ -2452,7 +2453,11 @@ function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){
 function seraphineOathbound(){if(g.seraphine.oathboundRound===g.round)return;g.seraphine.oathboundRound=g.round;addHeroCondition('Seraphine','Guarded');log('OATHBOUND: an allied Hero in Seraphine’s Location was healed or gained Guarded; Seraphine gains Guarded.')}
 function seraphineMoveChoice(label){let ns=neighbors(g.seraphine.x,g.seraphine.y);if(!ns.length)return false;let raw=prompt(`${label}: choose connected Location\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(!n)return false;enterHeroLocation('Seraphine',n.x,n.y,label);return true}
 function removeOneHarmful(hero){let bad=['Burning','Poisoned','Stunned','Rooted','Weakened','Bleeding'];let arr=bad.filter(x=>heroHasCondition(hero,x));if(!arr.length)return false;removeHeroCondition(hero,arr[0]);log(`CLEANSING: ${hero} removes ${arr[0]}.`);return true}
-function enemyDamagedHeroThisRound(e){return e&&e.damagedHeroRound===g.round}
+function enemyDamagedHeroThisRound(e){
+ const receipt=e?.heroDamageRecipients1061;
+ return e?.damagedHeroRound===g.round||
+  receipt?.round===g.round&&Array.isArray(receipt.heroes)&&receipt.heroes.length>0;
+}
 function chooseHarmfulHeroAtSeraphine(label){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y&&negativeHeroConditions().some(c=>heroHasCondition(h,c))});return chooseHeroFromList(choices,label)}
 function hammerOfJudgmentPushDestinations1061(enemy){
  const world=window.ascEnemyWorld1074,current=world?.find(g,enemy,false);
@@ -2482,7 +2487,7 @@ function playSeraphineCard(c,choice){if(c?.id==='H006-006'&&!choice)return playL
  if(legacyHandAttacks1061.Seraphine.has(c.name)&&c.name!=='Holy Challenge'){
   e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;let cleanseTarget=null;if(c.name==='Cleansing Blow'){cleanseTarget=chooseHarmfulHeroAtSeraphine('Cleansing Blow: choose yourself or another Hero to remove one harmful Status');}
   g.seraphine.actions-=c.cost;if(cleanseTarget)removeOneHarmful(cleanseTarget);
-  let bonus={'Divine Smite':2,'Hammer of Judgment':2,'Holy Retribution':1,'Avenging Light':3}[c.name]||0;if(c.name==='Smite Evil'&&enemyDamagedHeroThisRound(e))bonus=1;
+  const bonus={'Divine Smite':2,'Hammer of Judgment':2,'Holy Retribution':1,'Avenging Light':3}[c.name]||0;
   const ignore=c.name==='Divine Smite'&&window.ascEnemyWorld1074?.divineSmiteIgnoresArmor1061?.(e);
   res=seraphineAttackEnemy(e,c.name,bonus,ignore);
   if(c.name==='Shield Bash'&&res.dmg>0&&!res.dead)addCond(e,'Stunned');

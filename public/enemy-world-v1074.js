@@ -913,7 +913,12 @@ function apply(g,e,options={}){
     else S.heroDamage(g,e.targetId,pending,{...damageOptions,log:options.log});
    }
    const after=num(unit.hp);
-   if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after,e);
+   if(source&&after<before){
+    if(e.hazard!==true&&e.sourceId===enemyId(source)&&typeof e.ability==='string'&&e.ability.startsWith(`${e.sourceId}.`)){
+     rememberEnemyHeroDamage1061(g,source,e.targetId,before-after);
+    }
+    options.afterHeroDamage?.(g,source,e.targetId,before,after,e);
+   }
    if(after<=0&&!e.deferHeroFate)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);
   }else originalDamage(unit,amount,damageOptions);
   return before>num(unit.hp);
