@@ -33,7 +33,9 @@ function targets(g,card){
 function followTargets(g,card,ignoredEnemy){
  if(!current(g)||!followCard(card)||Hero.arcaneBallistaExhausted(g,hero))return [];
  const ballista=Hero.arcaneBallistaCopy(g,hero);
- return W.all(g).filter(target=>target.en!==ignoredEnemy&&rangeAt(g,target,followUps[card.id].range)&&
+ const quickShot=card.id==='H005-002'?new Set(W.quickShotTargets1061(g,hero).map(({en})=>en)):null;
+ return W.all(g).filter(target=>target.en!==ignoredEnemy&&
+  (quickShot?quickShot.has(target.en):rangeAt(g,target,followUps[card.id].range))&&
   (!ballista||Hero.arcaneBallistaPlan(g,hero,{card,tileKey:target.key})));
 }
 function eligibleFollowUps(g,ignoredEnemy){
@@ -93,9 +95,11 @@ function hit(g,plan,index,q,attack,incoming){
  if(!plan.defeated)return fail('Master’s Hunt cannot waive an Attack before its selected Enemy is Defeated.');
  const rule=followUps[plan.follow.id],target=W.find(g,q.enemy),first=plan.targets[0];
  const ricochet=rule.ricochet&&first;
- if(!target||(!ricochet&&attack.equipmentCard1061!==plan.follow.id)||
-    (ricochet?plan.targets.length!==1||attack.equipmentCard1061!=='BASIC'||Number(first.damage)<=0||first.enemyId===q.enemy.roomEnemyId3301||
-      W.B.distance(W.context(g,q.enemy),first.key,q.tileKey)>1||!rangeAt(g,target,Infinity):!rangeAt(g,target,rule.range))||
+ const legal=target&&(plan.follow.id==='H005-002'?W.quickShotTargets1061(g,hero).some(({en})=>en===target.en):
+  rangeAt(g,target,ricochet?Infinity:rule.range));
+ if(!legal||(!ricochet&&attack.equipmentCard1061!==plan.follow.id)||
+    (ricochet&&(plan.targets.length!==1||attack.equipmentCard1061!=='BASIC'||Number(first.damage)<=0||first.enemyId===q.enemy.roomEnemyId3301||
+      W.B.distance(W.context(g,q.enemy),first.key,q.tileKey)>1))||
     !rule.area&&!rule.ricochet&&first||rule.area&&first&&first.key!==q.tileKey||
     plan.targets.some(previous=>previous.enemyId===q.enemy.roomEnemyId3301))
   return fail('The waived Attack must use the printed targets of the selected held card.');

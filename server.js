@@ -1979,7 +1979,8 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  if(!target||!chosen||!card.connected&&!card.recurveBow&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     chosen.tile.revealed===false||chosen.tile.unrevealed||chosen.tile.faceDown||
     !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy)||
-    card.connected&&!enemyWorld1074.throwingKnifeTargets1061(g).some(row=>row.en===chosen.enemy))return refuse;
+    card.connected&&!enemyWorld1074.throwingKnifeTargets1061(g).some(row=>row.en===chosen.enemy)||
+    cardId==='H005-002'&&!enemyWorld1074.quickShotTargets1061(g,hero).some(row=>row.en===chosen.enemy))return refuse;
  let recurveBow;
  if(card.recurveBow){
   const equipped=goblinbaneOil1061.equippedWeaponAttack(g,hero,{tileKey:chosen.tileKey,card:held},{cardRange:'Within 3 Connections'});
@@ -3474,6 +3475,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   const graveAreaHit=graveBurst?.hits.includes(ev)&&attack.graveBurstArea1061===true&&
    attack.graveBurstTarget1061===id&&q.tileKey===graveBurst.locationKey;
   if(attack.isAttack&&statusRules33627.isConcealed(q.enemy)&&!corpseAreaHit&&!graveAreaHit)return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
+  if(attack.isAttack&&attack.equipmentCard1061==='H005-002'&&
+     !enemyWorld1074.quickShotTargets1061(trial,hero).some(row=>row.en===q.enemy))
+   return {error:'Quick Shot requires a visible Enemy within three open connections.'};
   let shieldCharge=null;
   if(attack.shieldChargeCardUid1061!==undefined){
    const payment=store.heroActionSpends?.Aldric,charge=payment?.shieldCharge1061,zones=heroCardZones3310(trial,hero);

@@ -1566,8 +1566,9 @@ function resolveChoice(g,actor,args={},context={}){
    return {error:`Resolve ${name} during Lyra’s active turn.`};
   if(g.healingEntries33627?.[actor])return {error:'Resolve the current entry before moving.'};
   if(args.tileKey===null)return done({declined:true,cost:0});
-  if(!lyraStrikeMoves1061(g).some(move=>move.key===args.tileKey))return {error:`${name} needs a legal connected Move.`};
-  const result=advanceAbilityMove(g,actor,args.tileKey,args,context,name);
+  const move=lyraStrikeMoves1061(g).find(row=>row.key===args.tileKey);
+  if(!move)return {error:`${name} needs a legal connected Move.`};
+  const result=advanceAbilityMove(g,actor,args.tileKey,args,context,name,move);
   return result.error?result:done(result);
  }
  const r=runtime(g);if(q.type!=='discard'&&r.round[q.key]===g.round)return done({skipped:true});
@@ -2290,7 +2291,8 @@ function lyraStrikeFollowUp1061(cardId){return Object.hasOwn(LYRA_STRIKE_FOLLOW_
 function isLyraStrikeMove1061(choice){return choice?.type==='hitAndRunMove'||choice?.type==='lyraStrikeMove'}
 function lyraStrikeMoves1061(g){
  const hero='Lyra',world=enemyRules1074(),origin=key(position(g,hero));
- return abilityMoves(g,hero).filter(move=>world.openRevealedConnection(g,origin,move.key));
+ return perfectFinaleMoves(g,hero,0,{freeAbilityMove:true,caveInMove:true})
+  .filter(move=>world.openRevealedConnection(g,origin,move.key));
 }
 function offerLyraStrikeMove1061(g,cardId,eventId,defeated,context={}){
  const hero='Lyra',unit=body(g,hero),followUp=lyraStrikeFollowUp1061(cardId);

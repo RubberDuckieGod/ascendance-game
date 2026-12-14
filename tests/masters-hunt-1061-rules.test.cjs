@@ -64,3 +64,30 @@ test('Master’s Hunt validates its Armor-ignoring +3 Attack and waits for the a
  assert.deepEqual(draws,[{hero:'Rowan',count:1}]);
  assert.ok(Hunt.begin(g,'Rowan',claim,events).error);
 });
+
+test('Master’s Hunt gives a waived H005-002 Quick Shot only its open, visible targets',()=>{
+ const {g,claim,events,quarry,other}=fixture();
+ const quick=g.heroRuntimeStates.Rowan.hand[1];
+ quick.id='H005-002';
+ events[1].attack.equipmentCard1061=quick.id;
+ const hidden={...other,roomEnemyId3301:'hidden',conditions:['Stealth']};
+ const closed={...other,roomEnemyId3301:'closed',conditions:[]};
+ g.tiles['1,0'].enemies.push(hidden);
+ g.tiles['1,0'].edges.N={open:false};
+ g.tiles['1,-1']={id:'L001',revealed:true,edges:{S:1},enemies:[closed]};
+ assert.deepEqual(Hunt.followTargets(g,quick,quarry).map(({en})=>en),[other]);
+ const plan=Hunt.begin(g,'Rowan',claim,events),primary={enemy:quarry,tileKey:'3,0'};
+ assert.deepEqual(Hunt.hit(g,plan,0,primary,events[0].attack,Hunt.damage(g,quarry)),{});
+ Hunt.witness(plan,0,primary,W.damageEnemy(g,quarry,Hunt.damage(g,quarry),events[0].attack));
+ assert.equal(plan.defeated,true);
+ for(const target of [{enemy:hidden,tileKey:'1,0'},{enemy:closed,tileKey:'1,-1'}]){
+  assert.match(Hunt.hit(g,plan,1,target,events[1].attack,4).error,/printed targets/);
+  assert.deepEqual(plan.targets,[]);
+ }
+ const visible={enemy:other,tileKey:'1,0'};
+ assert.deepEqual(Hunt.hit(g,plan,1,visible,events[1].attack,4),{});
+ Hunt.witness(plan,1,visible,W.damageEnemy(g,other,4,events[1].attack));
+ assert.equal(Hunt.settle(g,plan)?.followUid,quick.uid);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,1);
+ assert.deepEqual(g.heroRuntimeStates.Rowan.discard.map(card=>card.uid),['hunt','shot']);
+});

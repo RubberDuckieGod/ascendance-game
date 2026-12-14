@@ -34,6 +34,94 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+for(const affordable of [false,true])test(`SD058 paid Cave-In and hosted Hit and Run ${affordable?'settle one paid departure':'keep Rubble with no Action left'}`,async()=>{
+ const H=require('../public/healing-summons-rules-33627.js'),gear=require('../public/enemy-hero-attack-v1074.js');
+ const card={id:'H002-016',name:'Hit and Run',uid:'real-hit-and-run',cost:1,speed:'Action',category:'Attack'};
+ const search={id:'SD058',name:'Cave-In',uid:'real-cave-in',elig:['Cave','Mine']};
+ const {a:lyra,b:ally,name}=await room('E001',{enemy:{hp:1,max:4,armor:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,searchLimit:1,searchCount:0,enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],enemies:[enemy]});
+  g.equipped.Lyra.Weapon='EQ003';g.lyraHand=[card];g.searchDeck=[search];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const beforeSearch=await read(lyra);
+ const draw=await lyra.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[search.id]});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.uid,search.uid);
+ const resolved=await lyra.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ assert.equal(resolved.data.result.caveInSearch1061,'Abandoned Mine');
+ const searched=await read(ally);
+ assert.equal(searched.lyra.actions,beforeSearch.lyra.actions-1);
+ assert.equal(searched.tiles['0,0'].searchCount,1);
+ assert.deepEqual(searched.partySearchDiscard1058.map(row=>row.uid),[search.uid]);
+ assert.equal((await lyra.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await ally.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const watchers=[lyra,ally].map(client=>({client,at:client.messages.length}));
+ assert.equal((await ally.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const {worker,job}=await Promise.any(watchers.map(async({client,at})=>({worker:client,job:(await client.wait(at,m=>m.type==='ROUND_RESOLVE')).data})));
+ const state=copy((await worker.canonical()).data),phase=state.game,attacker=one(phase);
+ phase.phase='World Phase';
+ assert.equal(W.moveUnit(phase,{type:'moveEnemy',targetUid:W.uid(phase,attacker),toKey:'0,0'}),true);
+ phase.round=2;phase.phase='Hero Phase';phase.passedHeroes32521={};
+ const committed=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ assert.equal((await lyra.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ const start=await read(lyra),available=affordable?2:1;
+ if(start.lyra.actions!==available){
+  const adjust=await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{round:2,delta:available-start.lyra.actions,reason:'prior-general-actions'});
+  assert.equal(adjust.type,'TURN_COMMAND_ACK',adjust.data.reason);
+ }
+ const ready=await read(lyra),enemy=one(ready);
+ assert.equal(ready.tiles['0,0'].rubbleSearch,true);
+ assert.equal(ready.lyra.actions,available);
+ const amount=Math.max(1,gear.preview(ready,'Lyra',{key:'0,0'}).attackValue-enemy.armor);
+ const {event,changes}=damagePacket(ready,amount,{attackerKind:'hero',weaponId:'EQ003',weaponAttack:true,
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid,hitAndRunCard1061:{cardUid:card.uid,selectedEnemyId:enemy.roomEnemyId3301}});
+ const hit=await lyra.rpc('COMBAT_COMMAND','',{round:2,id:'hit-and-run-before-rubble-move',changes,enemyEvents1074:[event]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const waiting=await read(ally);
+ assert.equal(waiting.lyra.actions,available-1);
+ assert.equal(waiting.tiles['0,0'].enemies.length,0);
+ assert.equal(waiting.lyraDiscard.at(-1).uid,card.uid);
+ const [choice]=H.passiveChoices(waiting,'Lyra');
+ if(!affordable){
+  assert.equal(choice,undefined);
+  assert.equal(waiting.tiles['0,0'].rubbleSearch,true);assert.equal(waiting.lyra.x,0);
+  return;
+ }
+ assert.equal(choice.cardId,card.id);
+ const wire={round:2,id:'rubble-move-after-hit-and-run',choiceId:choice.id,tileKey:'1,0'};
+ const move=(player,args=wire)=>player.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',args);
+ assert.equal((await move(ally)).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{const failed=await move(lyra);assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await read(ally)).tiles['0,0'].rubbleSearch,true);
+ const rejoin=(await lyra.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(lyra.ws,'close');lyra.ws.terminate();await closed;
+ const restored=await connect(name,'Lyra');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(H.passiveChoices(await read(restored),'Lyra'),[choice]);
+ const accepted=await move(restored);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.cost,1);
+ for(const result of [await read(restored),await read(ally),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual([result.lyra.x,result.lyra.actions],[1,0]);
+  assert.equal(result.tiles['0,0'].rubbleSearch,undefined);assert.equal(result.tiles['0,0'].rubble1058,undefined);
+  assert.deepEqual(result.tiles['0,0'].traits,['Underground','Mine']);
+  assert.equal(result.partySearchDiscard1058.at(-1).uid,search.uid);
+  assert.equal(result.lyraDiscard.at(-1).uid,card.uid);
+ }
+ const replay=await move(restored);
+ assert.ok(replay.data.duplicate||replay.type==='MECHANICS_COMMAND_REJECTED');
+});
+
+
 for(const equipped of [false,true])
 test(`EQ117 room Hold Formation uses the exact ${equipped?'equipped':'carried-only'} Warblade and the ally’s paid movement`,async()=>{
  const item={id:'EQ117',key:'equipment:EQ117',kind:'equipment',qty:1};
@@ -28892,4 +28980,116 @@ for(const attack of [false,true])test(`H011-015 a paid Volatile Magic stays arme
  assert.deepEqual(view(save.state.game),expired);
  await patch(b,stale);
  assert.deepEqual(view((await read(b)).game),expired);
+});
+
+test('H011-015 Q010 hosted Fortress Gate commits exact recoil with the Attack, save retry and replay',async t=>{
+ const hero='Malachar',card={id:'H011-015',uid:'q010-fortress-volatile',name:'Volatile Magic',speed:'Action',category:'Support',cost:1};
+ const {a,b,name}=await room('E016',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q010',questStatus:{Q010:'Available'},genericQuest:{
+   id:'Q010',flags:{q010Setup:true,gateReinforced:false},
+   counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}});
+  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.inventory[hero]=[];g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:3,x:0,y:0,conditions:[],hand:[card],deck:[],discard:[]}};
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ function view(game){
+  const unit=S.body(game,hero);
+  return {health:unit.hp,actions:unit.actions,bonus:unit.nextAttackBonus,armed:unit.volatileMagic1061,
+   gate:game.campaign.genericQuest.counters.gateHp,serverCard:game.reinforcedVolatile1061?.cardUid,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ }
+ const before=view(await read(a));
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'})).type,'TURN_COMMAND_ACK');
+ await resources(a,after=>{
+  const zones=after.cards[hero];
+  zones.discard.push(zones.hand.splice(zones.hand.findIndex(row=>row.uid===card.uid),1)[0]);
+ });
+ const game=await read(b),ready=view(game);
+ assert.deepEqual(ready,{...before,actions:2,bonus:3,armed:{turn:S.activationToken(game,hero),bonus:3},
+  serverCard:card.uid,hand:[],discard:[card.uid]});
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(view(await read(owner)),ready);
+ const request={id:'paid-gate-volatile',tileKey:'0,0',targetId:'gate'};
+ const attack=()=>owner.rpc('MECHANICS_COMMAND',W.q010FortressAttackOp,request);
+ const invalid=await owner.rpc('MECHANICS_COMMAND',W.q010FortressAttackOp,{...request,id:'invalid-gate-target',targetId:'missing'});
+ assert.equal(invalid.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(view(await read(b)),ready);
+ const roomFile=path.join(dir,name+'.json'),blocked=roomFile+'.tmp';
+ fs.mkdirSync(blocked);
+ try{
+  const failed=await attack();
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Fortress Attack could not be saved/);
+ }finally{fs.rmdirSync(blocked);}
+ assert.deepEqual(view(await read(b)),ready);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game),ready);
+ const settled=await attack();
+ assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+ assert.deepEqual([settled.data.result.attack,settled.data.result.damage,settled.data.result.afterHp],[7,3,9]);
+ const expected={...ready,health:6,actions:1,bonus:0,armed:undefined,gate:9,serverCard:undefined};
+ assert.deepEqual(view(await read(b)),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game),expected);
+ const replay=await attack();
+ assert.equal(replay.type,'MECHANICS_COMMAND_ACK',replay.data.reason);
+ assert.equal(replay.data.duplicate,true);
+ assert.deepEqual(view(await read(b)),expected);
+ const ordinary=await owner.rpc('MECHANICS_COMMAND',W.q010FortressAttackOp,{...request,id:'ordinary-fortress-attack'});
+ assert.equal(ordinary.type,'MECHANICS_COMMAND_ACK',ordinary.data.reason);
+ assert.deepEqual([ordinary.data.result.attack,ordinary.data.result.damage],[4,1]);
+ const after=view(await read(b));
+ assert.deepEqual(after,{...expected,actions:0,gate:8});
+ t.diagnostic(JSON.stringify({ready,expected,after,invalid:true,rollback:true,rejoin:true,replay:true}));
+});
+
+for(const weapon of ['EQ045','EQ048','EQ049'])test(`H005-002 Quick Shot rejects concealed or blocked hosted targets with ${weapon}`,async()=>{
+ const hero='Rowan',starter=weapon==='EQ045',storm=weapon==='EQ049';
+ const uid='quick-shot-visible',card={id:'H005-002',uid,name:'Quick Shot',category:'Attack',speed:'Action',
+  cost:1,range:'Within 3 Connections',traits:'Martial; Bow; Ranger',keywords:'Ranged; Quick'};
+ const {a,b}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:16,armor:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:9,maxHp:9,actions:3,hand:[card],discard:[],deck:[],conditions:[]}};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].edges.N={open:false};
+  g.tiles['1,0'].enemies=[{...copy(enemy),name:'Hidden Raider',enemyUid1074:'quick-shot-hidden',conditions:['Hidden']}];
+  g.tiles['2,0'].enemies=[enemy];
+  g.tiles['1,-1']={...g.tiles['2,0'],edges:{S:1},
+   enemies:[{...copy(enemy),name:'Raider behind a closed edge',enemyUid1074:'quick-shot-closed'}]};
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const start=await read();
+ const hidden=start.tiles['1,0'].enemies[0],visible=start.tiles['2,0'].enemies[0],closed=start.tiles['1,-1'].enemies[0];
+ const power=require('../public/hero-reference-33628.js').get(hero).attack+
+  require('../public/enemy-hero-attack-v1074.js').equipment[weapon].attack-1;
+ const fire=async enemy=>{
+  const before=await read(),selectedEnemyId=enemy.roomEnemyId3301;
+  const hit=damagePacket(before,power,{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:storm,ranged:true,
+   melee:false,weaponId:weapon,equipmentCard1061:card.id,equipmentCardUid1061:uid,damageType:'Piercing',
+   ...(!starter?{quickShotCard1061:{cardUid:uid,selectedEnemyId}}:{}),
+   ...(storm?{stormBowCard1061:{cardUid:uid,copyId:weapon}}:{})},selectedEnemyId);
+  return a.rpc('COMBAT_COMMAND','',{changes:hit.changes,enemyEvents1074:[hit.event]});
+ };
+ assert.equal((await fire(hidden)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await fire(closed)).type,'COMBAT_COMMAND_REJECTED');
+ const still=await read();
+ assert.equal(S.body(still,hero).actions,S.body(start,hero).actions);
+ assert.deepEqual(S.body(still,hero).hand,S.body(start,hero).hand);
+ assert.deepEqual(S.body(still,hero).discard,[]);
+ assert.deepEqual([hidden,visible,closed].map(en=>W.find(still,en.roomEnemyId3301,false).en.hp),[16,16,16]);
+ if(starter){
+  const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment',combatPending33621:true});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ }
+ const accepted=await fire(visible);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const after=await read();
+ assert.equal(S.body(after,hero).actions,S.body(start,hero).actions-1);
+ assert.deepEqual([hidden,visible,closed].map(en=>W.find(after,en.roomEnemyId3301,false).en.hp),[16,16-power,16]);
+ if(!starter)assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[uid]);
 });

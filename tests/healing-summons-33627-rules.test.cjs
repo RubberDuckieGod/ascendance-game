@@ -800,6 +800,30 @@ test('Hit and Run grants new Stealth on defeat and resolves one optional legal M
  assert.equal(reloaded.lyra.x,1);assert.equal(reloaded.lyra.actions,0);assert.equal(reloaded.lyra.stealth,true);
  assert.match(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'1,0'}).error,/current healing passive/);
 });
+for(const shared of [false,true])test(`SD058 charges one additional Move Action on each named Lyra strike departure ${shared?'from shared Weak Supports':'from an ordinary Cave'}`,()=>{
+ for(const cardId of ['H002-005','H002-016','H002-020']){
+  const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};
+  const mine={id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine']};
+  const cavern={id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern']};
+  Object.assign(g.tiles['0,0'],shared?{...mine,traits:[...mine.traits,'Difficult Terrain'],rubble1058:true,
+   rubbleIntroducedDifficultTerrain1058:true}:cavern,{rubbleSearch:true});
+  Object.assign(g.tiles['1,0'],shared?cavern:mine);
+  assert.equal(R.offerLyraStrikeMove1061(g,cardId,'defeat-without-rubble-payment',true),null);
+  assert.equal(g.tiles['0,0'].rubbleSearch,true);
+  g.lyra.actions=1;
+  const receipt=R.offerLyraStrikeMove1061(g,cardId,'defeat-with-rubble-payment',true);
+  assert.ok(receipt);
+  assert.deepEqual(R.lyraStrikeMoves1061(g).map(({key,cost})=>({key,cost})),[{key:'1,0',cost:1}]);
+  const declined=structuredClone(g);
+  assert.equal(R.resolveChoice(declined,'Lyra',{choiceId:receipt.id,tileKey:null}).declined,true);
+  assert.equal(declined.lyra.actions,1);assert.equal(declined.tiles['0,0'].rubbleSearch,true);
+  const paid=R.resolveChoice(g,'Lyra',{choiceId:receipt.id,tileKey:'1,0'});
+  assert.equal(paid.cost,1);assert.equal(g.lyra.actions,0);assert.equal(g.lyra.x,1);
+  assert.equal(g.tiles['0,0'].rubbleSearch,undefined);assert.equal(g.tiles['0,0'].rubble1058,undefined);
+  assert.deepEqual(g.tiles['0,0'].traits,shared?mine.traits:cavern.traits);
+ }
+});
+
 test('Shadow Ambush and Death from the Shadows only offer their Move after a defeat and only Death regains Stealth',()=>{
  for(const id of ['H002-005','H002-020']){
   const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};

@@ -10628,6 +10628,10 @@ if(typeof addHeroCondition==='function'){
   if(pendingHandAttack&&!pendingHandAttack.isCurrent())pendingHandAttack.controller.abort();
  };
  function handAttackTargets(h,card){
+  if(card.id==='H005-002')return ascEnemyWorld1074.quickShotTargets1061(g,h).map(target=>{
+   const [x,y]=target.key.split(',').map(Number);
+   return {...target,x,y};
+  });
   if(card.id==='H004-003')return extraLegalEnemyTargets(h,card).filter(({t,en})=>
    t.revealed!==false&&!t.unrevealed&&!t.faceDown&&!window.ascStatusRules33627?.isConcealed(en))
    .map(target=>({...target,key:key(target.x,target.y)}));

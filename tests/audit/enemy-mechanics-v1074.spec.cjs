@@ -14272,6 +14272,51 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Q010 p
  }finally{await room.close();}
 });
 
+for(const multi of [false,true])test(`H011-015 Q010 ${multi?'hosted':'solo'} native Fortress Gate Attack settles its Volatile Magic recoil`,async({browser},info)=>{
+ const hero='Malachar';
+ const room=await setup(browser,{quest:'Q010',party:multi?[hero,'Lyra']:[hero],actor:hero,startingWeapon:hero,
+  heroes:{Malachar:{hp:7,key:'0,0'},Lyra:{key:'2,0'}},cards:{Malachar:['H011-015']},
+  deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true,revealResolved:true}},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q010',resolved:false,revealed:{L020:true},
+   flags:{q010Setup:true,gateReinforced:false},counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}}},multi);
+ const [owner]=room.pages,panel=owner.locator('#questObjectiveStatus');
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Malachar');
+  return {round:g.round,phase:g.phase,actions:heroActionCount('Malachar'),health:heroCurrentHp('Malachar'),
+   gate:g.campaign.genericQuest.counters.gateHp,bonus:Number(body.nextAttackBonus||0),
+   volatile:body.volatileMagic1061?.bonus??0,discard:body.discard.map(card=>card.uid),hand:body.hand.map(card=>card.uid)};
+ });
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({round:3,phase:'Hero Phase',actions:3,health:7,gate:12,bonus:0,volatile:0,discard:[]});
+  expect(uid).toEqual(expect.any(String));
+  const normal=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Malachar',{key:'0,0'}).attackValue);
+  const gate=panel.getByRole('button',{name:'Attack Fortress Gate · 1 Action',exact:true});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  const armed={...before,actions:2,bonus:3,volatile:3,hand:[],discard:[uid]};
+  await expect.poll(()=>read(owner)).toEqual(armed);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(armed);
+  if(multi){
+   await claim(room,hero);
+   await expect.poll(()=>read(owner)).toEqual(armed);
+  }
+  await gate.click();
+  const charged={...armed,actions:1,health:6,gate:12-Math.max(1,normal+3-4),bonus:0,volatile:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(charged);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.reinforcedVolatile1061).toBeUndefined();
+   expect(saved.heroRuntimeStates[hero]).toMatchObject({hp:6,actions:1,discard:[expect.objectContaining({uid})]});
+  }
+  await gate.click();
+  const settled={...charged,actions:0,gate:charged.gate-Math.max(1,normal-4)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('volatile-magic-fortress-recoil',{body:JSON.stringify({multi,normal,before,armed,charged,settled}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('LT142 Room native progression applies the Banner to Kael’s Perfect Sequence',async({browser},info)=>{
  const round=3;
  const room=await setup(browser,{party:['Kael','Aldric'],bannerOwner:'Aldric',round,turnActions:{Kael:1},heroLevels:{Kael:15},heroXp:{Kael:11900},
@@ -19265,5 +19310,45 @@ for(const hosted of [false,true])test(`H005-002 ${hosted?'hosted':'solo'} Quick 
   await reload(room,hosted?1:0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(stopped);
   await info.attach('quick-shot-armor-floor',{contentType:'application/json',body:JSON.stringify({before,hit,stopped})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H005-002 ${hosted?'hosted':'solo'} Quick Shot offers only open and visible targets before payment`,async({browser},info)=>{
+ const hero='Rowan',near='Visible Raider',far='Raider at three open connections',hidden='Hidden Raider',blocked='Raider behind a closed edge';
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,startingWeapon:hero,
+  cards:{[hero]:['H005-002']},tiles:{
+   '0,0':{id:'L001',edges:{E:1}},'1,0':{id:'L001',edges:{W:1,E:1,N:{open:false}}},
+   '2,0':{id:'L001',edges:{W:1,E:1}},'3,0':{id:'L001',edges:{W:1}},'1,-1':{id:'L001',edges:{S:1}},
+  },enemies:[
+   {id:'E001',key:'1,0',patch:{name:near,hp:15,max:15,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:hidden,hp:15,max:15,armor:0,conditions:['Hidden']}},
+   {id:'E001',key:'3,0',patch:{name:far,hp:15,max:15,armor:0}},
+   {id:'E001',key:'1,-1',patch:{name:blocked,hp:15,max:15,armor:0}},
+  ]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(names=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const foes=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+  return {actions:heroActionCount('Rowan'),weapon:g.equipped.Rowan.Weapon,hand:unit.hand.map(card=>card.uid),
+   discard:unit.discard.map(card=>card.uid),health:names.map(name=>foes.find(enemy=>enemy.name===name)?.hp)};
+ },[near,far,hidden,blocked]);
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+ const choice=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,weapon:'EQ045',hand:[expect.stringMatching(/^H005-002-/)],discard:[],health:[15,15,15,15]});
+  await card.click();
+  await expect(choice.getByRole('button',{name:near,exact:true})).toBeVisible();
+  await expect(choice.getByRole('button',{name:far,exact:true})).toBeVisible();
+  await expect(choice.getByRole('button',{name:hidden,exact:true})).toHaveCount(0);
+  await expect(choice.getByRole('button',{name:blocked,exact:true})).toHaveCount(0);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+  await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+  await card.click();
+  await choice.getByRole('button',{name:far,exact:true}).click();
+  const after={...before,actions:2,hand:[],discard:before.hand,health:[15,11,15,15]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('quick-shot-open-visible-targets',{contentType:'application/json',body:JSON.stringify({before,after})});
  }finally{await room.close()}
 });

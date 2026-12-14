@@ -4,9 +4,10 @@ const {randomUUID} = require('node:crypto');
 
 function prepare(mode,withEmber) {
   const rowan=runtimeHeroState('Rowan'), cards=[...rowan.hand,...rowan.deck,...rowan.discard];
-  const ballista=mode.startsWith('ballista-');
-  const hunt=cards.find(card=>card.id==='H005-019'), shot=cards.find(card=>card.id===(mode==='ricochet'||ballista?'H005-006':'H005-001'));
-  if(!hunt?.uid||!shot?.uid)throw Error('Missing Master’s Hunt or Hunter’s Shot from the actual Hero Deck.');
+  const ballista=mode.startsWith('ballista-'),quickShot=mode==='quick-shot';
+  const shotId=quickShot?'H005-002':mode==='ricochet'||ballista?'H005-006':'H005-001';
+  const hunt=cards.find(card=>card.id==='H005-019'), shot=cards.find(card=>card.id===shotId);
+  if(!hunt?.uid||!shot?.uid)throw Error('Missing Master’s Hunt or the selected follow-up from the actual Hero Deck.');
   const others=cards.filter(card=>card.category!=='Attack'&&card!==hunt).slice(0,3);
   const hand=[hunt,shot,...others];
   Object.assign(rowan,{x:0,y:0,actions:3,conditions:[],hand,deck:cards.filter(card=>!hand.includes(card)),discard:[]});
@@ -29,7 +30,15 @@ function prepare(mode,withEmber) {
     quarry.conditions.push({name:'Barrier',remaining:2});
     if(mode==='ballista-lethal')quarry.hp=quarry.max=ascMastersHunt1061.damage(g,quarry)-1;
   }
-  g.tiles['1,0'].enemies.push(enemy('Follow-up target',40,mode!=='out-of-range'));
+  g.tiles['1,0'].enemies.push(enemy('Follow-up target',40,mode!=='out-of-range'&&!quickShot));
+  if(quickShot){
+    const concealed=enemy('Concealed follow-up',20,false);
+    concealed.conditions=['Hidden'];
+    g.tiles['1,0'].enemies.push(concealed);
+    g.tiles['1,0'].edges.N={open:false};
+    g.tiles['1,-1']={...structuredClone(g.tiles['1,0']),edges:{S:1},
+      enemies:[enemy('Follow-up behind a closed connection',20,false)]};
+  }
   if(['ricochet','cancel-target'].includes(mode))g.tiles['2,0'].enemies.push(enemy('Second target',40,false));
   g.tiles['4,0'].enemies.push(enemy('Beyond range',30,true));
   if(withEmber){
@@ -46,6 +55,7 @@ function state() {
   return {actions:r.actions,hand:r.hand.map(card=>card.uid),deck:r.deck.map(card=>card.uid),discard:r.discard.map(card=>card.uid),
     quarry:g.tiles['3,0'].enemies[0]?.hp??0,follow:g.tiles['1,0'].enemies[0]?.hp??0,second:g.tiles['2,0'].enemies[0]?.hp??0,beyond:g.tiles['4,0'].enemies[0]?.hp??0,
     barrier:g.tiles['3,0'].enemies[0]?.conditions.find(row=>row.name==='Barrier')?.remaining,
+    ...(g.tiles['1,-1']?{closed:g.tiles['1,-1'].enemies[0]?.hp,concealed:g.tiles['1,0'].enemies[1]?.hp}:{}),
     ballista:g.arcaneBallistaExhausted1061,ember,emberStock:g.lootDeck.filter(id=>id==='LT147').length,
     emberCopies:g.inventory.Rowan.find(row=>row.id==='LT147')?.qty??0,emberTarget:target?ascEnemyWorld1074.uid(g,target):null};
 }
@@ -75,9 +85,12 @@ async function join(page,code,hero){
 
 for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[false,'survives'],[false,'out-of-range'],
   [false,'cancel-target'],[false,'ricochet'],[true,'ricochet'],[true,'lethal'],[true,'decline'],[true,'survives'],
+  [false,'quick-shot'],[true,'quick-shot'],
   [false,'ballista-lethal'],[true,'ballista-lethal'],[true,'ballista-survives'],[true,'ballista-zero'],
   [false,'lethal',true],[true,'lethal',true],[false,'survives',true],[true,'survives',true]]){
-  const title=withEmber?`LT147 Master’s Hunt adds Ember to ${mode==='lethal'?'the waived Hunter’s Shot':'its surviving paid opener'}`:
+  const quickShot=mode==='quick-shot';
+  const title=quickShot?'H005-002 Master’s Hunt waives Quick Shot only against a legal visible target':
+    withEmber?`LT147 Master’s Hunt adds Ember to ${mode==='lethal'?'the waived Hunter’s Shot':'its surviving paid opener'}`:
     `H005-019 Master’s Hunt ${mode} resolves its printed paid/waived Attacks`;
   test(`${title} in ${online?'two clients':'solo'}`,async({browser},info)=>{
     test.setTimeout(75000);
@@ -143,7 +156,7 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
         }
         await quarry.click({timeout:8000});
       }
-      const offers=['lethal','decline','ricochet','cancel-target'].includes(mode);
+      const offers=['lethal','decline','ricochet','cancel-target','quick-shot'].includes(mode);
       if(offers){
         await expect(follow).toBeVisible();
         expect(await owner.evaluate(state)).toMatchObject({quarry:0,follow:40});
@@ -158,14 +171,22 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
         }
         if(mode==='decline')await follow.getByRole('button',{name:'End Master’s Hunt',exact:true}).click();
         else{
-          await follow.getByRole('button',{name:mode==='ricochet'?'Ricochet Arrow':/Hunter.s Shot/,exact:true}).click();
-          if(mode==='ricochet'){
+          if(quickShot){
+            const shots=follow.getByRole('button',{name:'Quick Shot',exact:true});
+            await shots.first().click();
+            const target=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+            for(const name of ['Hunt quarry','Beyond range','Concealed follow-up','Follow-up behind a closed connection'])
+              await expect(target.getByRole('button',{name,exact:true})).toHaveCount(0);
+            await target.getByRole('button',{name:'Follow-up target',exact:true}).click();
+          }else if(mode==='ricochet'){
+            await follow.getByRole('button',{name:'Ricochet Arrow',exact:true}).click();
             await owner.getByRole('dialog',{name:'Ricochet Arrow: choose the first Enemy',exact:true})
               .getByRole('button',{name:'Follow-up target',exact:true}).click();
             const second=owner.getByRole('dialog',{name:'Ricochet Arrow: choose a second Enemy within 1 connection',exact:true});
             await expect(second.getByRole('button',{name:'Follow-up target',exact:true})).toHaveCount(0);
             await second.getByRole('button',{name:'Second target',exact:true}).click();
           }else{
+            await follow.getByRole('button',{name:/Hunter.s Shot/,exact:true}).click();
             const target=owner.getByRole('dialog',{name:/Hunter.s Shot: choose an Enemy/});
             await expect(target.getByRole('button',{name:'Hunt quarry',exact:true})).toHaveCount(0);
             await target.getByRole('button',{name:mode==='cancel-target'?'Cancel Attack':'Follow-up target',exact:true}).click();
@@ -175,6 +196,8 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
       const expected=ballista?{actions:1,quarry:mode==='ballista-lethal'?0:mode==='ballista-zero'?40:40-ordinaryAttack-3-1,
         discard:[hunt],hand:[shot,...others],follow:40,deck:before.deck,beyond:30,
         ...(mode==='ballista-lethal'?{}:{barrier:2}),ballista:{'EQ058:copy:hunt-native-ballista':true}}:
+        quickShot?{actions:1,quarry:0,discard:[hunt,shot],hand:others,deck:before.deck,beyond:30,
+          follow:40-Math.max(1,ordinaryAttack-1),closed:20,concealed:20}:
         mode==='lethal'?{actions:1,quarry:0,discard:[hunt,shot],hand:[...others,before.deck[0]],deck:before.deck.slice(1),beyond:30}:
         mode==='ricochet'?{actions:1,quarry:0,discard:[hunt,shot],hand:others,deck:before.deck,beyond:30}:
         ['decline','cancel-target'].includes(mode)?{actions:1,quarry:0,discard:[hunt],hand:[shot,...others],follow:40,beyond:30}:
@@ -191,7 +214,14 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
       if(mode==='survives')expect((await owner.evaluate(state)).quarry).toBeLessThan(40);
       if(peer){
         const sent=frames.find(frame=>frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.mastersHunt1061);
-        expect(sent?.data.weaponAttack33621.mastersHunt1061).toMatchObject({originalUid:hunt,followUid:['lethal','ricochet'].includes(mode)?shot:null});
+        const playedFollow=['lethal','ricochet','quick-shot'].includes(mode)?shot:null;
+        expect(sent?.data.weaponAttack33621.mastersHunt1061).toMatchObject({originalUid:hunt,followUid:playedFollow});
+        if(quickShot){
+          expect(sent.data.enemyEvents1074).toHaveLength(2);
+          expect(sent.data.enemyEvents1074[1]).toMatchObject({incoming:Math.max(1,ordinaryAttack-1),
+            attack:{equipmentCard1061:'H005-002',mastersHunt1061:shot}});
+          expect(frames.filter(frame=>frame.direction==='sent'&&frame.type==='TURN_COMMAND'&&frame.data.op==='ADJUST_ACTIONS')).toEqual([]);
+        }
         if(withEmber){
           const qualified=sent.data.enemyEvents1074.filter(event=>event.attack?.dragonfireEmber1061===true);
           expect(qualified).toHaveLength(1);
@@ -207,7 +237,7 @@ for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[
         }
         const ack=()=>frames.find(frame=>frame.type==='COMBAT_COMMAND_ACK'&&frame.data.id===sent.data.id&&frame.data.mastersHunt1061);
         await expect.poll(ack).toBeTruthy();
-        expect(ack().data.mastersHunt1061).toMatchObject({originalUid:hunt,paid:2,followUid:['lethal','ricochet'].includes(mode)?shot:null});
+        expect(ack().data.mastersHunt1061).toMatchObject({originalUid:hunt,paid:2,followUid:playedFollow});
         await owner.evaluate(command=>mpSend('COMBAT_COMMAND',command),sent.data);
         await expect.poll(()=>frames.some(frame=>frame.type==='COMBAT_COMMAND_ACK'&&frame.data.id===sent.data.id&&frame.data.duplicate)).toBe(true);
         for(const page of pages)await expect.poll(()=>page.evaluate(state)).toMatchObject(expected);

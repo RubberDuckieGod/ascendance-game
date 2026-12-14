@@ -808,7 +808,7 @@ for(const hosted of [false,true])test(`Supply Wagon Wreck native ${hosted?'hoste
  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
  try{
-  await open(owner,server,errors,message=>hosted&&message.includes('receives the random Equipment')?'2':'1');
+  await open(owner,server,errors);
   if(peer)await open(peer,server,errors);
   await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
   const state=await owner.evaluate(hosted=>{
@@ -853,6 +853,7 @@ for(const hosted of [false,true])test(`Supply Wagon Wreck native ${hosted?'hoste
   await owner.waitForFunction(()=>pEnc?.card?.id==='EN027'&&pEnc.severity===7);
   expect(await read()).toEqual({gold:37,hp:health,bleeding:true,actions:2,searches:1,stock:['EQ001'],discard:[],gear:[]});
   await owner.locator('#resolveEnc').click();
+  if(hosted)await owner.getByRole('dialog',{name:'Supply Wagon Wreck',exact:true}).getByRole('button',{name:'Rowan',exact:true}).click();
   await owner.waitForFunction(()=>pEnc?.card?.id==='EN030'&&pEnc.severity===3);
   const opened=await owner.evaluate(()=>({id:pEnc.card.id,source:pEnc.source,severity:pEnc.severity,mode:pEnc.severityMode}));
   expect(opened).toEqual({id:'EN030',source:'Supply Wagon Wreck Follow-up',severity:3,mode:'fixed'});
@@ -860,6 +861,7 @@ for(const hosted of [false,true])test(`Supply Wagon Wreck native ${hosted?'hoste
   expect(held).toEqual({gold:37,hp:health,bleeding:true,actions:2,searches:1,stock:[],discard:[],gear:[recipient]});
   if(peer)expect(await peer.evaluate(observe,await canonical(peer))).toEqual(held);
   await owner.locator('#resolveEnc').click();
+  await owner.getByRole('dialog',{name:'Quiet Road',exact:true}).getByRole('button',{name:'Garruk',exact:true}).click();
   await owner.waitForFunction(()=>!pEnc);
   const settled={...held,hp:health+3,bleeding:false,discard:['EN027','EN030']};
   await expect.poll(async()=>{const view=await read();return {...view,discard:[...view.discard].sort()}}).toEqual(settled);
