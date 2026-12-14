@@ -281,6 +281,26 @@ function upperCacheGame(){
  return g;
 }
 
+async function cacheStrike(owner,observer,enemyId,ordinal){
+ const debit=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+ assert.equal(debit.type,'TURN_COMMAND_ACK',debit.data.reason);
+ const game=structuredClone((await observer.canonical()).data.game);
+ const enemy=world.find(game,enemyId).en;
+ assert.equal(game.equipped.Aldric.Weapon,dragonsteel.id);
+ assert.equal(world.dragonsteelLongsword(game,'Aldric'),true);
+ const amount=aldricAttack+dragonsteel.attack-Math.max(0,enemy.armor-2);
+ const beforeState=structuredClone(enemy.enemyState1074||{});
+ const eventId=`cache-elite-strike-${ordinal}`;
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId};
+ const outcome=world.damageEnemy(game,enemy,amount,attack);
+ const reply=await owner.rpc('COMBAT_COMMAND',null,{id:eventId,sourceHash1074:world.C.source.sha256,
+  changes:[{enemyId,hpDelta:-outcome.damage,remove:outcome.defeated}],
+  enemyEvents1074:[{enemyId,incoming:amount,afterDamage:outcome.damage,beforeState,attack}],
+ });
+ assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+ return outcome;
+}
+
 test('EN017 upper bands choose ordinary Equipment before exact Elite setup and hold the card through actual defeats',()=>{
  for(const severity of [5,6,7,8])for(const solo of [false,true]){
   const g=upperCacheGame();
@@ -406,27 +426,8 @@ for(const severity of [6,7])test(`EN017 hosted Severity ${severity} commits one 
    assert.deepEqual(cacheCombatRow(rejoined),record);
    assert.equal(qty(rejoined,'Lyra',ordinaryEquipmentId),1);
   }
-  const strike=async (enemyId,ordinal)=>{
-   const debit=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
-   assert.equal(debit.type,'TURN_COMMAND_ACK',debit.data.reason);
-   const game=structuredClone((await peer.canonical()).data.game);
-   const enemy=world.find(game,enemyId).en;
-   assert.equal(game.equipped.Aldric.Weapon,dragonsteel.id);
-   assert.equal(world.dragonsteelLongsword(game,'Aldric'),true);
-   const amount=aldricAttack+dragonsteel.attack-Math.max(0,enemy.armor-2);
-   const beforeState=structuredClone(enemy.enemyState1074||{});
-   const eventId=`cache-elite-strike-${ordinal}`;
-   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId};
-   const outcome=world.damageEnemy(game,enemy,amount,attack);
-   const reply=await owner.rpc('COMBAT_COMMAND',null,{id:eventId,sourceHash1074:world.C.source.sha256,
-    changes:[{enemyId,hpDelta:-outcome.damage,remove:outcome.defeated}],
-    enemyEvents1074:[{enemyId,incoming:amount,afterDamage:outcome.damage,beforeState,attack}],
-   });
-   assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
-   return outcome;
-  };
   for(const [index,enemyId] of record.enemyIds.entries()){
-   const outcome=await strike(enemyId,index+1);
+   const outcome=await cacheStrike(owner,peer,enemyId,index+1);
    assert.equal(outcome.defeated,true);
    const game=(await peer.canonical()).data.game,held=cacheCombatRow(game),finished=index===record.enemyIds.length-1;
    assert.deepEqual(held.defeatedIds,record.enemyIds.slice(0,index+1));
@@ -447,3 +448,152 @@ for(const severity of [6,7])test(`EN017 hosted Severity ${severity} commits one 
    attacks:record.enemyIds.length,discard:uid,authenticatedRejoin:true,heldRejoin:severity===7,setupRollback:severity===7}));
  }finally{for(const player of peers)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+const transition=require('../public/quest-transition-rules-33626.js');
+for(const custody of ['unhurt','one-defeat','transfer-and-equip','sold-and-replaced'])test(
+ `EN017 actual Q005 Retreat and retry follows exact Equipment custody for ${custody}`,
+ {timeout:20000},async t=>{
+  const oneDefeat=custody==='one-defeat',transfer=custody==='transfer-and-equip',sale=custody==='sold-and-replaced';
+  const g=upperCacheGame(),port=await freePort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-saboteurs-teardown-'));
+  const room='SABOTEURS-CACHE-TEARDOWN',file=path.join(dir,room+'.json');
+  g.encDeck=[{...card(g),fixedSeverity:7}];
+  g.inventory.Lyra=[{kind:'equipment',key:'equipment:EQ004',id:'EQ004',qty:1}];
+  Object.assign(g.campaign,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537,
+   history:[],questStatus:{Q004:'Completed',Q005:'Available'}});
+  const originX=sale?1:0,originKey=`${originX},0`;
+  if(sale){
+   g.tiles['1,0']=g.tiles['0,0'];
+   g.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],revealed:true,visited:true,enemies:[]};
+   g.hero.x=1;
+   g.activeMerchant={name:'Traveling Merchant',sourceCard:'EN029',locationKey:'0,0',rarities:['Common']};
+  }
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  let child,owner,peer;
+  try{
+   child=await start(dir,port,{confirmListeningChild:true});
+   owner=await connect(port,room,'Aldric');
+   const at=owner.send('JOIN',{});
+   await owner.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+   if(transfer||sale){
+    peer=await connect(port,room,'Lyra');
+    await peer.wait(peer.send('JOIN',{}),packet=>packet.type==='REJOIN_CREDENTIAL');
+   }
+   assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:'First Visit',origin:{x:originX,y:0,hero:'Aldric',firstVisitTileKey:originKey},
+   });
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const opened=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+    encounterSerial33621:draw.data.result.pending.encounterSerial33621,
+    encounterChoices1070:{[ordinaryEquipmentChoice]:'Lyra'},
+   });
+   assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+   const started=(await owner.canonical()).data.game,owned=cacheCombatRow(started);
+   assert.deepEqual(owned.defeatedIds,[]);
+   assert.deepEqual(started.tiles[originKey].enemies.map(world.enemyId),['E011','E012']);
+   if(oneDefeat)assert.equal((await cacheStrike(owner,owner,owned.enemyIds[0],1)).defeated,true);
+   const livePacket=await owner.canonical(),live=livePacket.data.game,c=live.campaign;
+   const retreat=await owner.wait(owner.send('QUEST_RETREAT_1061',{
+    id:'cache-actual-retreat',baseRevision:livePacket.revision,campaignId:c.instanceId32537,event:c.activeEvent,
+    quest:c.currentQuest,day:c.day,questEpoch33626:live.questTransitionAuthority33626?.epoch||0,
+   }),packet=>packet.type.startsWith('QUEST_RETREAT_1061_'));
+   assert.equal(retreat.type,'QUEST_RETREAT_1061_ACK',retreat.data.reason);
+   const retired=(await owner.canonical()).data.game,attempt=retired.campaign.lastQuestOutcome;
+   assert.equal(attempt.outcome,'Retreated');
+   assert.equal(retired.campaign.downtime,true);
+   assert.equal(qty(retired,'Lyra',ordinaryEquipmentId),1);
+   const changeResources=async(client,mutate)=>{
+    const status=await client.wait(client.send('REQUEST_RESOURCE_STATE',{}),packet=>packet.type==='RESOURCE_STATE');
+    const {goldLedger1067,lore,evidence,partyResources1058,...resources}=structuredClone(status.data.resources);
+    mutate(resources);
+    return client.rpc('RESOURCE_COMMAND',null,{round:status.data.round,baseSeq:status.data.seq,
+     questEpoch33626:retired.questTransitionAuthority33626?.epoch||0,resources});
+   };
+   if(transfer){
+    const given=await changeResources(peer,resources=>{
+     const index=resources.inventory.Lyra.findIndex(item=>item.id===ordinaryEquipmentId);
+     assert.ok(index>=0);
+     resources.inventory.Aldric.push(...resources.inventory.Lyra.splice(index,1));
+    });
+    assert.equal(given.type,'RESOURCE_COMMAND_ACK',given.data.reason);
+    const equipped=await changeResources(owner,resources=>{
+     const index=resources.inventory.Aldric.findIndex(item=>item.id===ordinaryEquipmentId);
+     assert.ok(index>=0);
+     resources.inventory.Aldric.splice(index,1);
+     const old=resources.equipped.Aldric.Weapon;
+     resources.inventory.Aldric.push({key:'equipment:'+old,kind:'equipment',id:old,qty:1});
+     resources.equipped.Aldric.Weapon=ordinaryEquipmentId;
+    });
+    assert.equal(equipped.type,'RESOURCE_COMMAND_ACK',equipped.data.reason);
+    assert.equal((await owner.canonical()).data.game.equipped.Aldric.Weapon,ordinaryEquipmentId);
+   }else if(sale){
+    const buy=resources=>{
+     resources.inventory.Lyra.push({key:'equipment:'+ordinaryEquipmentId,kind:'equipment',id:ordinaryEquipmentId,qty:1});
+     resources.gold-=15;
+    };
+    const denied=await changeResources(peer,buy);
+    assert.equal(denied.type,'RESOURCE_COMMAND_REJECTED');
+    const sold=await changeResources(peer,resources=>{
+     const index=resources.inventory.Lyra.findIndex(item=>item.id===ordinaryEquipmentId);
+     assert.ok(index>=0);
+     resources.inventory.Lyra.splice(index,1);
+     resources.gold+=5;
+    });
+    assert.equal(sold.type,'RESOURCE_COMMAND_ACK',sold.data.reason);
+    assert.equal(cacheCombatRow((await peer.canonical()).data.game).equipmentReward.disposed,true);
+    const replacement=await changeResources(peer,buy);
+    assert.equal(replacement.type,'RESOURCE_COMMAND_ACK',replacement.data.reason);
+    assert.equal(qty((await owner.canonical()).data.game,'Lyra',ordinaryEquipmentId),1);
+   }
+   const downtimed=await owner.canonical(),previous=downtimed.data.game;
+   assert.deepEqual(world.all(previous).map(({en})=>en.roomEnemyId3301),oneDefeat?owned.enemyIds.slice(1):owned.enemyIds);
+   assert.deepEqual(cacheCombatRow(previous).defeatedIds,oneDefeat?owned.enemyIds.slice(0,1):[]);
+   const state=structuredClone(downtimed.data),next=state.game;
+   Object.assign(next,transition.canonicalResources(next,'Q005').values);
+   Object.assign(next,{round:1,phase:'Hero Phase',activeEncounter320:null,passedHeroes32521:{},
+    tiles:{'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',enemies:[],visited:true,revealed:true,edges:{}}},
+    pool:[{id:'L001'},{id:'L003'}],
+   });
+   next.campaign.downtime=false;
+   for(const hero of next.partyHeroes){
+    const body=world.S.body(next,hero);
+    body.actions=3;
+    if(hero==='Aldric')next.hero={x:0,y:0};
+    else Object.assign(body,{x:0,y:0});
+   }
+   const command={id:'cache-actual-retry',baseRevision:downtimed.revision,fromQuest:'Q005',quest:'Q005',state};
+   const retry=()=>owner.wait(owner.send('QUEST_TRANSITION_33626',command),
+    packet=>packet.type==='QUEST_TRANSITION_ACK_33626'||packet.type==='QUEST_TRANSITION_REJECTED_33626');
+   if(custody==='unhurt'){
+    const original=read();
+    fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await retry();
+     assert.equal(failed.type,'QUEST_TRANSITION_REJECTED_33626');
+     assert.match(failed.data.reason,/could not be saved/);
+     assert.deepEqual(read(),original);
+    }finally{fs.rmdirSync(file+'.tmp')}
+   }
+   const reply=await retry();
+   assert.equal(reply.type,'QUEST_TRANSITION_ACK_33626',reply.data.reason);
+   const game=reply.data.state.game;
+   assert.deepEqual(world.all(game).map(row=>world.enemyId(row.en)),[]);
+   const keep=Number(oneDefeat||sale);
+   assert.equal(qty(game,'Lyra',ordinaryEquipmentId),keep);
+   assert.notEqual(game.equipped.Aldric.Weapon,ordinaryEquipmentId);
+   if(transfer)assert.equal(qty(game,'Aldric','EQ008'),1);
+   assert.equal(qty(game,'Lyra','EQ004'),1);
+   assert.deepEqual(game.equipmentDecks.Common,[]);
+   assert.equal(cacheCombatRow(game),undefined);
+   assert.equal(game.adventureLog.some(line=>line.includes('both Elite Goblins left play without defeat')),!oneDefeat&&!sale);
+   assert.deepEqual(read().inventory.Lyra,game.inventory.Lyra);
+   const replay=await retry();
+   assert.equal(replay.type,'QUEST_TRANSITION_ACK_33626',replay.data.reason);
+   assert.equal(replay.data.duplicate,true);
+   assert.equal(qty((await owner.canonical()).data.game,'Lyra',ordinaryEquipmentId),keep);
+   t.diagnostic(JSON.stringify({outcome:attempt.outcome,oldElites:owned.enemyIds,defeated:cacheCombatRow(previous).defeatedIds,
+    survivingAtRetreat:world.all(previous).length,newElites:world.all(game).length,
+    custody,equipmentStillPresent:qty(game,'Lyra',ordinaryEquipmentId),rollback:custody==='unhurt',duplicateNoop:true}));
+  }finally{peer?.close();owner?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });

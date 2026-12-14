@@ -98,10 +98,13 @@ function lostMerchantStock(g,h,id,kind,def){
 function ordinaryMerchantEquipment(g,id){
  return firstVisit()?.ordinaryRewardEquipment(g).find(card=>card.id===id)||null;
 }
+const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest||def.rewardOnly)return {error:'This item is not available from this merchant.'};
  if(kind==='equipment'&&id==='EQ015'&&!ordinaryMerchantEquipment(g,id))return {error:'The Steel Battle Axe is out of stock.'};
+ if(kind==='equipment'&&encounterEffects()?.cacheEquipmentFinite(g,id)&&!ordinaryMerchantEquipment(g,id))
+  return {error:'This Equipment has no available physical copy.'};
  if(active?.sourceCard==='EN011'){
   if(kind!=='equipment'||!ordinaryMerchantEquipment(g,id))return {error:'This merchant offers only eligible stocked Equipment.'};
  }else if(active?.sourceCard==='EN029'){
@@ -133,7 +136,8 @@ function purchase(g,h,id,kind='equipment'){
  if(Number(g.gold||0)<q.price)return {error:`The party needs ${q.price} Gold to buy ${q.name}.`};
  g.inventory??={};const rows=g.inventory[h]??=[],def=definition(id,kind),limit=kind==='equipment'?1:Number(def.stack)||1,active=offer(g,h);
  const caravanStock=!active&&access(g,h)?.partyStock;
- if(kind==='equipment'&&(caravanStock||active?.sourceCard==='EN011'||active?.sourceCard==='EN029'||id==='EQ015')){
+ if(kind==='equipment'&&(caravanStock||active?.sourceCard==='EN011'||active?.sourceCard==='EN029'||id==='EQ015'||
+    encounterEffects()?.cacheEquipmentFinite(g,id))){
   const stock=ordinaryMerchantEquipment(g,id);
   g.equipmentDecks[stock.rarity].splice(stock.index,1);
  }else if(caravanStock||active?.sourceCard==='EN029'){

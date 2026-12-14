@@ -760,6 +760,68 @@ function completeHazardFollowUp(g,id){
  delete row.card;
  return true;
 }
+function cacheEquipmentLocations(g,id){
+ const copies=[];
+ for(const rows of Object.values(g.inventory||{}))rows.forEach((item,index)=>{
+  if(item?.kind==='equipment'&&item.id===id)copies.push({quantity:Number(item.qty),discard:()=>rows.splice(index,1)});
+ });
+ for(const [hero,slots] of Object.entries(g.equipped||{})){
+  for(const [slot,value] of Object.entries(slots||{})){
+   (Array.isArray(value)?value:[value]).forEach((equipped,index)=>{
+    if(equipped!==id)return;
+    copies.push({quantity:1,discard:()=>{
+     const instances=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+     instances?.removeEquipped(g,hero,slot,index);
+     if(Array.isArray(value))value.splice(index,1);
+     else delete slots[slot];
+    }});
+   });
+  }
+ }
+ const stash=g.campaign?.partyStash1061?.items;
+ stash?.forEach(({item},index)=>{
+  if(item?.kind==='equipment'&&item.id===id)copies.push({quantity:Number(item.qty),discard:()=>stash.splice(index,1)});
+ });
+ for(const pile of Object.values(g.equipmentDecks||{}))pile.forEach((stock,index)=>{
+  if(stock===id)copies.push({quantity:1,discard:()=>pile.splice(index,1)});
+ });
+ return copies;
+}
+const cacheEquipmentOwed=g=>hazardCombatRows(g).filter(row=>row.cardId===saboteursCache&&row.stage==='combat'&&
+ row.enemyIds.length===2&&!row.defeatedIds.length&&row.equipmentReward&&!row.equipmentReward.disposed);
+const cacheEquipmentFinite=(g,id)=>cacheEquipmentOwed(g).some(row=>row.equipmentReward.itemId===id);
+function cacheEquipmentDisposals(g,after=g){
+ return cacheEquipmentOwed(g).filter(row=>!cacheEquipmentLocations(after,row.equipmentReward.itemId).length);
+}
+function recordCacheEquipmentDisposals(g){
+ for(const row of cacheEquipmentDisposals(g))row.equipmentReward.disposed=true;
+}
+function discardCacheEquipment(g,id){
+ const copies=cacheEquipmentLocations(g,id);
+ if(copies.length!==1||copies[0].quantity!==1)return false;
+ copies[0].discard();
+ return true;
+}
+function settleCacheTeardown(before,next){
+ if(!before?.campaign||!next?.campaign||before.campaign.instanceId32537!==next.campaign.instanceId32537)return [];
+ const enemies=g=>Object.values(g.tiles||{}).flatMap(tile=>tile.enemies||[]);
+ const oldEnemies=new Set(enemies(before).filter(enemy=>Number(enemy.hp)>0).map(enemy=>enemy.roomEnemyId3301));
+ const newEnemies=new Set(enemies(next).map(enemy=>enemy.roomEnemyId3301));
+ const discarded=[];
+ for(const row of hazardCombatRows(before)){
+  if(row.cardId!==saboteursCache||row.stage!=='combat'||row.enemyIds.some(id=>newEnemies.has(id)))continue;
+  if(next[hazardCombatKey]?.[row.id])delete next[hazardCombatKey][row.id];
+  if(next.activeEncounter320?.token===row.token)next.activeEncounter320=null;
+  if(!row.equipmentReward||row.equipmentReward.disposed||row.enemyIds.length!==2||row.defeatedIds.length||
+     !row.enemyIds.every(id=>oldEnemies.has(id)))continue;
+  const {itemId,name}=row.equipmentReward;
+  if(discardCacheEquipment(next,itemId)){
+   discarded.push(itemId);
+   (next.adventureLog??=[]).unshift(`Saboteur's Cache: discard ${name}; both Elite Goblins left play without defeat.`);
+  }
+ }
+ return discarded;
+}
 function settleHazardCombat(g,{completedRound,random=Math.random,drawLoot}={}){
  const live=new Set(Object.values(g.tiles||{}).flatMap(tile=>(tile.enemies||[]).filter(en=>Number(en.hp)>0).map(en=>en.roomEnemyId3301)));
  const results=[];
@@ -2057,5 +2119,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
