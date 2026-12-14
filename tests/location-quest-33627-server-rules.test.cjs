@@ -3794,3 +3794,108 @@ test('Q037 legacy local reveal uses the same exact group and cannot replay the b
  assert.deepEqual(JSON.parse(JSON.stringify(tile.enemies.map(unit=>unit.hp))),[8,10,11]);
  assert.equal(runtime.g.campaign.c34Quest.flags.highGroupApplied,true);
 });
+
+test('LT111 Exalted Valewatch Night Market purchase follows a room-confirmed Q013 victory and survives retry and rejoin',{timeout:20000},async t=>{
+ const Rules=require('../public/downtime-resource-rules-33622.js');
+ const W=require('../public/enemy-world-v1074.js'),resources=require('../public/party-resources-v1058.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-night-market-1061-')),p=await port(),room='VALEWATCH-NIGHT-MARKET',sockets=[];
+ const file=path.join(dir,room+'.json'),before=game(false),id=Rules.nightMarket.itemId,hero='Rowan';
+ const site=(id,name,edges,traits=[])=>({id,name,edges,traits,enemies:[],revealed:true,visited:true,revealResolved:true});
+ const sealed={id,qty:1,sealed:true},unrelated=['LT104',sealed,'LT031'];
+ before.tiles={'0,0':site('L051','Valewatch',{E:1},['Settlement']),
+  '1,0':site('L054','Old Tollhouse',{W:1,E:1}),'2,0':site('L055','Abandoned Coach House',{W:1})};
+ before.hero={x:2,y:0};before.heroRuntimeStates[hero].x=1;before.activeHero='Aldric';before.gold=200;
+ before.lootDeck=[...unrelated,id];before.pool=[];
+ Object.assign(before.campaign,{currentQuest:'Q013',activeEvent:'WE005',day:6,questStatus:{Q013:'Available'},
+  genericQuest:{id:'Q013',resolved:false,counters:{survivorsFreed:0,survivorsLost:0},flags:{coachSetup:true}},
+  lastQuestOutcome:null,factionReputation3342:{nightglass:5}});
+ resources.award(before,'evidence',2,'search','q013-printed-witness-evidence');
+ const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const snap=async socket=>(await socket.canonical()).data.game;
+ let server;
+ const join=async(who,token)=>{
+  const socket=await client(p,room,who);sockets.push(socket);
+  const mark=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(mark,message=>message.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(mark,message=>message.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:before,adventureStarted32723:true}}));
+  server=await start(dir,p);
+  const {socket:owner}=await join('Aldric'),{socket:buyer,token}=await join(hero);
+  assert.match(Rules.nightMarketQuote(await snap(buyer),hero).error,/Downtime/);
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  for(const count of [1,2]){
+   const rescue=await owner.rpc('MECHANICS_COMMAND','Q013_RESCUE_CARAVAN_1061',{tileKey:'2,0'});
+   assert.equal(rescue.type,'MECHANICS_COMMAND_ACK',rescue.data.reason);
+   assert.equal(rescue.data.result.rescued,count);
+  }
+  assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await buyer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  for(let i=0;i<3;i++){
+   const state=await snap(buyer);
+   const enemy=Object.values(state.tiles).flatMap(tile=>tile.enemies).find(row=>row.caravanAmbush1061);
+   if(!enemy)break;
+   assert.equal(W.enemyId(enemy),'E036');assert.ok(enemy.caravanAmbush1061);
+   const paid=await buyer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'attack',combatPending33621:true});
+   assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+   const incoming=4,damage=Math.min(enemy.hp,incoming),remove=damage===enemy.hp;
+   const combat=await buyer.rpc('COMBAT_COMMAND',undefined,{id:`q013-ambush-${i}`,sourceHash1074:W.C.source.sha256,
+    changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-damage,remove}],enemyEvents1074:[{enemyId:enemy.roomEnemyId3301,
+     incoming,afterDamage:damage,beforeState:enemy.enemyState1074||{},attack:{attackerId:hero,attackerKind:'hero',
+      isAttack:true,weaponAttack:true,ranged:true,damageType:'Physical',eventId:`q013-ambush-hit-${i}`}}]});
+   assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+  }
+  const downtime=await snap(buyer);
+  assert.equal(downtime.campaign.downtime,true,JSON.stringify({phase:downtime.phase,turn:downtime.roomAuthority3300,
+   c:downtime.campaign,tiles:downtime.tiles,log:downtime.adventureLog?.slice(0,10)}));
+  assert.equal(downtime.campaign.lastQuestOutcome.outcome,'Completed');
+  assert.ok(downtime.partyQuestItems.includes('LT161'));
+  assert.deepEqual(downtime.lootDeck,[...unrelated,id]);
+  const quote=Rules.nightMarketQuote(downtime,hero),type=Rules.nightMarket.type,op=Rules.nightMarket.op;
+  assert.equal(quote.price,75);
+  const req={id:'buy-the-only-dragon-incense',type,itemId:id,token:quote.token,
+   baseResourceSeq:downtime.resourceAuthority3310.seq,quotedPrice:quote.price};
+  const buy=(socket,overrides={})=>socket.rpc('DOWNTIME_COMMAND',op,{...req,...overrides});
+  const reject=async(socket,change,reason)=>{
+   const result=await buy(socket,change);
+   assert.equal(result.type,'DOWNTIME_COMMAND_REJECTED');assert.match(result.data.reason,reason);
+  };
+  await reject(owner,{id:'wrong-owner',hero},/own connected Hero/);
+  await reject(buyer,{id:'old-resource',baseResourceSeq:req.baseResourceSeq-1},/resources changed/);
+  await reject(buyer,{id:'old-downtime',token:'previous source'},/Downtime has changed/);
+  await reject(buyer,{id:'wrong-price',quotedPrice:35},/offer changed/);
+  await reject(buyer,{id:'unauthored-offer',itemId:'LT104'},/authorized Downtime operation/);
+  const view=g=>({stock:g.lootDeck,gold:g.gold,owner:g.inventory.Aldric,buyer:g.inventory[hero],
+   actions:g.heroRuntimeStates[hero].actions,perk:g.campaign.repPerks3360??null});
+  const opening=view(downtime);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   await reject(buyer,{},/could not be saved/);
+   assert.deepEqual(view(saved()),opening);assert.deepEqual(view(await snap(owner)),opening);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const accepted=await buy(buyer);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result,{itemId:id,name:'Dragon Incense',kind:'loot',price:75,quantity:1,purchased:true});
+  assert.equal((await buy(buyer)).data.duplicate,true);
+  const settled=await snap(owner),expected={...opening,stock:unrelated,gold:opening.gold-75,
+   buyer:[...opening.buyer,{id,key:`loot:${id}`,kind:'loot',qty:1}],perk:settled.campaign.repPerks3360};
+  assert.deepEqual(view(settled),expected);assert.deepEqual(view(saved()),expected);
+  assert.match(Rules.nightMarketQuote(settled,'Aldric').error,/already used/);
+  const replay=await buy(owner,{id:'another-night-market-buy',baseResourceSeq:settled.resourceAuthority3310.seq});
+  assert.equal(replay.type,'DOWNTIME_COMMAND_REJECTED');assert.match(replay.data.reason,/already used/);
+  const stale=await owner.canonical();delete stale.data.game.campaign.repPerks3360;
+  const patched=await owner.wait(owner.send('GAME_PATCH_3322',{baseRevision:stale.revision,state:stale.data}),
+   message=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(message.type));
+  assert.equal(patched.type,'STATE',patched.data.reason);
+  assert.deepEqual(view(await snap(buyer)),expected);
+  const ledger=saved().goldLedger1067.entries.at(-1);
+  assert.deepEqual([ledger.delta,ledger.source,ledger.hero,ledger.cardId],[-75,'Merchant purchase',hero,id]);
+  await stop(server);server=await start(dir,p);
+  const {socket:rejoined}=await join(hero,token);
+  assert.deepEqual(view(await snap(rejoined)),expected);
+  assert.equal((await buy(rejoined)).data.duplicate,true);
+  t.diagnostic(JSON.stringify({scope:'Existing Exalted Nightglass save',predecessor:downtime.campaign.lastQuestOutcome,
+   quote,opening,expected,ledger,rollback:true,oneUse:true,rejoin:true}));
+ }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true})}
+});

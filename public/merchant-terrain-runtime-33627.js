@@ -71,12 +71,23 @@ function install(){
  };
  const merchantRender=window.renderMerchant;
  window.renderMerchant=function(){
+  const rarity=window.merchantFilter3351?.rarity;
   const out=merchantRender.apply(this,arguments),h=inventoryHero(),a=R.offer(g,h),list=document.querySelector('#merchantList'),filter=window.merchantFilter3351||{};
-  const access=R.access(g,h);
-  if(!access||!list)return out;
+  const access=R.access(g,h),downtime=window.ascDowntimeResourceRules33622;
+  const nightOffer=g.campaign?.downtime===true?downtime?.nightMarketQuote(g,h):null;
+  if(!list||!access&&(!nightOffer||nightOffer.error))return out;
   const query=String(filter.q||'').trim().toLowerCase();
-  const available=LOOT_CARDS.filter(d=>(a?.sourceCard==='SD080'||d.consumable)&&access.rarities.includes(d.rarity))
+  const available=LOOT_CARDS.filter(d=>(a?.sourceCard==='SD080'||d.consumable)&&access?.rarities.includes(d.rarity))
    .map(d=>({d,q:R.quote(g,h,d.id,'loot')})).filter(({q})=>!q.error);
+  if(nightOffer&&!nightOffer.error){
+   const def=LOOT_CARDS.find(row=>row.id===nightOffer.itemId);
+   if(def){
+    available.push({d:def,q:nightOffer,nightMarket:true});
+    const select=document.getElementById('merchantRarity3351');
+    if(select&&!Array.from(select.options).some(option=>option.value==='Rare'))select.add(new Option('Rare','Rare'));
+    if(select&&rarity==='Rare')select.value=filter.rarity='Rare';
+   }
+  }
   const type=document.getElementById('merchantType3351');
   for(const category of new Set(available.map(({d})=>d.category))){
    if(type&&!Array.from(type.options).some(o=>o.value===category)){const opt=document.createElement('option');opt.value=category;opt.textContent=category;type.append(opt)}
@@ -88,7 +99,7 @@ function install(){
    (!filter.affordable||Number(g.gold||0)>=q.price));
   if(!rows.length)return out;
   list.querySelector('.merchantEmpty3351')?.remove();
-  for(const {d,q}of rows){const card=document.createElement('div');card.className='invCard';const name=document.createElement('b');name.textContent=d.name;const detail=document.createElement('div');detail.className='muted';detail.textContent=`${d.id} · ${d.category} · ${d.rarity} · Buy ${q.price} Gold`;const text=document.createElement('div');text.className='merchantAbility3351';text.textContent=d.effect;const button=document.createElement('button');button.textContent=q.price?`Buy ${q.price}`:'Buy FREE';button.disabled=Number(g.gold||0)<q.price;button.onclick=()=>window.merchantBuyLoot33627(h,d.id);card.append(name,detail,text,button);list.appendChild(card)}
+  for(const {d,q,nightMarket}of rows){const card=document.createElement('div');card.className='invCard';const name=document.createElement('b');name.textContent=d.name;const detail=document.createElement('div');detail.className='muted';detail.textContent=`${d.id} · ${d.category} · ${d.rarity} · Buy ${q.price} Gold${nightMarket?' · Night Market':''}`;const text=document.createElement('div');text.className='merchantAbility3351';text.textContent=d.effect;const button=document.createElement('button');button.textContent=q.price?`Buy ${q.price}`:'Buy FREE';button.disabled=Number(g.gold||0)<q.price;button.onclick=()=>nightMarket?window.ascDowntime33622?.buyNightMarket(h,q):window.merchantBuyLoot33627(h,d.id);card.append(name,detail,text,button);list.appendChild(card)}
   const count=document.querySelector('#merchantResultCount3351');if(count)count.textContent=`Showing ${list.querySelectorAll('.invCard').length} available items`;
   return out;
  };

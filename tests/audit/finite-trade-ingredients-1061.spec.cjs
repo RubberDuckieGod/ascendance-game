@@ -1152,3 +1152,132 @@ test('CR118 forges one Night’s Whisper at the earned Legendary Forge in solo D
   await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, result);
   expect(await page.evaluate(() => g.inventory.Aldric.filter(row => row.id === 'EQ044'))).toMatchObject([{ kind: 'equipment', qty: 1 }]);
 });
+
+function prepareNightMarket(hosted) {
+  const party = hosted ? ['Aldric', 'Lyra'] : ['Aldric'];
+  init('Q014', party);
+  const valewatch = g.tiles['0,0'];
+  if (valewatch?.id !== 'L051' || g.lootDeck.filter(card => card === 'LT111').length !== 1) {
+    throw Error('Expected the printed Valewatch hub and sole ordinary Dragon Incense card.');
+  }
+  const completed = { quest: 'Q014', event: 'WE005', day: 2, outcome: 'Completed' };
+  // This fixture starts with an eligible saved standing. The room test owns the paid Quest predecessor.
+  Object.assign(g.campaign, { day: 3, downtime: true, lastQuestOutcome: completed, history: [completed],
+    factionReputation3342: { nightglass: 5 }, serviceAccess: { L051: true }, afterQuestExplore32920: { active: false },
+    afterQuestExploreDismissed32920: { Q014: true } });
+  g.campaign.questStatus.Q014 = 'Completed';
+  ascFirstVisit1061.campaignState(g).used.L051 = { hero: 'Aldric', quest: 'Q013', day: 1, declined: true };
+  Object.assign(valewatch, { revealed: true, revealResolved: true, visited: true, enemies: [] });
+  Object.assign(g, { hero: { x: 0, y: 0 }, actions: 0, activeHero: 'Aldric', gold: 100, reputation: 0 });
+  if (hosted) Object.assign(g.lyra, { x: 0, y: 0, actions: 0 });
+  lobbySetMultiplayerControls('local', 'NIGHT-MARKET-INCENSE', 'Aldric');
+  lobbyClose();
+  render();
+  const state = serializableGameState();
+  state.adventureStarted32723 = state.game.adventureStarted32723 = true;
+  return state;
+}
+
+function inspectNightMarket(game = g) {
+  const id = 'LT111', rules = ascDowntimeResourceRules33622;
+  const count = hero => (game.inventory[hero] || []).filter(row => row.id === id)
+    .reduce((sum, row) => sum + Number(row.qty), 0);
+  const stock = game.lootDeck.filter(card => card === id).length;
+  const receipt = game.campaign.repPerks3360?.downtime?.[`nightMarket:${ascMasterworksDowntime1061.token(game)}`]?.nightMarket;
+  return { hub: game.tiles['0,0'].id, standing: game.campaign.factionReputation3342.nightglass,
+    quest: game.campaign.currentQuest, downtime: game.campaign.downtime, gold: game.gold, actions: game.actions,
+    owner: count('Aldric'), peer: count('Lyra'), stock, otherStock: game.lootDeck.filter(card => card !== id),
+    receipt: receipt ?? false, quote: rules.nightMarketQuote(game, 'Aldric') };
+}
+
+async function findNightMarketListing(page) {
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabMerchant').click();
+  await page.locator('#merchantSearch3351').fill('Dragon Incense');
+  return page.locator('#merchantList .invCard').filter({ hasText: 'Dragon Incense' });
+}
+
+for (const hosted of [false, true]) test(`LT111 ${hosted ? 'hosted' : 'solo'} Exalted Valewatch Merchant buys the stocked Dragon Incense once`, async ({ browser }, info) => {
+  const owner = await browser.newPage(), peer = hosted ? await browser.newPage() : null;
+  const dialogs = [];
+  try {
+    owner.on('dialog', dialog => {
+      if (!hosted && dialog.type() === 'prompt' && dialog.message() === 'Name this save game:') {
+        return dialog.accept('Valewatch Dragon Incense');
+      }
+      dialogs.push(dialog.message());
+      return dialog.dismiss();
+    });
+    await open(owner);
+    const seed = await owner.evaluate(prepareNightMarket, hosted);
+    let market;
+    if (hosted) {
+      market = storeRoom(seed);
+      await open(peer);
+      await joinRoom(owner, market.room, 'Aldric');
+      await joinRoom(peer, market.room, 'Lyra');
+    }
+    const read = page => page.evaluate(inspectNightMarket);
+    const before = await read(owner);
+    expect(before).toMatchObject({ hub: 'L051', standing: 5, quest: 'Q014', downtime: true, gold: 100,
+      owner: 0, peer: 0, stock: 1, receipt: false, quote: { itemId: 'LT111', price: 75 } });
+    await owner.evaluate(() => {
+      window.nightMarketRequests = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === 'string') {
+          const packet = JSON.parse(data);
+          if (packet.type === 'DOWNTIME_COMMAND' && packet.data?.op === 'BUY_NIGHT_MARKET_LOOT_1061') {
+            nightMarketRequests.push(packet.data);
+          }
+        }
+        return send.apply(this, arguments);
+      };
+    });
+    const listing = await findNightMarketListing(owner);
+    await expect(listing).toHaveCount(1);
+    await expect(listing).toContainText('LT111 · Trade Good · Rare · Buy 75 Gold · Night Market');
+    await listing.getByRole('button', { name: 'Buy 75', exact: true }).click();
+    const expected = { ...before, gold: 25, owner: 1, stock: 0, receipt: true,
+      quote: { error: 'The party already used this Night Market offer this Downtime.' } };
+    await expect.poll(() => read(owner)).toEqual(expected);
+    await expect(listing).toHaveCount(0);
+    const requests = await owner.evaluate(() => nightMarketRequests);
+    const after = await read(owner);
+    let saved;
+    if (hosted) {
+      expect(requests).toEqual([expect.objectContaining({ hero: 'Aldric', itemId: 'LT111', quotedPrice: 75,
+        token: before.quote.token, baseResourceSeq: expect.any(Number) })]);
+      await expect.poll(() => read(peer)).toEqual(expected);
+      const disk = JSON.parse(readFileSync(market.file, 'utf8')).state.game;
+      saved = await owner.evaluate(inspectNightMarket, disk);
+      expect(saved).toEqual(expected);
+      await owner.reload({ waitUntil: 'domcontentloaded' });
+      await owner.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascDowntime33622);
+      await joinRoom(owner, market.room, 'Aldric');
+    } else {
+      expect(requests).toEqual([]);
+      const downloaded = owner.waitForEvent('download');
+      await owner.evaluate(() => saveGameFile());
+      const file = await downloaded, path = await file.path();
+      expect(file.suggestedFilename()).toBe('Valewatch-Dragon-Incense.ascendance.json');
+      const disk = JSON.parse(readFileSync(path, 'utf8'));
+      saved = await owner.evaluate(inspectNightMarket, disk.state.game);
+      expect(saved).toEqual(expected);
+      await owner.reload({ waitUntil: 'domcontentloaded' });
+      await owner.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascDowntime33622);
+      const choosing = owner.waitForEvent('filechooser');
+      await owner.evaluate(() => {lobbySetMultiplayerControls('local', '', 'Aldric');lobbyClose();loadGameFile();});
+      await (await choosing).setFiles(path);
+      await expect(owner.locator('#syncStatus')).toContainText('Loaded · Valewatch Dragon Incense');
+    }
+    await expect.poll(() => read(owner)).toEqual(expected);
+    await expect(await findNightMarketListing(owner)).toHaveCount(0);
+    expect(dialogs).toEqual([]);
+    await info.attach('lt111-night-market-finite-purchase', { contentType: 'application/json',
+      body: JSON.stringify({ hosted, before, after, saved, restored: await read(owner), requests, dialogs }) });
+  } finally {
+    await owner.close();
+    await peer?.close();
+  }
+});

@@ -170,3 +170,48 @@ test('resource snapshots exclude inactive Hero cooldown records without changing
  assert.deepEqual(snapshot.levelRound,{Aldric:{shield:2},Lyra:{}});
  assert.deepEqual(g.campaign.levelRuntime3360.hero.Rowan.round,{snare:1});
 });
+
+test('LT111 Night Market quotes the printed Value and transfers only one ordinary copy from Valewatch Downtime stock',()=>{
+ const {g}=setup(),id=R.nightMarket.itemId,merchant=require('../public/merchant-terrain-rules-33627.js');
+ const outcome={quest:'Q014',event:'WE005',day:1,outcome:'Completed'};
+ const sealed={id,qty:1,sealed:true},untouched=['LT104',sealed,'LT031'];
+ Object.assign(g.campaign,{currentQuest:'Q014',activeEvent:'WE005',factionReputation3342:{nightglass:5},
+  history:[outcome],lastQuestOutcome:outcome,serviceAccess:{L051:true}});
+ g.tiles['0,0']={id:'L051',name:'Valewatch',revealed:true,traits:['Settlement'],enemies:[]};
+ g.lootDeck=[...untouched,id];
+ assert.equal(merchant.quote(g,'Aldric',id,'loot').price,undefined);
+ assert.equal(merchant.salePrice(merchant.definition(id,'loot')),35);
+ const quote=R.nightMarketQuote(g,'Aldric');
+ assert.deepEqual([quote.price,quote.name,quote.itemId],[75,'Dragon Incense',id]);
+ const expectUnavailable=(change,reason)=>{
+  const other=clone(g);change(other);
+  assert.match(R.nightMarketQuote(other,'Aldric').error,reason);
+  const unchanged=clone(other);
+  assert.ok(R.buyNightMarket(other,'Aldric',{token:quote.token,quotedPrice:quote.price}).error);
+  assert.deepEqual(other,unchanged);
+ };
+ expectUnavailable(state=>{state.campaign.downtime=false},/Downtime/);
+ expectUnavailable(state=>{state.campaign.history=[];delete state.campaign.lastQuestOutcome},/Quest attempt/);
+ expectUnavailable(state=>{state.campaign.factionReputation3342.nightglass=4},/Exalted/);
+ expectUnavailable(state=>{state.tiles['0,0'].id='L065'},/Valewatch trading/);
+ expectUnavailable(state=>{state.campaign.commercePermitted=false},/Valewatch trading/);
+ expectUnavailable(state=>{state.tiles['0,0'].enemies=[{hp:1}]},/Valewatch trading/);
+ expectUnavailable(state=>{state.lootDeck.pop()},/out of stock/);
+ expectUnavailable(state=>{state.inventory.Aldric=[loot(id,3)]},/cannot carry/);
+ g.reputation=1;
+ const discounted=R.nightMarketQuote(g,'Aldric');
+ assert.deepEqual([discounted.price,discounted.marks],[70,['generalFriendlyBuy']]);
+ assert.match(R.buyNightMarket(g,'Aldric',{token:quote.token,quotedPrice:quote.price}).error,/offer changed/);
+ const actions=g.actions;
+ const receipt=R.buyNightMarket(g,'Aldric',{token:discounted.token,quotedPrice:70});
+ assert.deepEqual(receipt,{itemId:id,name:'Dragon Incense',kind:'loot',price:70,quantity:1,purchased:true});
+ assert.equal(g.gold,130);assert.equal(g.actions,actions);
+ assert.deepEqual(g.inventory.Aldric,[loot(id)]);assert.deepEqual(g.inventory.Lyra,[]);
+ assert.deepEqual(g.lootDeck,untouched);
+ assert.equal(R.buyPlan(g,'Lyra',R.equipmentDefinition('EQ029'),'EQ029').price,40);
+ const restored=clone(g);restored.lootDeck.push(id);restored.campaign.activeEvent='WE006';
+ assert.match(R.nightMarketQuote(restored,'Lyra').error,/already used/);
+ const next={quest:'Q015',event:'WE006',day:2,outcome:'Retreated'};
+ restored.campaign.lastQuestOutcome=next;restored.campaign.history.push(next);
+ assert.equal(R.nightMarketQuote(restored,'Lyra').price,70);
+});
