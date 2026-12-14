@@ -473,6 +473,12 @@ function use(h,n){if(!ACT[h]?.[n]){logA(h,n,'this ability is trigger/passive and
 }
 function abilityText(h,n){try{let L=Math.min(12,lvl(h)),rows=globalThis.ascHeroAbilityPanel3360?.legacy?.(h)||[];return rows.find(a=>a.name===n)?.text||''}catch(_){return''}}
 function status(h,n){
+ const game=G();
+ if(h==='Malachar'&&game?.enemyRules1074?.receipts?.arcaneOverloadUses1061&&
+    ['Arcane Overload','Greater Arcane Overload','Master Arcane Overload'].includes(n)){
+  const ready=globalThis.ascEnemyWorld1074.arcaneOverloadBudget1061(game).remaining>0;
+  return {status:ready?'READY':'USED THIS ROUND',used:!ready,ready};
+ }
  const quarryState=h==='Rowan'&&globalThis.ascHealingSummonsRules33627?.rowanQuarry(G());
  if(h==='Aldric'&&n==='Last Citadel'&&globalThis.ascAldricLegendaryBastion1061?.lastCitadel?.used(G()))return{status:'USED THIS QUEST',used:true,ready:false};
  if(quarryState&&(['Perfect Quarry','Legendary Quarry'].includes(n)||n==='The Last Arrow'&&quarryState.lastArrow))return{status:'USED THIS QUEST',used:true,ready:false};
