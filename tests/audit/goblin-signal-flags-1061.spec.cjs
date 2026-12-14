@@ -13,7 +13,8 @@ const reward = 'LT002';
 const phoneSearchPeer1061={viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true};
 
 const signalTest = test.extend({
-  server: async ({}, use) => {
+  searchEncounterFace: [null, { option: true }],
+  server: async ({ searchEncounterFace }, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-goblin-signal-'));
     const listener = net.createServer().listen(0, '127.0.0.1');
     await once(listener, 'listening');
@@ -21,7 +22,27 @@ const signalTest = test.extend({
     await new Promise(resolve => listener.close(resolve));
 
     const url = `http://127.0.0.1:${port}/`;
-    const child = spawn(process.execPath, ['server.js'], {
+    const serverArguments = ['server.js'];
+    if (searchEncounterFace !== null) {
+      if (!Number.isInteger(searchEncounterFace) || searchEncounterFace < 1 || searchEncounterFace > 6) {
+        throw Error('Set a legal d6 face for the next Travel Encounter roll.');
+      }
+      const preload = path.join(dir, 'travel-encounter-die.cjs');
+      fs.writeFileSync(preload, `const crypto = require('node:crypto');
+const original = crypto.randomInt;
+let used = false;
+crypto.randomInt = function (min, max, callback) {
+  if (!used && min === 1 && max === 7 && callback === undefined &&
+      new Error().stack.includes('at drawEncounter3305')) {
+    used = true;
+    return ${searchEncounterFace};
+  }
+  return original.apply(this, arguments);
+};
+`);
+      serverArguments.unshift('--require', preload);
+    }
+    const child = spawn(process.execPath, serverArguments, {
       cwd: path.resolve(__dirname, '../..'),
       env: { ...process.env, PORT: String(port), ASCENDANCE_DATA_DIR: dir },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -4408,3 +4429,75 @@ for(const {online,craftReplica} of [{online:false},{online:true},{online:false,c
   }finally{if(peerContext)await peerContext.close();}
  });
 }
+
+function warDrumsLeaderView(game=g) {
+  const tile=game.tiles['0,0'];
+  const entry=Object.values(game.scoutPatrol1061?.entries||{}).find(row=>row.cardId==='EN016');
+  return { quest:game.campaign.currentQuest, event:game.campaign.activeEvent, site:tile.id, searches:tile.searchCount,
+    actions:game.heroRuntimeStates.Garruk.actions, gold:game.gold, stock:game.encDeck.map(card=>card.uid),
+    spent:game.encDiscard.map(card=>card.uid), enemies:tile.enemies.map(enemy=>({
+      id:ascEnemyWorld1074.enemyId(enemy), uid:enemy.roomEnemyId3301, hp:enemy.hp, max:enemy.max,
+    })), fight:entry?{ stage:entry.stage, copy:entry.card?.uid??null, enemyIds:entry.enemyIds,
+      defeatedIds:entry.defeatedIds }:null };
+}
+
+const warDrumsLeaderTest=signalTest.extend({ searchEncounterFace:6 });
+warDrumsLeaderTest('EN016 WE002 paid Distant War Horn Search rolls severity 7 and persists War Drummer Leader Health',
+ async ({ page, browser, server }, info) => {
+  const errors=[],peer=await browser.newPage();
+  const roomFile=path.join(server.dir,`${room}.json`);
+  const view=target=>target.evaluate(warDrumsLeaderView);
+  try {
+    await open(page,server.url,errors);
+    const initial=await seed(page,{ search:'SD063', encounter:'EN016', online:true, location:'L001',
+      quest:'Q004', event:'WE002', searchLimit:1 });
+    const physical=initial.game.encDeck[0];
+    expect(physical.id).toBe('EN016');
+    expect(physical.fixedSeverity).toBeUndefined();
+    physical.uid='war-drums-we002-physical-copy';
+    fs.writeFileSync(roomFile,JSON.stringify({ room, state:initial }));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+    const before=await view(page);
+    expect(before).toMatchObject({ quest:'Q004', event:'WE002', site:'L001', searches:0, actions:3, gold:100,
+      enemies:[], stock:[physical.uid], spent:[], fight:null });
+
+    await drawSearch(page,'SD063','Distant War Horn');
+    await page.locator('#resolveSearch').click();
+    await encounterPending(page,'EN016','War Drums in the Distance');
+    const rolled=await page.evaluate(()=>({
+      id:pEnc.card.id, copy:pEnc.card.uid, source:pEnc.source, mode:pEnc.severityMode, base:pEnc.baseRoll,
+      fixed:pEnc.fixedSeverity, modifier:pEnc.origin.searchSeverityMod, total:pEnc.severity,
+    }));
+    expect(rolled).toEqual({ id:'EN016', copy:physical.uid, source:'Search Card', mode:'rolled', base:6,
+      fixed:null, modifier:1, total:7 });
+    const pending=await view(page);
+    expect(pending).toMatchObject({ actions:2, searches:1, stock:[], spent:[], enemies:[], fight:null });
+    const pendingSaved=(await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk;
+    expect(pendingSaved).toMatchObject({ source:'Search Card', severityMode:'rolled', baseRoll:6, fixedSeverity:null,
+      severity:7, card:{ id:'EN016', uid:physical.uid }, origin:{ searchSeverityMod:1 } });
+
+    await page.locator('#resolveEnc').click();
+    await expect.poll(async()=>(await view(page)).fight?.stage).toBe('combat');
+    const beforeCombat=await view(page);
+    expect(beforeCombat).toMatchObject({ actions:2, searches:1, gold:100, stock:[], spent:[],
+      fight:{ stage:'combat', copy:physical.uid, defeatedIds:[] } });
+    const drummers=beforeCombat.enemies.filter(enemy=>enemy.id==='E008');
+    const raiders=beforeCombat.enemies.filter(enemy=>enemy.id==='E001');
+    expect(drummers).toEqual([{ id:'E008', uid:expect.any(String), hp:8, max:8 }]);
+    expect(raiders.length).toBeGreaterThan(0);
+    for(const raider of raiders)expect(raider).toMatchObject({ hp:6, max:6 });
+    expect(beforeCombat.fight.enemyIds).toEqual(beforeCombat.enemies.map(enemy=>enemy.uid));
+    await expect.poll(()=>view(peer)).toEqual(beforeCombat);
+    const disk=await page.evaluate(warDrumsLeaderView,JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game);
+    expect(disk).toEqual(beforeCombat);
+    await peer.reload({waitUntil:'domcontentloaded'});
+    await join(peer,'Rowan');
+    await expect.poll(()=>view(peer)).toEqual(beforeCombat);
+    expect(errors).toEqual([]);
+    await info.attach('en016-we002-paid-war-horn-leader-health',{contentType:'application/json',
+      body:JSON.stringify({ before, rolled, pending, beforeCombat, disk, rejoined:await view(peer) })});
+  } finally { await peer.close(); }
+ });

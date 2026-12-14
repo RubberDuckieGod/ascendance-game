@@ -1973,6 +1973,86 @@ for(const sample of scoutPatrolTerrainRows)for(const hosted of [false,true]){
  });
 }
 
+for(const {hosted,missed} of [{hosted:false,missed:true},{hosted:true,missed:true},{hosted:true,missed:false}]){
+ gameTest(`EN015 ${hosted?'hosted':'solo'} paid Q007 Merchant Caravan entry ${missed?'applies the saved WE002 penalty':'keeps the cleared WE002 roll unmodified'}`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='PAIDTOLLSIEGE'+Date.now()+Math.floor(Math.random()*100000);
+  const file=path.join(server.dir,room+'.json'),errors=[],frames=[];
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{
+    const packet=JSON.parse(String(payload));
+    if(packet.type==='HERO_COMMAND'||packet.type==='EXPLORATION_COMMAND')frames.push(packet);
+   }catch{}
+  }));
+  const save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const view=page=>page.evaluate(scoutPatrolTerrainView);
+  async function pending(){
+   const p=hosted?save().explorationAuthority3305?.pendingByHero?.Aldric:await actor.evaluate(()=>pEnc);
+   return p?.card?{id:p.card.id,uid:p.card.uid,source:p.source,mode:p.severityMode,severity:p.severity,
+    baseRoll:p.baseRoll,modifier:p.worldModifier,text:p.text}:null;
+  }
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const row={id:'EN015',quest:'Q007',event:'WE003',origin:'L001',site:'L047',remaining:['EN030'],earlier:'EN020'};
+   await actor.evaluate(prepareOmenTravel,{row,hosted});
+   const original=await actor.evaluate(missed=>{
+    const from=g.tiles['0,0'],to=g.tiles['1,0'];
+    if(!from.can.includes(to.terrain)||!to.can.includes(from.terrain))throw Error('Expected the legal Forest Path to Merchant Caravan route.');
+    const quest=genericQuestState();
+    quest.revealed.L047=true;quest.flags.convoy=true;
+    Object.assign(quest.counters,{wagons:3,destroyed:0,sabotage:[0,0,0]});
+    const scope='merchant-caravan-we003-toll';
+    g.campaign.instanceId32537=scope;
+    g.worldEventAuthority33627={commands:{},settlements:{[scope+'|WE002']:{event:'WE002',required:!missed}}};
+    g.encDeck[0].uid='merchant-caravan-toll';g.gold=37;
+    render();return serializableGameState();
+   },missed);
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state:original}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   const before=await view(actor),modifier=Number(missed);
+   const readSettlement=(game=g)=>({campaignId:game.campaign.instanceId32537,
+    result:game.worldEventAuthority33627?.settlements?.[`${game.campaign.instanceId32537}|WE002`]??null,
+    modifier:ascEncounterDeckRules33624.abandonedCampWorldRoll(game)});
+   const checkpoint=await actor.evaluate(readSettlement);
+   expect(checkpoint).toEqual({campaignId:'merchant-caravan-we003-toll',result:{event:'WE002',required:!missed},modifier});
+   if(hosted)expect(await actor.evaluate(readSettlement,save().game)).toEqual(checkpoint);
+   expect(before).toMatchObject({quest:'Q007',event:'WE003',position:'0,0',actions:3,gold:37,tile:'L047',terrain:'Road',
+    stock:['merchant-caravan-toll','omen-stock-EN030'],discard:['omen-prior-discard']});
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText('Goblin Toll Collectors');
+   const after={...before,position:'1,0',actions:2,stock:['omen-stock-EN030']};
+   for(const page of pages)await expect.poll(()=>view(page)).toEqual(after);
+   await expect.poll(async()=>(await pending())?.id).toBe('EN015');
+   const draw=await pending();
+   expect(await actor.evaluate(readSettlement)).toEqual(checkpoint);
+   expect(draw).toMatchObject({uid:'merchant-caravan-toll',source:'First Visit',mode:'rolled',modifier});
+   expect(draw.baseRoll).toBeGreaterThanOrEqual(1);expect(draw.baseRoll).toBeLessThanOrEqual(6);
+   expect(draw.severity).toBe(draw.baseRoll+modifier);
+   await expect(actor.locator('#severity')).toContainText(`${draw.severity} (d6 ${draw.baseRoll}${missed?' +1 World Event':''})`);
+   await expect(actor.locator('#encEffect')).toHaveText(draw.text);
+   if(hosted){
+    const move=frames.findIndex(message=>message.type==='HERO_COMMAND'&&message.data.changes?.some(
+     change=>change.hero==='Aldric'&&change.to?.x===1&&change.to?.y===0));
+    const visit=frames.findIndex(message=>message.type==='EXPLORATION_COMMAND'&&message.data.op==='ENCOUNTER_DRAW'&&message.data.source==='First Visit');
+    expect(move).toBeGreaterThanOrEqual(0);expect(visit).toBeGreaterThan(move);
+    expect(await actor.evaluate(scoutPatrolTerrainView,save().game)).toEqual(after);
+    await open(peer,server);await join(peer,room,'Lyra');
+   }else{
+    await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   }
+   for(const page of pages)await expect.poll(()=>view(page)).toEqual(after);
+   const restored=await pending();
+   expect(restored).toEqual(draw);
+   expect(errors).toEqual([]);
+   await info.attach('en015-paid-q007-siege-roll',{contentType:'application/json',body:JSON.stringify({hosted,missed,checkpoint,before,after,draw,restored})});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
 function prepareSickenedGroveExplore(hosted){
  init('Q037',['Aldric','Lyra']);lobbyClose();
  const authored=id=>{

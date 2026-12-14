@@ -62,6 +62,14 @@ function armWarDrums(g,p,band){
 }
 const warDrumsArmed=g=>!!stored(g)?.warDrums&&!stored(g).warDrums.enemyIds;
 const goblin=id=>world().C.byId[id]?.type==='Goblin';
+function applyWarbandLeaderHealth(g,enemy){
+ if(g.campaign?.activeEvent!=='WE002'||!enemy)return;
+ const W=world(),printed=W.C.get(W.enemyId(enemy));
+ if(printed?.type!=='Goblin'||!String(printed.keywords||'').split(';').some(keyword=>keyword.trim()==='Leader'))return;
+ enemy.max=Number(enemy.max??enemy.maxHp??printed.hp)+1;
+ enemy.hp=Number(enemy.hp)+1;
+ if(Object.hasOwn(enemy,'maxHp'))enemy.maxHp=enemy.max;
+}
 function warDrumsEncounter(g,p,spawned,spawnExtra){
  const severity=Number(p.severity??p.roll);
  const printed=String(p.card?.[severity<=2?'a':severity<=4?'b':severity<=6?'c':'d']||p.text||'').match(/\bE\d{3}\b/g)||[];
@@ -71,7 +79,9 @@ function warDrumsEncounter(g,p,spawned,spawnExtra){
  const enemies=spawned.map(({roomEnemyId})=>byId(roomEnemyId));
  if(!enemies.every(enemy=>enemy&&goblin(W.enemyId(enemy))))return null;
  if(row.effect==='reinforcement'){
+  const present=new Set(spawned.map(({roomEnemyId})=>roomEnemyId));
   if(!spawnExtra(spawned[0].tileKey,enemies[0].encounterToken))return null;
+  for(const {roomEnemyId} of spawned)if(!present.has(roomEnemyId))applyWarbandLeaderHealth(g,byId(roomEnemyId));
  }else for(const enemy of enemies){
   W.apply(g,{type:'buff',stat:'movement',amount:1,targetUid:W.uid(g,enemy),duration:'round',
    stackingKey:'EN016 War Drums',ability:encounterRules.EN016.name});
@@ -92,6 +102,9 @@ function start(g,p,receipt,spawned,options={}){
  if(Object.hasOwn(active.entries,id))return;
  const map=world().all(g,true);
  const ids=spawned.map(row=>row.roomEnemyId);
+ if(p.card.id==='EN016')for(const {en} of map){
+  if(ids.some(id=>matchesEnemy(en,id)))applyWarbandLeaderHealth(g,en);
+ }
  active.entries[id]={id,cardId:p.card.id,token:'ENC1070-'+receipt,hero:p.hero||p.origin?.hero,enemyIds:ids,
   scoutIds:['EN015','EN019','EN022'].includes(p.card.id)?[]:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
   defeatedIds:[],escapedIds:[],card:structuredClone(p.card),stage:'combat',

@@ -3173,6 +3173,44 @@ test('EN016 immediate combat binds the printed 20 Gold to every actual defeat',(
  }
 });
 
+test('EN016 gives only its newly created Goblin War Drummers +1 current and maximum Health under WE002',()=>{
+ const patrol=require('../public/scout-patrol-1061.js'),world=require('../public/enemy-world-v1074.js');
+ const printed=card('EN016'),scouts=card('EN003');
+ assert.equal(world.C.get('E008').hp,7);
+ assert.equal(world.C.get('E008').keywords,'Leader');
+ for(const [event,quest] of [['WE001','Q003'],['WE002','Q004'],['WE003','Q007']])for(const severity of [5,7]){
+  const game=fixture(printed);
+  Object.assign(game.campaign,{currentQuest:quest,activeEvent:event});
+  game.tiles['0,0'].traits=['Outdoor','Forest'];
+  const prior={...env.makeEnemy('E008'),hp:4,roomEnemyId3301:'prior-drummer'};
+  game.tiles['0,0'].enemies.push(prior);
+  const draw=pending(printed,severity);
+  const opened=E.resolve(game,draw,{},env);assert.ok(!opened.error,opened.error);
+  let state=opened.game;
+  if(severity===5){
+   assert.equal(patrol.warDrumsArmed(state),true);
+   assert.deepEqual(state.tiles['0,0'].enemies,[prior]);
+   const settled=E.resolve(state,{...pending(scouts,1),encounterSerial33621:2},{},env);
+   assert.ok(!settled.error,settled.error);
+   state=settled.game;
+  }
+  assert.deepEqual(state.tiles['0,0'].enemies[0],prior);
+  const tracked=severity===7?state[patrol.field].entries['1']:state[patrol.field].warDrums;
+  const bound=state.tiles['0,0'].enemies.filter(enemy=>tracked.enemyIds.includes(enemy.roomEnemyId3301));
+  const [drummer]=bound.filter(enemy=>world.enemyId(enemy)==='E008');
+  assert.ok(drummer);
+  const expected=event==='WE002'?8:7;
+  assert.deepEqual([drummer.hp,drummer.max],[expected,expected],`${event}, Severity ${severity}`);
+  for(const enemy of bound.filter(enemy=>world.enemyId(enemy)!=='E008')){
+   const hp=world.C.get(world.enemyId(enemy)).hp;
+   assert.deepEqual([enemy.hp,enemy.max],[hp,hp]);
+  }
+  assert.equal(E.resolve(state,draw,{},env).game,undefined);
+  assert.equal(drummer.hp,expected);assert.equal(drummer.max,expected);
+  assert.equal(state.gold,game.gold);
+ }
+});
+
 test('EN089 Trusted Beacon changes the reward band without changing fixed Severity or consuming the separate faction perk',()=>{
  const horizon=card('EN089'),choices={'marker-Gale or Flood':'0,0|c56Gale','horizon-heal':'Rowan'};
  const cases=[

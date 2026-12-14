@@ -4946,6 +4946,65 @@ for(const [quest,event,penalty,modifier] of [
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+for(const [label,missed,worldModifier,fixed] of [
+ ['inherits the saved missed WE002 penalty',true,1,null],
+ ['does not inherit a cleared WE002 penalty',false,0,null],
+ ['keeps explicit fixed Severity despite the saved penalty',true,0,5],
+])test(`EN015 Q007 Merchant Caravan First Visit ${label}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en015-siege-roll-')),port=await freePort(),g=fixture();
+ const room='EN015-SIEGE-ROLL',file=path.join(dir,room+'.json'),uid='merchant-caravan-toll';
+ const scope='q007-siege-toll',card=regionalEncounterCards.catalog({campaign:{currentQuest:'Q007'}}).find(entry=>entry.id==='EN015');
+ Object.assign(g.campaign,{instanceId32537:scope,currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
+ g.worldEventAuthority33627={commands:{},settlements:{[scope+'|WE002']:{event:'WE002',required:!missed}}};
+ g.activeEncounter320=null;
+ g.tiles={'0,0':{...caravanSearchSite,revealed:true,revealResolved:true,visited:false,enc:true,encounterLevel:1,enemies:[]}};
+ g.encDeck=[{...card,uid,...(fixed===null?{}:{fixedSeverity:fixed})}];g.encDiscard=[];
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ let actor,peer,child;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function join(hero,token){
+  const socket=await connect(port,room,hero);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),message=>message.type==='ROOM_STATE');
+  return socket;
+ }
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});actor=await join('Aldric');peer=await join('Lyra');
+  const credential=(await actor.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw={id:'merchant-caravan-first-visit',source:'First Visit',origin:{x:0,y:0},worldModifier:47};
+  const before=read().game;
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refused=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw);
+   assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');assert.match(refused.data.reason,/could not be saved/i);
+   assert.deepEqual((await peer.canonical()).data.game.encDeck,before.encDeck);
+   assert.deepEqual(read().game.encDeck,before.encDeck);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const accepted=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw);
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  const pending=accepted.data.result.pending;
+  assert.equal(pending.card.uid,uid);assert.equal(pending.source,'First Visit');
+  assert.equal(pending.worldModifier,worldModifier);
+  if(fixed!==null){
+   assert.equal(pending.severityMode,'fixed');assert.equal(pending.baseRoll,null);assert.equal(pending.severity,fixed);
+  }else{
+   assert.equal(pending.severityMode,'rolled');assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+   assert.equal(pending.severity,pending.baseRoll+worldModifier);
+  }
+  const repeat=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw);
+  assert.equal(repeat.data.duplicate,true);
+  assert.deepEqual(read().game.encDeck,[]);
+  assert.deepEqual(read().game.encDiscard,[]);
+  assert.equal(read().game.gold,before.gold);assert.equal(read().game.actions,before.actions);
+  const disconnected=once(actor.ws,'close');actor.close();await disconnected;
+  actor=await join('Aldric',credential);
+  const resumed=(await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric;
+  assert.deepEqual(resumed,pending);
+  t.diagnostic(JSON.stringify({quest:'Q007',event:'WE003',site:'L047',missed,fixed,uid,baseRoll:pending.baseRoll,
+   worldModifier:pending.worldModifier,severity:pending.severity,rollback:true,rejoined:true}));
+ }finally{actor?.close();peer?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const goblinKingEvidenceStronghold={id:'L019',name:'Goblin War Camp',terrain:'Camp',traits:['Outdoor','Goblin Stronghold']};
 for(const scenario of [
  {site:fortressSearchSite,quest:'Q010',event:'WE004',finale:true},
@@ -7900,6 +7959,87 @@ test('EN016 authenticated Outdoor draw, next Goblin roster, saved receipt, and i
    assert.equal(read().gold,index===2?120:100);
   }
   assert.deepEqual(read().encDiscard.map(card=>card.id),['EN016']);
+ });
+});
+
+test('EN016 authenticated WE002 applies the War Drummer Leader Health once at actual immediate and reinforcement entry',{timeout:60000},async t=>{
+ const world=require('../public/enemy-world-v1074.js'),patrol=require('../public/scout-patrol-1061.js');
+ const coreEnemies=require('../server/encounter-core-enemies-v1070.js');
+ const cases=[
+  {name:'WE001 immediate control',event:'WE001',quest:'Q003',severity:7,hp:7},
+  {name:'WE002 immediate Leader',event:'WE002',quest:'Q004',severity:7,hp:8},
+  {name:'WE002 next Goblin Encounter Leader',event:'WE002',quest:'Q004',severity:5,hp:8},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-war-drums-leader-')),port=await freePort(),clients=[];
+ let child;
+ const ack=(packet,type)=>assert.equal(packet.type,`${type}_ACK`,packet.data.reason);
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ for(const [i,row] of cases.entries()){
+  const room='DRUMS-LEADER-'+i,game=fixture(),catalog=regionalEncounterCards.catalog({campaign:{currentQuest:row.quest}});
+  const stock=(id,severity,uid)=>({...catalog.find(card=>card.id===id),fixedSeverity:severity,uid});
+  game.tiles={
+   '0,0':{...regionalEncounterSites.FOREST,revealed:true,visited:true,edges:{E:1},enemies:[]},
+   '1,0':{id:'L002',name:'Dense Woods',terrain:'Forest',revealed:true,visited:true,edges:{W:1},
+    enemies:[{...structuredClone(coreEnemies.E008),hp:4,roomEnemyId3301:'prior-drummer'}]},
+  };
+  Object.assign(game.campaign,{currentQuest:row.quest,activeEvent:row.event,questStatus:{[row.quest]:'Available'}});
+  Object.assign(game,{actions:3,gold:100,encDeck:[stock('EN016',row.severity,'war-drums-physical-copy'),
+   stock('EN003',1,'next-goblin-physical-copy')],encDiscard:[],activeEncounter320:null});
+  game.lyra.actions=3;
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [i,row] of cases.entries())await t.test(row.name,async()=>{
+  const room='DRUMS-LEADER-'+i,file=path.join(dir,room+'.json');
+  async function join(role,token){
+   const socket=await connect(port,room,role);clients.push(socket);
+   const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+   await socket.wait(at,packet=>packet.type==='ROOM_STATE');
+   return {socket,token:(await socket.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token};
+  }
+  const actor=(await join('Aldric')).socket,peer=await join('Lyra');
+  ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const draw=async(id,severity)=>{
+   const packet=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+   ack(packet,'EXPLORATION_COMMAND');assert.equal(packet.data.result.pending.card.id,id);
+   assert.equal(packet.data.result.pending.severity,severity);
+   return {id:'drums-leader-'+id,encounterSerial33621:packet.data.result.pending.encounterSerial33621};
+  };
+  const first=await draw('EN016',row.severity);
+  const resolve=(socket,command)=>socket.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal((await resolve(peer.socket,first)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(row.hp===8&&row.severity===7){
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await resolve(actor,first)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(disk().tiles['0,0'].enemies,[]);
+  }
+  ack(await resolve(actor,first),'EXPLORATION_COMMAND');
+  assert.equal((await resolve(actor,first)).data.duplicate,true);
+  if(row.severity===5){
+   assert.equal(patrol.warDrumsArmed(disk()),true);assert.deepEqual(disk().tiles['0,0'].enemies,[]);
+   const next=await draw('EN003',1);
+   ack(await resolve(actor,next),'EXPLORATION_COMMAND');
+   assert.equal((await resolve(actor,next)).data.duplicate,true);
+  }
+  function verify(game){
+   const created=game.tiles['0,0'].enemies;
+   const [drummer]=created.filter(enemy=>world.enemyId(enemy)==='E008');
+   assert.deepEqual([drummer.hp,drummer.max],[row.hp,row.hp]);
+   assert.deepEqual(game.tiles['1,0'].enemies.map(enemy=>[enemy.roomEnemyId3301,enemy.hp,enemy.max]),[['prior-drummer',4,7]]);
+   for(const enemy of created.filter(enemy=>world.enemyId(enemy)!=='E008')){
+    const hp=world.C.get(world.enemyId(enemy)).hp;
+    assert.deepEqual([enemy.hp,enemy.max],[hp,hp]);
+   }
+   const tracked=row.severity===7?game[patrol.field].entries[String(first.encounterSerial33621)]:game[patrol.field].warDrums;
+   assert.ok(tracked.enemyIds.includes(drummer.roomEnemyId3301));
+   assert.equal(tracked.card.uid,'war-drums-physical-copy');
+   assert.deepEqual(game.encDiscard,[]);assert.equal(game.gold,100);
+  }
+  for(const game of [disk(),(await actor.canonical()).data.game,(await peer.socket.canonical()).data.game])verify(game);
+  const closed=once(peer.socket.ws,'close');peer.socket.close();await closed;
+  verify((await (await join('Lyra',peer.token)).socket.canonical()).data.game);
  });
 });
 
