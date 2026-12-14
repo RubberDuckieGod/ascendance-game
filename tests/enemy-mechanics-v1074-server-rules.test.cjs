@@ -28053,6 +28053,73 @@ for(const accept of [true,false])test(`EQ035 room Lucien Riposte ${accept?'appli
  check((await restored.canonical()).data.game);
 });
 
+test('EQ049 Hunter’s Shot pays its held card and one Action for the named hit and one eligible Chain Shot',async()=>{
+ const hero='Rowan',tile='1,0',copyId='EQ049';
+ const shot={id:'H005-001',uid:'storm-hunter-one',name:"Hunter's Shot",category:'Attack',speed:'Action',cost:1,
+  range:'Within 3 Connections',traits:'Martial; Bow; Ranger',rules:'Make an Attack against one Enemy within 3 connections.'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:25,max:25},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,maxHp:8,actions:0,hand:[shot],discard:[],deck:[],conditions:[]}};
+  g.equipped[hero]={Weapon:copyId,Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];
+  g.tiles[tile].enemies=[en,{...copy(en),name:'Storm Hunter Other',enemyUid1074:'storm-hunter-other'}];
+  g.tiles['2,0'].enemies=[{...copy(en),name:'Storm Hunter Distant',enemyUid1074:'storm-hunter-distant'}];
+ }});
+ const read=async client=>(await (client||b).canonical()).data.game;
+ const before=await read(),primary=before.tiles[tile].enemies[0].roomEnemyId3301,
+  secondary=before.tiles[tile].enemies[1].roomEnemyId3301,distant=before.tiles['2,0'].enemies[0].roomEnemyId3301;
+ const health=game=>[...game.tiles[tile].enemies,...game.tiles['2,0'].enemies].map(en=>en.hp);
+ const unit=game=>game.heroRuntimeStates.Rowan;
+ const history=game=>game.enemyRules1074.receipts.stormBowStatic1061?.[hero];
+ const hit=(client,game,id,{uid=shot.uid,selected=primary,pick=secondary,bow=copyId}={})=>{
+  const struck=damagePacket(game,3,{attackerId:hero,attackerKind:'hero',weaponAttack:true,ranged:true,melee:false,weaponId:copyId,
+   equipmentCard1061:shot.id,equipmentCardUid1061:uid,huntersShotCard1061:{cardUid:uid,selectedEnemyId:selected},
+   stormBowHunterShot1061:{copyId:bow,cardUid:uid},...(pick?{arcLightningTarget1061:pick}:{}),damageType:'Piercing'},primary);
+  return client.rpc('COMBAT_COMMAND','',{id,changes:struck.changes,enemyEvents1074:[struck.event]});
+ };
+ assert.match((await hit(a,before,'STORM-HUNTER-WRONG-UID',{uid:'discarded-shot'})).data.reason,/one held card/);
+ assert.match((await hit(a,before,'STORM-HUNTER-WRONG-COPY',{bow:'another-weapon-copy'})).data.reason,/one held card/);
+ assert.match((await hit(a,before,'STORM-HUNTER-WRONG-PRIMARY',{selected:secondary})).data.reason,/one held card/);
+ assert.match((await hit(a,before,'STORM-HUNTER-WRONG-SECONDARY',{pick:distant})).data.reason,/different living Enemy/);
+ assert.match((await hit(a,before,'STORM-HUNTER-MISSING-SELECTION',{pick:null})).data.reason,/different living Enemy/);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await hit(a,before,'STORM-HUNTER-PAID')).data.reason,/could not be saved/);
+  const unchanged=await read();
+  assert.deepEqual(health(unchanged),health(before));
+  assert.deepEqual(unit(unchanged).hand,unit(before).hand);
+  assert.equal(unit(unchanged).actions,3);
+  assert.equal(history(unchanged),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const paid=await hit(a,before,'STORM-HUNTER-PAID');
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ const after=await read();
+ assert.deepEqual(health(after),[22,24,25]);
+ assert.equal(unit(after).actions,2);
+ assert.deepEqual(unit(after).hand,[]);
+ assert.deepEqual(unit(after).discard.map(card=>card.uid),[shot.uid]);
+ assert.deepEqual(history(after).hits,[{copyId,enemyId:primary}]);
+ const turn=after.enemyRules1074.receipts.stormBowChain1061[hero].turn;
+ assert.ok(turn);
+ assert.match((await hit(a,after,'STORM-HUNTER-SPENT-CARD')).data.reason,/one held card/);
+ const payment='b049451d-3244-4b79-8ce1-111111111111';
+ const action=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'storm-bow-chain-shot-attack-payment:'+payment});
+ assert.equal(action.type,'TURN_COMMAND_ACK',action.data.reason);
+ const basic=damagePacket(await read(),3,{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,
+  melee:false,weaponId:copyId,equipmentCard1061:'BASIC',stormBowBasic1061:{copyId,attackId:payment}},primary);
+ const wrong=copy(basic.event);wrong.attack.arcLightningTarget1061=secondary;
+ assert.match((await a.rpc('COMBAT_COMMAND','',{changes:basic.changes,enemyEvents1074:[wrong]})).data.reason,/different living Enemy/);
+ const ordinary=await a.rpc('COMBAT_COMMAND','',{changes:basic.changes,enemyEvents1074:[basic.event]});
+ assert.equal(ordinary.type,'COMBAT_COMMAND_ACK',ordinary.data.reason);
+ const once=await read();
+ assert.deepEqual(health(once),[19,24,25]);
+ assert.equal(once.enemyRules1074.receipts.stormBowChain1061[hero].turn,turn);
+ assert.equal(S.has(W.find(once,primary,false).en,'Staggered'),false);
+ assert.equal(unit(once).actions,1);
+});
+
 for(const unetched of [false,true])test(`EQ049 Static Charge preserves paid zero-damage hits across rejoin and removes Ward before Staggered${unetched?' with the ordinary crafted-copy shape':''}`,async()=>{
  const hero='Lyra',copyId=unetched?'EQ049':'storm-bow-hosted',itemKey='loot:LT150';
  const {a,b,name}=await room('E011',{enemy:{hp:25,max:25,armor:20,conditions:['Barrier','Ward']},setup(g){

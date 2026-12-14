@@ -2112,7 +2112,8 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
  const paidGlaive=hosted&&!card&&weaponKind==='glaive-sweeping-arc';
  const glaiveHero=paidGlaive&&window.ascStatusRules33627.body(game,hero);
  const beforeGlaivePayment=glaiveHero&&{actions:glaiveHero.actions,attackOnlyActions:glaiveHero.attackOnlyActions};
- const zoneBefore=namedArcaneBolt||paidBowCard?runtimeHeroState(hero):null;
+ const paidStormBowCard=hosted&&kind==='storm-bow-hunters-shot'&&!!target?.roomEnemyId3301;
+ const zoneBefore=namedArcaneBolt||paidBowCard||paidStormBowCard?runtimeHeroState(hero):null;
  const beforeCardPayment=zoneBefore&&{actions:zoneBefore.actions,attackOnlyActions:zoneBefore.attackOnlyActions,
   playedSpellRound:zoneBefore.playedSpellRound,hand:[...zoneBefore.hand],deck:[...zoneBefore.deck],discard:[...zoneBefore.discard]};
  const followUp={hero,game,kind,weaponKind,card,target,namedArcaneBolt,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
@@ -2133,7 +2134,7 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
   try{
    if(g===game&&!followUp.abandoned){
     followUp.releasing=true;
-    if(namedArcaneBolt&&followUp.attackEvent){
+    if((namedArcaneBolt&&followUp.attackEvent)||(paidStormBowCard&&followUp.stormBowHunterShot1061)){
      Object.assign(runtimeHeroState(hero),beforeCardPayment);
      if(!window.ascCombat33621?.flush(kind+'-attack'))followUp.abandoned=true;
     }else if(weaponKind){
@@ -2155,7 +2156,7 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','storm-bow-chain-shot','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
+   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','storm-bow-chain-shot','storm-bow-hunters-shot','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
