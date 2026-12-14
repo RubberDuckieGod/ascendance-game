@@ -4799,16 +4799,27 @@ function runicCardCombatPending({submittingHunt=false}={}){
   !!meteorShardGame1061&&meteorShardGame1061===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
 }
+function arcaneMissileEquipmentDiscount1061(game,hero,card,unit){
+ if(window.archmageStaffDiscountAvailable32612?.(hero,card,unit))return {archmage:true};
+ const encounter=game?.activeEncounter320?.token;
+ const etched=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
+ if(!encounter||etched)return null;
+ const staff=apprenticeCast(hero,card)?.encounter===encounter||
+  !boundObjectiveRoom()&&window.apprenticeStaffDiscountAvailable32611?.(hero,card);
+ const wand=S.wearWeapon(game,hero,'EQ074')&&unit.wandTimeEncounter32612!==encounter&&!etchedWandCastUsed(hero,encounter);
+ return staff||wand?{encounter}:null;
+}
 function canDeferArcaneMissile1061(hero,card){
  if(hero!=='Vaelis'||card?.id!=='H004-002')return false;
  if(!boundObjectiveRoom())return true;
  const game=G(),unit=S.body(game,hero);
- // The paid Lens channel already authorizes the primary Attack with or without
- // a secondary. Other hosted spell channels have their own payment rules.
- return online()&&W.wearsArcaneLens1061(game,hero)&&card.speed==='Action'&&
-  unit?.hand?.some(held=>held.id===card.id&&held.uid===card.uid)&&
-  window.extraCardActionCost32611?.(hero,card,unit)===1&&!runicVaelisParallel1061(hero,card)&&
-  !timeStopOfferFor1061(hero)&&!realityEchoCard1061(hero,card);
+ if(!online()||card.speed!=='Action'||!unit?.hand?.some(held=>held.id===card.id&&held.uid===card.uid)||
+    runicVaelisParallel1061(hero,card)||timeStopOfferFor1061(hero)||realityEchoCard1061(hero,card))return false;
+ const cost=window.extraCardActionCost32611?.(hero,card,unit);
+ if(cost===0)return !archmageEchoFreeCard1061(hero,card)&&!!arcaneMissileEquipmentDiscount1061(game,hero,card,unit);
+ // These equipment riders still use their existing synchronous carrier.
+ const legacyRider=S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115');
+ return cost===1&&(W.wearsArcaneLens1061(game,hero)||!legacyRider);
 }
 function queueArcaneMissileChoice1061(hero,card,resolve){
  const choice=arcaneMissileChoice1061;
@@ -4830,6 +4841,7 @@ function arcaneMissilePrimary1061(play,enemyId){
 function claimArcaneMissile1061(play,primary,secondary){
  primary.attack.arcaneMissileCardUid1061=play.cardUid;
  (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
+  ...(play.paid?{paid:true}:{}),
   ...(play.encounter?{encounter:play.encounter}:{}),
   ...(play.spellEchoId?{spellEchoId:play.spellEchoId}:{}),
   primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
@@ -5140,16 +5152,17 @@ function wrapAttack(name,identify){
    arcaneLensMissile1061.card.uid===cardUid?arcaneLensMissile1061.card:
    printedId==='H002-006'&&name==='lyraAttackEnemy'&&info.card?.uid&&
    cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:frostLens;
+  const fightingSpearBasic=info.equipmentBasic==='EQ132'&&name==='attack'&&!activeGrant;
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(stormBowBasic1061?{stormBowBasic1061}:{}),
    ...(stormBowCard1061?printedId==='H005-001'?{stormBowHunterShot1061:stormBowCard1061}:{stormBowCard1061}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
    ...(glaiveCard?{glaiveSweepingCard1061:glaiveCard}:{}),
-   ...((wandBasic||stormBowBasic1061||stormBowCard1061||shadowBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||stormBowBasic1061||stormBowCard1061||shadowBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||fightingSpearBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic||stormBowBasic1061||shadowBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||stormBowBasic1061||shadowBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack||fightingSpearBasic?'BASIC':undefined),
    executionerBasic1061:executionerBasic||(!printedId||printedId==='BASIC'?prior?.executionerBasic1061:undefined),
    dragonLanceBasic1061:lanceBasic||inheritedLanceBasic,dragonLanceCard1061:lanceCard,
    ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
@@ -5160,7 +5173,7 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
+   weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||fightingSpearBasic||
     !!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
     wandBasic||!!stormBowBasic1061||!!stormBowCard1061||shadowBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
@@ -5540,6 +5553,33 @@ function renderTidalPull(){
      }
     }
    }finally{settlingTidalPull=false;render();}
+  };
+  group.append(button);
+ }
+ anchor.append(group);
+}
+
+let settlingKeepBack1061=false;
+function renderKeepBack1061(){
+ document.getElementById('fightingSpearChoice1061')?.remove();
+ if(!online())return;
+ const rules=window.ascFightingSpear1061;
+ const [offer]=rules.pending(G(),controlledHero());
+ const anchor=document.getElementById('questObjectiveStatus');
+ if(!offer||!anchor)return;
+ const group=document.createElement('div');
+ group.id='fightingSpearChoice1061';group.className='panel';
+ group.setAttribute('role','group');group.setAttribute('aria-label','Fighting Spear — Keep Back');
+ const label=document.createElement('b'),target=W.find(G(),offer.target,false)?.en;
+ label.textContent=`Keep Back — Push ${target?.name||'the Enemy'}?`;group.append(label);
+ for(const move of [{tileKey:'decline',name:'Decline Push'},...offer.moves]){
+  const button=document.createElement('button');button.type='button';button.textContent=move.name;
+  button.disabled=settlingKeepBack1061;
+  button.onclick=async()=>{
+   if(settlingKeepBack1061||!rules.pending(G(),offer.hero).some(row=>row.id===offer.id))return;
+   settlingKeepBack1061=true;renderKeepBack1061();
+   try{await ascMechanics33621.command(rules.op,{offerId:offer.id,destination:move.tileKey},offer.hero)}
+   finally{settlingKeepBack1061=false;render()}
   };
   group.append(button);
  }
@@ -6425,7 +6465,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!Coordinated.current(G())||!!Charge.current(G())||!!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||arcaneMissileChoice1061?.game===G()&&arcaneMissileChoice1061.open||mordrenSpellPending1061?.game===G()||heldAreaPending1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||paidLocalStrikePending1061?.game===G()&&!!paidLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||!!window.ascCommandTheFallen1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>W.isQ012FinalBannerActivation(e)||questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!Coordinated.current(G())||!!Charge.current(G())||!!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||!!window.ascFightingSpear1061?.pending(G(),controlledHero()).length||arcaneMissileSettlement1061?.game===G()||arcaneMissileChoice1061?.game===G()&&arcaneMissileChoice1061.open||mordrenSpellPending1061?.game===G()||heldAreaPending1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||paidLocalStrikePending1061?.game===G()&&!!paidLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||!!window.ascCommandTheFallen1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>W.isQ012FinalBannerActivation(e)||questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -6512,27 +6552,23 @@ function install(){
   const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
   const freeHeldMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
   const echoMissile=freeHeldMissile&&archmageEchoFreeCard1061(hero,card)?archmageEchoPlay1061.offer:null;
-  const archmageMissile=!echoMissile&&freeHeldMissile&&window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
-  const token=game?.activeEncounter320?.token;
-  const encounterMissile=freeHeldMissile&&!wearsRune&&token&&(staff?.encounter===token||
-   soloMissile&&window.apprenticeStaffDiscountAvailable32611?.(hero,card)||
-   S.wearWeapon(game,hero,'EQ074')&&caster.wandTimeEncounter32612!==token&&!etchedWandCastUsed(hero,token));
-  const freeWeaponMissile=ownMissile&&(echoMissile||archmageMissile||encounterMissile);
+  const missileDiscount=freeHeldMissile&&!echoMissile&&arcaneMissileEquipmentDiscount1061(game,hero,card,caster);
+  const freeWeaponMissile=ownMissile&&(echoMissile||missileDiscount);
   const heldLensMissile=(ownMissile||soloMissile)&&wearingLens&&card.speed==='Action'&&
    cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)&&!parallel;
-  const paidLensMissile=ownMissile&&heldLensMissile&&missileCost===1;
-  const soloLensMissile=soloMissile&&(missileCost===1||archmageMissile||encounterMissile);
-  const arcaneMissile=freeWeaponMissile||paidLensMissile||ownMissile&&missileCost===1&&
+  const paidMissile=ownMissile&&missileCost===1&&canDeferArcaneMissile1061(hero,card);
+  const soloLensMissile=soloMissile&&(missileCost===1||missileDiscount);
+  const arcaneMissile=freeWeaponMissile||paidMissile||ownMissile&&missileCost===1&&
    (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
   const priorLensMissile=arcaneLensMissile1061;
-  if(heldLensMissile&&(soloLensMissile||paidLensMissile||freeWeaponMissile))
+  if(heldLensMissile&&(soloLensMissile||paidMissile||freeWeaponMissile))
    arcaneLensMissile1061={game,card:{id:card.id,uid:card.uid}};
-  const priorMissile=(freeWeaponMissile||paidLensMissile)&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+  const priorMissile=(freeWeaponMissile||paidMissile)&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
    archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound,
    apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612,
-   ...(paidLensMissile?{actions:caster.actions,attackOnlyActions:caster.attackOnlyActions,difficultPrepared:caster.difficultPrepared}:{})};
+   ...(paidMissile?{actions:caster.actions,attackOnlyActions:caster.attackOnlyActions,difficultPrepared:caster.difficultPrepared}:{})};
   if(arcaneMissile)arcaneMissilePlay1061={game,room:mpRoom,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0,
-   encounter:encounterMissile?token:null,spellEchoId:echoMissile?.id};
+   paid:paidMissile&&!wearingLens,encounter:missileDiscount?.encounter,spellEchoId:echoMissile?.id};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
@@ -6620,7 +6656,8 @@ function install(){
    }
   };
   const hosted=boundObjectiveRoom();
-  const choice=canDeferArcaneMissile1061(hero,card)&&(!hosted||paidLensMissile)?
+  const choice=(hosted?paidMissile||freeWeaponMissile&&missileDiscount&&canDeferArcaneMissile1061(hero,card):
+   canDeferArcaneMissile1061(hero,card))?
    {game,hero,cardUid:card.uid,hosted,room:hosted?mpRoom:null}:null;
   if(choice)arcaneMissileChoice1061=choice;
   const close=()=>{
@@ -6786,7 +6823,7 @@ function install(){
   (!options?.forVaelisSpellEcho1061&&localVaelisEchoPending1061())||
   busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||
   !!currentSoloFrostNovaMoves1061(G())||!!globalThis.ascDragonLanceSkewerRuntime1061?.busy()||!!W.steelSpearForcedPending1061(G())||!!window.ascCombat33621?.lungingRubblePending?.()};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderSteelSpearForced1061();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();globalThis.ascDragonLanceSkewerRuntime1061?.render();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderKeepBack1061();renderForcedCountermeasure();renderForcedFallen();renderSteelSpearForced1061();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();globalThis.ascDragonLanceSkewerRuntime1061?.render();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

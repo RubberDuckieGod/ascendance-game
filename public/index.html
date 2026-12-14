@@ -13411,6 +13411,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const quickField=window.ascQuickStrike1061?.field;
      const maulField=window.ascMaulOfTheMountain1061?.field;
      if(maulField){if(data.maulOfTheMountain1061)g[maulField]=data.maulOfTheMountain1061;else delete g[maulField]}
+     const keepBackField=window.ascFightingSpear1061?.field;
+     if(keepBackField&&Object.hasOwn(data,keepBackField)){
+       if(data[keepBackField])g[keepBackField]=clone(data[keepBackField]);else delete g[keepBackField];
+     }
      const tidalField=window.ascTridentOfTheTides1061?.field;
      if(tidalField&&Object.hasOwn(data,tidalField)){
        if(data[tidalField])g[tidalField]=clone(data[tidalField]);else delete g[tidalField];
@@ -15532,6 +15536,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="twinfang-flurry-1061.js"></script>
 <script src="maul-of-the-mountain-1061.js"></script>
 <script src="trident-of-the-tides-1061.js"></script>
+<script src="fighting-spear-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>
 <script src="archmage-spell-echo-1061.js"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>

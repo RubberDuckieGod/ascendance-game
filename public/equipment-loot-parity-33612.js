@@ -307,6 +307,24 @@ function resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage){
  try{globalThis.equipmentAfterDamage321?.(h,q.en,Math.max(0,before-Number(q.en.hp||0)),dead)}catch(_){};afterExtraAttack(h,fake,q,Math.max(0,before-Number(q.en.hp||0)),dead,{...ctx,post:0,firebolt:false},true);return dead;
 }
 function moveEnemy(h,q,label){if(!q?.en||q.en.hp<=0)return false;let r=tileRef(q.t);if(!r)return false;let ns=(globalThis.neighbors?.(r.x,r.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return false;let n=choose(ns,`${label}: choose connected Location for ${q.en.name}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return false;const destination=kxy(n.x,n.y);if(!globalThis.ascEnemyRuntime1074?.forceEnemy(q.en,destination,h))return false;logx(`${label}: ${q.en.name} moves to ${G().tiles[destination].name}.`);return true}
+async function chooseKeepBack1061(hero,enemy){
+ const game=G(),world=globalThis.ascEnemyWorld1074,source=world.find(game,enemy,false);
+ const round=game.round,location=source?.key;
+ const ready=()=>G()===game&&game.round===round&&game.phase==='Hero Phase'&&globalThis.controlledHero()===hero&&
+  world.S.wearWeapon(game,hero,'EQ132')&&!used(hero,'eq132')&&world.find(game,enemy,false)?.key===location&&
+  enemy.enteredLocRound33612===round&&enemy.enteredLocKey33612===world.key(pos(hero));
+ if(!location||!ready()||!world.A.forcedMoveAllowed(world.context(game,enemy)).allowed)return;
+ const destinations=world.edges(game,location).filter(edge=>world.openRevealedConnection(game,location,edge.key))
+  .map(edge=>({id:edge.key,label:game.tiles[edge.key].name}));
+ if(!destinations.length)return;
+ const destination=await globalThis.ascGameChoice.choose({title:'Fighting Spear — Keep Back',
+  message:`Choose a revealed Location to Push ${enemy.name}.`,options:destinations,cancelLabel:'Decline Push'});
+ if(!destination||!ready()||!world.openRevealedConnection(game,location,destination))return;
+ if(globalThis.ascEnemyRuntime1074.forceEnemy(enemy,destination,hero)){
+  markOnce(hero,'eq132','round');
+  logx(`Fighting Spear — Keep Back: ${enemy.name} moves to ${game.tiles[destination].name}.`);
+ }
+}
 function freeMove(h,label,max=1){if(globalThis.heroMayMoveFree33621?.(h)===false)return false;let p=pos(h),steps=0;while(steps<max){let ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return;let n=choose(ns,`${label}: choose connected Location${steps?' (Cancel to stop)':''}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return;globalThis.enterHeroLocation?.(h,n.x,n.y,label,{freeMoveAction:true});p=pos(h);steps++;if(max>1&&!confirm(`${label}: move one more Location?`))break}}
 function attackIsMelee(h,c,q){let cr=String(c?.range||'').toLowerCase();if(cr)return !/ranged|connected|\d/.test(cr);return !!q?.equipmentReach1061||Number(q?.dist??q?.d??0)===0&&Number(globalThis.equipmentRange?.(h)||0)===0}
 function attackIsRanged(h,c,q){return !attackIsMelee(h,c,q)}
@@ -615,7 +633,15 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
  if(!globalThis.ascEnemyRuntime1074?.handles(en))globalThis.ascEnemyWorld1074?.recordGuidingLight(G(),h,en,damage);
- if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
+ if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)){
+  const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+  if(forBasic&&c.id==='BASIC'&&G().phase==='Hero Phase'&&globalThis.controlledHero()===h){
+   if(!hosted)return chooseKeepBack1061(h,en);
+   // The hosted paid Basic opens Keep Back from the room's accepted entry and hit.
+   return;
+  }
+  if(markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
+ }
  if(dead&&damage>0&&eq(h,'EQ011')&&!equipmentFollowupsInFlight.has(h+':EQ011')){
   const named=basicWeaponFollowUp1061;
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicCleave1061(h,q,named);

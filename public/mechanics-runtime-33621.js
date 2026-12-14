@@ -308,7 +308,8 @@ async function command(op,args={},h=controlledHero()){
 
  const earthbreaker=op==='MAUL_PUSH_1061';
  const trident=window.ascTridentOfTheTides1061,tidalPull=op===trident?.op;
- const equipmentMovement=earthbreaker||tidalPull;
+ const spear=window.ascFightingSpear1061,keepBack=op===spear?.op;
+ const equipmentMovement=earthbreaker||tidalPull||keepBack;
  const countermeasure=window.ascAutomaticCountermeasure1061,fallen=window.ascCommandTheFallen1061;
  const entryRule=op===countermeasure?.forcedChoice?countermeasure:op===fallen?.forcedChoice?fallen:null;
  const spearEntry=enemies?.steelSpearForcedOp1061===op,entryReaction=!!entryRule||spearEntry;
@@ -323,9 +324,9 @@ async function command(op,args={},h=controlledHero()){
   if(!remote()||h!==entryRule.hero||!mpCanControl(h)||entryRule.pendingForced(G())?.entryId!==args.entryId)
    return fail(`That ${entryRule.name||'Automatic Countermeasure'} entry has expired.`);
  }else if(equipmentMovement){
-  const rules=tidalPull?trident:window.ascMaulOfTheMountain1061;
+  const rules=keepBack?spear:tidalPull?trident:window.ascMaulOfTheMountain1061;
   if(!remote()||!mpCanControl(h)||!rules?.pending(G(),h).some(offer=>offer.id===args.offerId))
-   return fail(`That ${tidalPull?'Tidal Pull':'Earthbreaker'} choice has expired.`);
+   return fail(`That ${keepBack?'Keep Back':tidalPull?'Tidal Pull':'Earthbreaker'} choice has expired.`);
  }else if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
  else if(op==='DECLINE_LOST_MERCHANT'){
   if(!remote()||h!==controlledHero()||!mpCanControl(h)||window.ascMerchantTerrainRules33627?.offer(G(),h)?.sourceCard!=='SD080')return fail('The Lost Merchant offer has expired.');
