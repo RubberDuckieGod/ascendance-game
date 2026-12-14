@@ -2301,8 +2301,9 @@ function starterAttackBonuses(g,hero,enemy,attack){
  const turn=token&&attack.melee&&duelistTempoTurn(g,hero);
  const ownTurnMove=turn&&(store?.scope===scope(g)&&store.receipts?.duelistTempoMoves1061?.[hero]===turn||
   unit.equipmentLoot33612?.tempoRound===round&&S.movedThisActivation(g,hero));
- const ordinary=ordinaryLocalTempoCard1061(hero,attack.equipmentCard1061);
- const weapon=ordinary&&slots?.Weapon;
+ const useWeaponRange=ordinaryLocalTempoCard1061(hero,attack.equipmentCard1061)||
+  hero==='Lyra'&&attack.equipmentCard1061==='H002-004';
+ const weapon=useWeaponRange&&slots?.Weapon;
  const range=weapon&&S.wearWeapon(g,hero,weapon)?heroAttacks()?.equipment[weapon]?.range:null;
  if(token&&attack.melee&&!/ranged|long range/i.test(range||'')&&!used('EQ143')&&
     (ownTurnMove||heroicChargeTempoAttack1061(g,hero,enemy,attack)||

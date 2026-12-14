@@ -3322,6 +3322,75 @@ test('EQ143 extended ordinary legacy Hit and Run cannot use its own subsequent M
  t.diagnostic(JSON.stringify({move:choice.id,beforeMoveDamage:amount,unboosted:beforeBasic,boosted,tempo,remainingActions:final.lyra.actions}));
 });
 
+for(const scenario of [
+ {mode:'same'},{mode:'distinct'},{mode:'distinct',carried:true},{mode:'same',ranged:true},
+ {mode:'same',protected:true},{mode:'same',foil:true},
+])test(`EQ143 Twin Blades paid Basics — ${scenario.mode}${scenario.carried?' carried':scenario.ranged?' Long Range':scenario.protected?' Protected':scenario.foil?' with Single Combat':' worn'}`,async t=>{
+ const {mode,carried,ranged,foil}=scenario,hero='Lyra',weapon=ranged?'EQ045':foil?'EQ133':'EQ003';
+ const card={id:'H002-004',name:'Twin Blades',uid:'exact-tempo-twin-blades',cost:2,speed:'Action',category:'Attack',range:'Your Location',traits:'Martial; Melee'};
+ const {a:owner,b:peer,name}=await room('E001',{enemy:{hp:25,max:25,armor:foil?6:scenario.protected?8:1,
+  conditions:scenario.protected?['Protected']:[]},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.lyraHand=[card];
+  game.equipped.Lyra={Weapon:weapon,Accessory:carried?[]:['EQ143']};
+  game.inventory.Lyra=carried?[{id:'EQ143',key:'equipment:EQ143',kind:'equipment',qty:1}]:[];
+  game.equipmentDecks={Common:[]};
+  game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+  if(mode==='distinct')game.tiles['1,0'].enemies.push({...copy(enemy),enemyUid1074:'tempo-second-twin-enemy'});
+ }});
+ const read=readCoordinated,initial=await read(owner);
+ assert.equal(initial.lyra.actions,3);
+ const charge=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+ assert.equal(charge.type,'TURN_COMMAND_ACK',charge.data.reason);
+ const crossed=await owner.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[
+  {hero,fromKey:'0,0',toKey:'1,0',ordinaryPaid1061:true,forced:false,surcharge:0,entryHpDelta:0},
+ ]});
+ assert.equal(crossed.type,'HERO_COMMAND_ACK',crossed.data.reason);
+ const moved=await read(peer);
+ assert.equal(moved.lyra.actions,2);
+ assert.equal(W.key(S.position(moved,hero)),'1,0');
+ assert.equal(S.equipmentLocationsMoved1061(moved,hero),1);
+ const pay=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'twin-blades-attack-payment:'+card.uid,combatPending33621:true});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const ready=await read(peer),weaponRules=require('../public/enemy-hero-attack-v1074.js');
+ const targets=ready.tiles['1,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const ordered=mode==='same'?[targets[0],targets[0]]:targets;
+ const bare=copy(ready),trial=copy(ready),events=[];
+ bare.equipped.Lyra.Accessory=[];
+ if(foil)bare.equipped.Lyra.Weapon='EQ003';
+ const base=weaponRules.preview(bare,hero,{key:'1,0'}).attackValue;
+ const tempo=!carried&&!ranged;
+ for(const [index,enemyId] of ordered.entries()){
+  const target=W.find(trial,enemyId,false).en;
+  const basis={withoutBonus:base-W.effectiveEnemyArmor(trial,target)-Number(mode==='same'&&index===1),minimum:1};
+  const incoming=Math.max(1,basis.withoutBonus);
+  const attack={eventId:'tempo-twin-basic-'+index,equipmentAttackId:'HA1074-'+(index+1),equipmentCard1061:card.id,
+   attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,twinBlades1061:basis};
+  const beforeState=copy(target.enemyState1074||{});
+  const scored=Math.max(1,basis.withoutBonus+(index===0?Number(tempo)+Number(!!foil):0));
+  const afterDamage=W.damageEnemy(trial,target,scored,attack).damage;
+  events.push({enemyId,incoming,afterDamage,attack,beforeState});
+ }
+ const changes=targets.map(enemyId=>({enemyId,hpDelta:W.find(trial,enemyId,false).en.hp-W.find(ready,enemyId,false).en.hp})).filter(row=>row.hpDelta);
+ const response=await owner.rpc('COMBAT_COMMAND','',{changes,enemyEvents1074:events,
+  weaponAttack33621:{twinBlades1061:{cardUid:card.uid,mode,targets}}});
+ const live=await read(peer);
+ t.diagnostic(JSON.stringify({scenario,events:events.map(e=>[e.incoming,e.afterDamage,e.attack.twinBlades1061.withoutBonus]),
+  expectedHp:trial.tiles['1,0'].enemies.map(e=>e.hp),actualHp:live.tiles['1,0'].enemies.map(e=>e.hp),
+  receipt:starterUsed(live,hero,'EQ143'),response:response.type,reason:response.data.reason}));
+ assert.equal(response.type,'COMBAT_COMMAND_ACK',response.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const rejoined=await rejoinCharge(peer),firstEvent={round:ready.round,eventId:events[0].attack.eventId};
+ for(const state of [live,disk,await read(rejoined)]){
+  assert.equal(state.lyra.actions,0);
+  assert.deepEqual(state.lyraHand,[]);
+  assert.deepEqual(state.lyraDiscard.map(e=>e.uid),[card.uid]);
+  assert.deepEqual(state.tiles['1,0'].enemies.map(e=>e.hp),trial.tiles['1,0'].enemies.map(e=>e.hp));
+  assert.deepEqual(starterUsed(state,hero,'EQ143'),tempo?firstEvent:undefined);
+  assert.deepEqual(starterUsed(state,hero,'EQ133'),foil?firstEvent:undefined);
+ }
+});
+
 for(const weapon of ['EQ054','EQ057','EQ058'])for(const mode of ['same','distinct'])
 test(`${weapon} stock Twin Blades settles the legal ${mode} Crossbow Basics`,async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';

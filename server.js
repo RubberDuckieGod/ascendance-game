@@ -1042,6 +1042,7 @@ function prepareHeroTurnStatuses33621(g,t,hero){
 function startHeroTurn33621(r,hero,reaction=null,normalTurn=false){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return {started:false,drawn:0,canActivate:false};
  if(t.started?.[hero])return {started:false,drawn:0,canActivate:!t.passed?.[hero]&&!heroDefeated3300(g,hero)&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned')};
+ if(normalTurn&&!t.firstActivationHero&&!Object.values(t.started).some(Boolean))t.firstActivationHero=hero;
  const statusToken=prepareHeroTurnStatuses33621(g,t,hero);
  temporalStasis1061.returnAtStart(g,hero,statusToken,{draw:target=>drawHeroStartCards33621(g,target,1)});
  const bone=reaction?.bone;
@@ -1272,7 +1273,10 @@ function buildTurnAuthority3300(r,carrySeq=0){
   }else{started[h]=false;actions[h]=0;startSeqByHero[h]=0;setHeroActions3300(g,h,0)}
  }
  const turnHero=sameRound&&heroes.includes(savedHero)&&started[savedHero]&&!passed[savedHero]&&!heroDefeated3300(g,savedHero)?savedHero:null;
- return {round:Number(g.round||1),phase:String(g.phase||'Hero Phase'),actions,started,startSeqByHero,passed,pendingByHero,turnHero,activationSeq:Number(saved.activationSeq||0),seq:Math.max(Number(carrySeq||0),Number(saved.seq||0)),resolving:false,resolveToken:null,resolverRole:null,resolveRequestedAt:0};
+ const startedHeroes=heroes.filter(hero=>started[hero]);
+ const firstActivationHero=modern&&heroes.includes(saved.firstActivationHero)?saved.firstActivationHero:
+  modern&&startedHeroes.length===1?startedHeroes[0]:null;
+ return {round:Number(g.round||1),phase:String(g.phase||'Hero Phase'),actions,started,startSeqByHero,firstActivationHero,passed,pendingByHero,turnHero,activationSeq:Number(saved.activationSeq||0),seq:Math.max(Number(carrySeq||0),Number(saved.seq||0)),resolving:false,resolveToken:null,resolverRole:null,resolveRequestedAt:0};
 }
 function extraTurnState33621(g){return g.extraTurns33621||(g.extraTurns33621={used:{},active:{}})}
 function extraTurnStatusFingerprint1061(g,t){
@@ -1378,7 +1382,7 @@ function applyTurnAuthorityToGame3300(r,targetState=r.latestState){
    if(Object.prototype.hasOwnProperty.call(t.actions,h))setHeroActions3300(g,h,t.actions[h]);
    if(t.passed?.[h])g.passedHeroes32521[h]=true;else delete g.passedHeroes32521[h];
  }
- g.roomAuthority3300={version:ROOM_ENGINE_VERSION_3300,turnProtocol:'room-turn-owner-v2',round:t.round,phase:t.phase,seq:t.seq,actions:{...t.actions},started:{...t.started},startSeqByHero:{...t.startSeqByHero},turnHero:t.turnHero||null,activationSeq:Number(t.activationSeq||0),resolving:!!t.resolving,resolverRole:t.resolverRole||null};
+ g.roomAuthority3300={version:ROOM_ENGINE_VERSION_3300,turnProtocol:'room-turn-owner-v2',round:t.round,phase:t.phase,seq:t.seq,actions:{...t.actions},started:{...t.started},startSeqByHero:{...t.startSeqByHero},firstActivationHero:t.firstActivationHero||null,turnHero:t.turnHero||null,activationSeq:Number(t.activationSeq||0),resolving:!!t.resolving,resolverRole:t.resolverRole||null};
  targetState.roomAuthority3300={...g.roomAuthority3300};
 }
 function turnPublic3300(r){
@@ -1387,7 +1391,7 @@ function turnPublic3300(r){
  const mountainHeartReady1061=questRewards33622.mountainHeartReady(game)&&finaleActionSettled1061(r,t)?
   {campaignId:String(game.campaign.instanceId32537||''),questEpoch33626:questEpoch33626(r)}:null;
  return {...(sequenceActions.length?{kaelSequenceActions1061:sequenceActions}:{}),
-  ...(mountainHeartReady1061?{mountainHeartReady1061}:{}),version:ROOM_ENGINE_VERSION_3300,serverBuild:SERVER_BUILD_33621,damageConsumables1089:true,turnProtocol:'room-turn-owner-v2',round:t.round,phase:t.phase,actions:{...t.actions},started:{...t.started},startSeqByHero:{...t.startSeqByHero},passed:{...t.passed},pendingByHero:{...t.pendingByHero},turnHero:t.turnHero||null,activationSeq:Number(t.activationSeq||0),seq:t.seq,resolving:!!t.resolving,resolverRole:t.resolverRole||null};
+  ...(mountainHeartReady1061?{mountainHeartReady1061}:{}),version:ROOM_ENGINE_VERSION_3300,serverBuild:SERVER_BUILD_33621,damageConsumables1089:true,turnProtocol:'room-turn-owner-v2',round:t.round,phase:t.phase,actions:{...t.actions},started:{...t.started},startSeqByHero:{...t.startSeqByHero},firstActivationHero:t.firstActivationHero||null,passed:{...t.passed},pendingByHero:{...t.pendingByHero},turnHero:t.turnHero||null,activationSeq:Number(t.activationSeq||0),seq:t.seq,resolving:!!t.resolving,resolverRole:t.resolverRole||null};
 }
 function broadcastTurn3300(r,rn,extra={}){const data={...turnPublic3300(r),...extra};for(const peer of r.clients)send(peer,{type:'TURN_STATE',room:rn,from:'SERVER',data})}
 function pruneProcessed3300(r){if(!r.processedCommands3300)r.processedCommands3300=new Map();while(r.processedCommands3300.size>1500){const first=r.processedCommands3300.keys().next().value;r.processedCommands3300.delete(first)}}
@@ -3782,10 +3786,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     if(target!==q.enemy||basis?.minimum!==1||!Number.isSafeInteger(basis.withoutBonus)||
        Math.max(1,basis.withoutBonus)!==incoming)return {error:twinBladesError1061};
     twinBlades.remaining.shift();
-    if(starterBonuses.includes(twinBlades.weapon)){
-     twinBladesBonus=enemyWorld1074.roundAttackBonusDamage(incoming,basis);
+    const bonuses=starterBonuses.filter(id=>id===twinBlades.weapon||id==='EQ143');
+    if(bonuses.length){
+     twinBladesBonus=enemyWorld1074.roundAttackBonusDamage(incoming,basis,0,bonuses.length);
      if(twinBladesBonus===null)return {error:twinBladesError1061};
-     log(enemyWorld1074.starterAttackMessages[twinBlades.weapon]);
+     for(const id of bonuses)log(enemyWorld1074.starterAttackMessages[id]);
     }
    }
    enemyWorld1074.recordStarterAttackBonuses(trial,attacker,starterBonuses,eventId);
@@ -10893,6 +10898,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  // against the fresh board, including a Round1 -> Round1 transition.
  r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;r.exploreSeq3305++;r.phaseSeq3311++;r.legacyPatchSeq3322++;
  r.turnAuthority3300=buildTurnAuthority3300(r,Number(t?.seq||0)+1);r.turnAuthority3300.activationSeq=Number(t?.activationSeq||0)+1;
+ r.turnAuthority3300.firstActivationHero=null;
  for(const hero of party3300(next)){r.turnAuthority3300.actions[hero]=0;r.turnAuthority3300.started[hero]=false;r.turnAuthority3300.startSeqByHero[hero]=0;r.turnAuthority3300.passed[hero]=false;r.turnAuthority3300.pendingByHero[hero]=false;setHeroActions3300(next,hero,0)}
  r.turnAuthority3300.turnHero=null;applyTurnAuthorityToGame3300(r);
  state.combatAuthority3301={version:ROOM_COMBAT_VERSION_3301,seq:r.combatSeq3301};next.combatAuthority3301={...state.combatAuthority3301};
@@ -17895,7 +17901,12 @@ wss.on('connection',ws=>{
    r.phaseSeq3311=Number(r.phaseSeq3311||0)+1;r.latestState.phaseAuthority3311={version:ROOM_PHASE_VERSION_3311,seq:r.phaseSeq3311,fromRound:Number(t.round||0),toRound:Number(resolvedGame.round||0),resolverRole:String(ws.role||'')};
    r.latestState.heroOwners32724={...(r.heroOwners32724||{})};if(r.latestState.game)r.latestState.game.heroOwners32724={...(r.heroOwners32724||{})};
    const committedPhaseJob3320=r.phaseTxn3320;r.phaseTxn3320=null;
-   const oldRound=t.round,oldSeq=t.seq;r.turnAuthority3300=buildTurnAuthority3300(r,oldSeq+1);applyTurnAuthorityToGame3300(r);
+   const oldRound=t.round,oldSeq=t.seq;
+   const sameHeroRound=!failedQuestReset3302&&Number(r.latestState.game.round)===oldRound&&
+    r.latestState.game.campaign?.currentQuest===priorGame.campaign?.currentQuest;
+   r.turnAuthority3300=buildTurnAuthority3300(r,oldSeq+1);
+   r.turnAuthority3300.firstActivationHero=sameHeroRound?t.firstActivationHero:null;
+   applyTurnAuthorityToGame3300(r);
    r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&phaseSaveBaseline){
     Object.assign(r,phaseSaveBaseline,q006ResetBackup||{});
