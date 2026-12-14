@@ -11247,7 +11247,7 @@ if(typeof addHeroCondition==='function'){
  function totemTotal(){return Object.values(S().totem).reduce((a,b)=>a+Number(b||0),0)}
  function placeTotem(k,extra=false){let max=extra?2:1;if(totemTotal()>=max){log('Spirit Totem: maximum already in play.');return false}S().totem[k]=(S().totem[k]||0)+1;log(`Spirit Totem placed at ${g.tiles[k]?.name||k}.`);return true}
  function usedOnce(c){let k=`${g.campaign?.currentQuest||'quest'}:${c.id}`;if(S().used[k]){log(`${c.name}: limit 1 per Quest already used.`);return true}S().used[k]=true;return false}
- function bonusState(h,c,q){let x=st(h),b=0;if(x.nextAttackBonus){b+=x.nextAttackBonus;x.nextAttackBonus=0}if(h==='Malachar'&&x.conduitTarget===q?.en){b+=x.conduitBonus||0;x.conduitTarget=null;x.conduitBonus=0}if(h==='Garruk'&&x.bloodrageBonus){b+=x.bloodrageBonus;x.bloodrageBonus=0}if(h==='Veyra'&&x.hexTarget===q?.en&&x.hexBonus){b+=x.hexBonus;x.hexBonus=0;x.hexTarget=null}if(h==='Lucien'&&x.tauntTarget===q?.en){b+=x.tauntBonus||0;x.tauntTarget=null;x.tauntBonus=0}if(h==='Lucien'&&x.duelTarget===q?.en)b+=2;return b}
+ function bonusState(h,c,q){let x=st(h),b=0;if(x.nextAttackBonus){b+=x.nextAttackBonus;x.nextAttackBonus=0}if(h==='Malachar'&&x.conduitTarget===q?.en){b+=x.conduitBonus||0;x.conduitTarget=null;x.conduitBonus=0}if(h==='Garruk'&&x.bloodrageBonus){b+=x.bloodrageBonus;x.bloodrageBonus=0}if(h==='Veyra'&&x.hexTarget===q?.en&&x.hexBonus){b+=x.hexBonus;x.hexBonus=0;x.hexTarget=null}if(h==='Lucien'&&x.duelTarget===q?.en)b+=2;return b}
  function ownEffectDamage(h,amount,label){
   return globalThis.ascStatusRules33627.heroDamage(g,h,amount,{ownEffectHero1061:h,damageSource1061:label,log},
    pending=>damageHeroBy(h,pending,label));
@@ -11478,7 +11478,7 @@ if(typeof addHeroCondition==='function'){
      return true;
     case'H013-018':q=chooseEnemy(h,2,c.name);if(!q||!hasHarmful(q.en))return false;healHeroBy(h,1,c.name);x.conduitTarget=q.en;x.conduitBonus=1;return true;case'H013-019':t=chooseLocation(h,2,c.name,true);if(!t)return false;for(const en of livingEnemies(t.t)){addEnemyStatus(en,'Weakened');addEnemyStatus(en,'Marked')}return true;
     case'H014-009':return placeBone(locKey(h),c.name);case'H014-014':{let ks=Object.keys(S().bone).filter(k=>S().bone[k]>0&&graphDistance(...k.split(',').map(Number),heroPos(h).x,heroPos(h).y)<=2);if(!ks.length)return false;return !!window.ascBattlefieldSupport1071.move(g,ks[0],locKey(h))}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
-    case'H015-012':{let start=locKey(h);if(!moveOne(h,true,c.name))return false;moveOne(h,true,c.name);if(locKey(h)===start){log('Vault cannot end in the starting Location.');return false}return true}case'H015-015':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.tauntTarget=q.en;x.tauntBonus=1;return true;case'H015-016':x.nextAttackBonus=(x.nextAttackBonus||0)+2;x.openingDraw=true;return true;case'H015-017':healHeroBy(h,2,c.name);return true;case'H015-019':q=chooseEnemy(h,0,c.name);if(!q)return false;x.duelTarget=q.en;return true;
+    case'H015-012':{let start=locKey(h);if(!moveOne(h,true,c.name))return false;moveOne(h,true,c.name);if(locKey(h)===start){log('Vault cannot end in the starting Location.');return false}return true}case'H015-016':x.nextAttackBonus=(x.nextAttackBonus||0)+2;x.openingDraw=true;return true;case'H015-017':healHeroBy(h,2,c.name);return true;case'H015-019':q=chooseEnemy(h,0,c.name);if(!q)return false;x.duelTarget=q.en;return true;
     case'H016-009':return placeTotem(locKey(h));case'H016-010':{let w=chooseHeroSame(h,c.name);if(!w)return false;healHeroBy(w,2,c.name);return true}case'H016-011':{let w=chooseHeroSame(h,c.name);if(!w)return false;addHeroStatus(w,'Inspired');return true}case'H016-013':if(!moveOne(h,false,c.name))return false;if((S().totem[locKey(h)]||0)>0)drawCardsForHero(h,1);return true;case'H016-014':{let ks=Object.keys(S().totem).filter(k=>S().totem[k]>0&&graphDistance(heroPos(h).x,heroPos(h).y,...k.split(',').map(Number))<=2);if(!ks.length)return false;let k=ks[0];S().totem[k]--;S().totem[locKey(h)]=(S().totem[locKey(h)]||0)+1;return true}case'H016-017':for(const w of partyHeroes()){let k=locKey(w);if(w===h||(S().totem[k]||0)>0)healHeroBy(w,1,c.name)}return true;case'H016-018':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H016-019':if(!placeTotem(locKey(h),true))return false;for(const w of heroesAt(h,true))addHeroStatus(w,'Inspired');return true;case'H016-020':if(usedOnce(c))return false;for(const w of partyHeroes()){let p=heroPos(w),a=heroPos(h);if(graphDistance(a.x,a.y,p.x,p.y)<=1){healHeroBy(w,2,c.name);addHeroStatus(w,'Inspired')}}for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))addEnemyStatus(en,'Weakened');return true;
    }return false;
  }
@@ -11502,9 +11502,9 @@ if(typeof addHeroCondition==='function'){
    if(h==='Lucien'){
     if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
     const runtime=window.ascEnemyRuntime1074;
-    const moved=runtime?.arrowsPhaseReactionWindow1061?.()?await runtime.arrowsSidestep1061(en):
-     offer('H015-014',`${en.name} targets Lucien. Sidestep?`)&&moveOne(h,true,'Sidestep');
-    if(moved){
+    const sidestep=await runtime?.sidestepReaction1061?.(en,enemyRange);
+    if(sidestep?.ended)out.cancel=true;
+    else if(sidestep===undefined&&offer('H015-014',`${en.name} targets Lucien. Sidestep?`)&&moveOne(h,true,'Sidestep')){
      const ep=findE(en),np=heroPos(h);
      if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true;
     }
@@ -11534,7 +11534,7 @@ if(typeof addHeroCondition==='function'){
  // Asha Spirit Guide: first local Status application each Round permits draw 1, discard 1.
  const addES329=addEnemyStatus;addEnemyStatus=function(en,n){let r=addES329(en,n);if(isPartyHero('Asha')&&!heroDefeated('Asha')){let a=st('Asha'),ep=findE(en),ap=heroPos('Asha');if(a&&ep&&ep.x===ap.x&&ep.y===ap.y&&a.spiritGuideRound!==g.round){a.spiritGuideRound=g.round;let who=chooseHeroSame('Asha','Spirit Guide: choose a Hero to draw 1, then discard 1');if(who){drawCardsForHero(who,1);discardOne(who)}}}return r};
  // Reset turn-scoped effects as each round begins.
- const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){globalThis.ascStatusRules33627.expireVolatileMagic1061(g,'Malachar');for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
+ const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){globalThis.ascStatusRules33627.expireVolatileMagic1061(g,'Malachar');for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
  window.ascendance3290=()=>({version:V,coverage:{newHeroCardIds:ids.length,registered:ids.length},tokens:g?.asc329||null,party:[...(g?.partyHeroes||[])]});
  log('3.29.1 HERO MECHANICS: H011–H016 action/reaction mechanics layer loaded.');
 })();

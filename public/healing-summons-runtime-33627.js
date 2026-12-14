@@ -922,6 +922,13 @@ async function playChosenCard(card,h,choices){
   if(!target)return {cancelled:true};
   return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.id});
  }
+ if(card.id==='H015-015'){
+  const targets=R.tauntingSaluteTargets1061(g);
+  if(!targets.length){const error='Taunting Salute needs a visible Enemy in Lucien’s Location.';log(error);return {error}}
+  const target=await choose(targets,'Taunting Salute: choose an Enemy',row=>`${row.en.name} (${row.en.hp} Health)`,true,'Keep Card');
+  if(!target)return {cancelled:true};
+  return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid});
+ }
  if(card.id==='H002-013'){
   const targets=R.createOpeningTargets(g);
   if(!targets.length){const error='Create Opening needs a visible enemy in Lyra’s Location.';log(error);return {error}}

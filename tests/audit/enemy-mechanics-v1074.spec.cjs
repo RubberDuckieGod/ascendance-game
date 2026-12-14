@@ -2453,6 +2453,77 @@ for(const multi of [false,true])test(`H005-010 ${multi?'hosted':'solo'} Camoufla
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`H015-015 ${hosted?'hosted':'solo'} native Taunting Salute pays its named Mark and applies the first qualifying Attack bonus once`,async({browser},info)=>{
+ const hero='Lucien',id='H015-015',name='Taunting Salute';
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,
+  heroes:{Aldric:{key:'2,0'}},cards:{[hero]:[id,id]},deckCards:{[hero]:['H015-001','H015-002','H015-003']},enemies:[
+   {id:'E001',key:'0,0',patch:{name:'Named Raider',hp:30,max:30,armor:0}},
+   {id:'E004',key:'0,0',patch:{name:'Named Scout',hp:30,max:30,armor:0}},
+   {id:'E004',key:'0,0',patch:{name:'Hidden Scout',hp:30,max:30,armor:0,conditions:['Hidden']}},
+   {id:'E001',key:'1,0',patch:{name:'Distant Raider',hp:30,max:30,armor:0}},
+  ]},hosted);
+ const [owner,peer]=room.pages,native=[];
+ owner.on('dialog',dialog=>{if(dialog.message().includes(name))native.push(dialog.message())});
+ const read=(page,game)=>page.evaluate(({game,hero,id})=>{
+  const state=game??g,W=ascEnemyWorld1074,R=ascHealingSummonsRules33627,unit=ascStatusRules33627.body(state,hero);
+  const foes=W.all(state).map(({en})=>en),target=foes.find(en=>en.name==='Named Raider');
+  return {round:state.round,actions:unit.actions,targetId:W.uid(state,target),hp:foes.find(en=>en.name==='Named Raider').hp,
+   hand:unit.hand.filter(card=>card.id===id).map(card=>card.uid),discard:unit.discard.filter(card=>card.id===id).map(card=>card.uid),
+   bonus:R.tauntingSaluteReceipt1061(state,W.uid(state,target)),marks:target.statusDurations33628?.Marked?.sources??[],
+   scoutHp:foes.find(en=>en.name==='Named Scout').hp};
+ },{game,hero,id});
+ try{
+  const before=await read(owner),basic=await owner.evaluate(()=>activeAttackValue());
+  expect(before).toMatchObject({actions:3,hand:[expect.any(String),expect.any(String)],discard:[],bonus:null,marks:[],hp:30,scoutHp:30});
+  const [spare,chosen]=before.hand,card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Taunting Salute\b/}).nth(1);
+  const picker=owner.getByRole('dialog',{name:'Taunting Salute: choose an Enemy',exact:true});
+  await card.click();
+  await expect(picker.getByRole('button',{name:'Named Raider (30 Health)',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Named Scout (30 Health)',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:/Hidden Scout|Distant Raider/})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Keep Card',exact:true}).click();
+  await expect.poll(()=>read(owner)).toEqual(before);
+  await card.click();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Taunting Salute: choose an Enemy',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Named Raider (30 Health)',exact:true}).click();
+  const paid={...before,actions:2,hand:[spare],discard:[chosen],bonus:[chosen],marks:[{
+   source:id,appliedToken:'',round:before.round,duration:'Until the end of its next activation.',sourceHero:hero,
+  }]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  const attack=async()=>{
+   await owner.locator('#attack').click();
+   await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name:'Named Raider',exact:true}).click();
+  };
+  await attack();
+  const first={...paid,actions:1,hp:30-basic-2,bonus:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(first);
+  let reloaded;
+  if(!hosted){
+   await reload(room,0,{claimTurn:false});
+   reloaded=await read(owner);
+   expect(reloaded).toEqual(first);
+  }
+  await attack();
+  const second={...first,actions:0,hp:first.hp-basic-1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(second);
+  if(hosted){
+   expect(await read(owner,await canonical(owner))).toEqual(second);
+   await reload(room,1,{claimTurn:false});
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(second);
+   reloaded=await read(peer);
+   await finishRound(room);
+  }else{
+   const next=before.round+1;
+   await owner.evaluate(round=>{if(g.round<round&&g.phase==='Hero Phase')return endTurn()},next);
+   await owner.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',next);
+  }
+  const expired=await read(owner);
+  expect(expired).toMatchObject({round:before.round+1,hp:second.hp,scoutHp:30,bonus:null,marks:[],discard:[chosen]});
+  expect(native).toEqual([]);
+  await info.attach('h015-015-named-taunting-salute',{body:JSON.stringify({hosted,basic,before,paid,first,second,reloaded,expired}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle Roar adds one Attack to the normal Basic and Savage Chop controls`,async({browser},info)=>{
  const room=await setup(browser,{party:['Garruk','Aldric'],actor:'Garruk',turnActions:{Garruk:4},
   cards:{Garruk:['H012-011','H012-001']},enemies:[{id:'E001',patch:{hp:40,max:40,armor:0}}]},multi);
@@ -3750,6 +3821,67 @@ for(const hosted of [false,true])test(`H004-008 ${hosted?'hosted':'solo'} Blink 
    contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const hosted of [false,true])for(const outOfRange of [false,true]){
+ test(`H015-014 ${hosted?'hosted':'solo'} named Sidestep ${outOfRange?'ends':'keeps'} the same Crossbow Thug Attack`,async({browser},info)=>{
+  const hero='Lucien',cardId='H015-014',from=outOfRange?'2,0':'1,0',to=outOfRange?'3,0':'2,0';
+  const name=outOfRange?'Old Tollhouse':"King's Road";
+  const room=await setup(browser,{quest:'Q013',party:hosted?[hero,'Aldric']:[hero],actor:hero,
+   turnActions:{[hero]:3},heroes:{[hero]:{key:from},Aldric:{key:'4,0'}},cards:{[hero]:[cardId]},
+   deckCards:{[hero]:['H015-001','H015-002','H015-003','H015-004']},
+   tiles:{
+    '0,0':{id:'L055',name:'Abandoned Coach House',terrain:'Road',traits:['Outdoor','Structure'],edges:{N:1,E:1,S:1}},
+    '1,0':{id:'L053',name:'Waystone Crossing',terrain:'Road',traits:['Outdoor','Road'],edges:{N:1,E:1,S:1,W:1}},
+    '2,0':{id:'L052',name:"King's Road",terrain:'Road',traits:['Outdoor','Road'],edges:{N:1,E:1,W:1}},
+    '3,0':{id:'L054',name:'Old Tollhouse',terrain:'Road',traits:['Outdoor','Structure'],edges:{N:1,E:1,W:1}},
+    '4,0':{id:'L051',name:'Valewatch',terrain:'Urban',traits:['Settlement'],edges:{W:1}},
+   },enemies:[{id:'E034',key:'0,0'}]},hosted);
+  const [owner,peer]=room.pages,legacyDialogs=[];
+  const read=page=>page.evaluate(()=>{
+   const unit=ascStatusRules33627.body(g,'Lucien'),at=ascEnemyWorld1074.key(ascStatusRules33627.position(g,'Lucien'));
+   return {at,hp:unit.hp,round:g.round,hand:unit.hand.filter(card=>card.id==='H015-014').map(card=>card.uid),
+    discard:unit.discard.filter(card=>card.id==='H015-014').map(card=>card.uid)};
+  });
+  try{
+   for(const page of room.pages){
+    page.removeAllListeners('dialog');
+    page.on('dialog',dialog=>{legacyDialogs.push(dialog.message());return dialog.dismiss()});
+    await page.evaluate(()=>{
+     window.sidestepNativeWitness1061=[];
+     const apply=ascEncounterEffects1070.applyArrowsReaction;
+     ascEncounterEffects1070.applyArrowsReaction=function(game,hero,uid,option){
+      const result=apply.apply(this,arguments);
+      if(hero==='Lucien'&&result)sidestepNativeWitness1061.push({result,uid,option});
+      return result;
+     };
+    });
+   }
+   const before=await read(owner),[uid]=before.hand;
+   expect(before).toMatchObject({at:from,hand:[expect.any(String)],discard:[]});
+   const label=`Move to ${name} (1 Action)`;
+   const picker=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Sidestep',exact:true});
+   if(peer)await expect(peer.locator('#reactionOverlay')).toBeHidden();
+   await Promise.all([finishRound(room),picker.getByRole('button',{name:label,exact:true}).click()]);
+   expect(legacyDialogs.filter(message=>/Sidestep/i.test(message))).toEqual([]);
+   const witness=(await Promise.all(room.pages.map(page=>page.evaluate(()=>sidestepNativeWitness1061)))).flat();
+   expect(witness).toHaveLength(1);
+   expect(witness[0]).toMatchObject({uid,result:{beforeActions:3,afterActions:2,to},option:{from,to,cost:1}});
+   const attacks=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.attacks)))).flat()
+    .filter(attack=>attack.enemy==='E034'&&attack.hero===hero);
+   expect(attacks).toHaveLength(1);
+   expect(attacks[0].key).toBe('0,0');
+   const after=await read(owner);
+   expect(after).toMatchObject({at:to,round:before.round+1,hand:[],discard:[uid]});
+   if(outOfRange)expect(after.hp).toBe(before.hp);
+   else expect(after.hp).toBeLessThan(before.hp);
+   if(peer)await expect.poll(()=>read(peer)).toEqual(after);
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toEqual(after);
+   await info.attach('h015-014-named-sidestep',{body:JSON.stringify({hosted,outOfRange,before,after,attacks,witness,
+    reloaded:await read(owner),legacyDialogs}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
 
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis prevents Drowning Toll defeat and returns Lyra at Vaelis’s turn`,async({browser},info)=>{
  const fixture={party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:multi?2:1},
