@@ -658,7 +658,7 @@ for(const proof of sacredForgeTrials)test(proof.title, {timeout: 20000}, async (
 
 test('LT095 CR156 and LT075 CR165 retain the held materials when the printed campaign requirements lack a tracked objective',()=>{
  for(const [recipeId,site,quest,mastery,tool,blocked] of [
-  ['CR156','L107','Q032',{Enchanting:7},'Sacred Altar',/^Unlock: Complete the relevant purification objective/],
+  ['CR156','L107','Q032',{Enchanting:7},'Sacred Altar',/^Unlock: Clear the last Ritual Token at the Ritual Circle/],
   ['CR165','L088','Q016',{Blacksmithing:4},'Workbench',/^Unlock: Complete Q004/],
  ]){
   const game=fixture(),row=legacy.recipe(recipeId),completed={quest,day:12,outcome:'Completed'};

@@ -294,17 +294,28 @@ isolated('CR188 Sacred Forge uses the naturally earned Ritual Circle Core for th
  await info.attach('cr188-earned-core',{body:JSON.stringify({earned,before,paid}),contentType:'application/json'});
 });
 
-isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search and the Altar until paid token removal',async({page,serverURL},info)=>{
- test.setTimeout(75000);
+isolated('Q006 Ritual Circle advances its printed Dark Ritual and unlocks CR156 on the final paid token before purifying the same Core',async({page,serverURL},info)=>{
+ test.setTimeout(100000);
  page.on('dialog',dialog=>dialog.dismiss());
  await open(page,serverURL);
  const {altarKey,position}=await page.evaluate(prepareRitualCircle,true);
+ await page.evaluate(()=>{
+  const c=g.campaign;
+  Object.assign(c,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:c.instanceId32537,
+   professionMastery3280:{Enchanting:7}});
+  for(const id of ['LT070','LT059','LT059']){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error(`Expected the printed ${id} stock.`);
+   g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
+  }
+ });
  const location=page.locator('#ritualCircle1061'),disrupt=location.getByRole('button',{name:'Disrupt Ritual · 1 Action'});
  const reward=page.locator('#desecratedAltar1061').getByRole('button',{name:'Draw 1 source-matched Loot card',exact:true});
  const inspect=()=>page.evaluate(key=>{
   const tile=g.tiles[key];
   return {event:g.campaign.activeEvent,round:g.round,position:g.hero,actions:g.actions,tokens:tile.ritualTokens||0,processed:tile.ritualRound1061,
-   enemies:tile.enemies.map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),stock:g.lootDeck.filter(id=>id==='LT095').length};
+   enemies:tile.enemies.map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),stock:g.lootDeck.filter(id=>id==='LT095').length,
+   questStatus:g.campaign.questStatus.Q006??'Available',purification:ascFirstVisit1061.q006RitualPurification(g)};
  },altarKey);
  const finishRound=async round=>{
   await activate(page.locator('#pass32521'));
@@ -322,7 +333,7 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  const chalk=page.locator('#firstVisitDialog1061');
  if(await chalk.isVisible())await chalk.getByRole('button',{name:'Decline this feature'}).click();
  const entered=await inspect();
- expect(entered).toMatchObject({event:'WE002',round:3,position,tokens:0,enemies:[{id:'E005',hp:5}]});
+ expect(entered).toMatchObject({event:'WE002',round:3,position,tokens:0,purification:null,enemies:[{id:'E005',hp:5}]});
  await finishRound(4);
  await expect(location).toContainText('Ritual Tokens: 1/3');
  const first=await inspect();
@@ -341,13 +352,15 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  await phoneRitual.getByRole('button',{name:'Disrupt Ritual · 1 Action',exact:true}).click();
  await expect(phoneRitual).toContainText('Ritual Tokens: 1/3');
  const partial=await inspect();
- expect(partial).toMatchObject({round:5,tokens:1,actions:second.actions-1});
+ expect(partial).toMatchObject({round:5,tokens:1,actions:second.actions-1,purification:null});
  await page.locator('#phoneMoreClose1074').click();
  await page.setViewportSize({width:1280,height:900});
 
  await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0.999});
  try{
   await activate(page.locator('#attack'));
+  const dragonStrike=page.getByRole('dialog').getByRole('button',{name:'Use Dragon Strike',exact:true});
+  if(await dragonStrike.isVisible())await activate(dragonStrike);
   await expect.poll(async()=>(await inspect()).enemies.some(enemy=>enemy.id==='E005'&&enemy.hp>0)).toBe(false);
  }finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
  await expect(reward).toBeDisabled();
@@ -355,7 +368,9 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  const clearedEncounter=await inspect();
  await activate(disrupt);
  const clearedTokens=await inspect();
- expect(clearedTokens).toMatchObject({round:5,tokens:0,actions:clearedEncounter.actions-1});
+ const proof={locationId:'L024',tileKey:altarKey,hero:'Aldric',round:5,action:'disrupt-ritual'};
+ expect(clearedTokens).toMatchObject({round:5,tokens:0,actions:clearedEncounter.actions-1,
+  questStatus:'Available',purification:proof});
  await expect(reward).toBeEnabled();
  // Spending the last general Action already starts the next solo round.
  await expect.poll(()=>page.evaluate(()=>g.round)).toBe(6);
@@ -368,7 +383,49 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  await expect(page.locator('#desecratedAltar1061')).toContainText('Reward claimed.');
  const earned=await inspect();
  expect(earned).toMatchObject({round:6,tokens:0,actions:unblocked.actions,stock:0});
- await info.attach('ritual-circle-native',{body:JSON.stringify({entered,first,second,partial,clearedEncounter,clearedTokens,unblocked,earned}),contentType:'application/json'});
+ if(await page.evaluate(key=>ascFirstVisit1061.arrivalPending(g,'Aldric',key),altarKey)){
+  await expect(chalk.getByRole('heading',{name:'Protective Chalk'})).toBeVisible();
+  await chalk.getByRole('button',{name:'Decline this feature'}).click();
+  await expect(chalk).toBeHidden();
+ }
+ for(const x of [1,0]){
+  await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0&&!g.autoRoundResolving3259);
+  await page.locator(`#board .tile[data-key="${x},0"] .tname`).click();
+  await page.waitForFunction(x=>g.hero.x===x&&g.hero.y===0,x);
+ }
+ await page.locator('#campaignRetreatTop').click();
+ await page.getByRole('dialog',{name:'Retreat from Q006?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
+ await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+ const view=()=>page.evaluate(()=>{
+  const physical=g.inventory.Aldric.filter(item=>['LT095','LT070','LT059'].includes(item.id));
+  return {physical,gold:g.gold,actions:g.actions,lootDeck:g.lootDeck,discard:g.lootDiscard,
+   proof:ascFirstVisit1061.q006RitualPurification(g)};
+ });
+ const beforeCraft=await view();
+ const originalCore=beforeCraft.physical.find(item=>item.id==='LT095');
+ expect(originalCore).toMatchObject({id:'LT095',kind:'loot',qty:1});
+ expect(beforeCraft.proof).toEqual(proof);
+ await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await activate(page.locator('#invTabDowntime'));
+ await activate(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await activate(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR156');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR156 — Purified Totem Core'});
+ for(const label of ['Tool: Sacred Altar','Corrupted Totem Core x1','Blessed Silver x1','Sun Blossom x2','60 Gold'])
+  await expect(recipe).toContainText(label);
+ const button=recipe.getByRole('button',{name:'Craft',exact:true});
+ await activate(button);
+ const settled={...beforeCraft,physical:[originalCore],gold:beforeCraft.gold-60,
+  discard:[...beforeCraft.discard,'LT070','LT059','LT059'],proof:{...proof,corePurified:true}};
+ await expect.poll(view).toEqual(settled);
+ await expect(button).toBeDisabled();
+ await activate(page.locator('#invTabInventory'));
+ const material=page.locator('#materialsList .invCard').filter({hasText:'Corrupted Totem Core'});
+ await expect(material).toContainText('Purified State');
+ const save=await page.evaluate(()=>buildSaveFile('Purified Totem Core from the last Q006 Ritual Token'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},save);
+ expect(await view()).toEqual(settled);
+ await info.attach('ritual-circle-native',{body:JSON.stringify({entered,first,second,partial,clearedEncounter,clearedTokens,unblocked,earned,beforeCraft,settled}),contentType:'application/json'});
 });
 
 function inspectFetish(game=g){
