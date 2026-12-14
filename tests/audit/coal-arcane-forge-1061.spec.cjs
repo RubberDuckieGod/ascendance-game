@@ -610,6 +610,16 @@ craftTest('Room CR119 transfers one ordinary EQ049 at High Forge for 205 Gold an
     await join(host, 'Aldric');
     await join(peer, 'Lyra');
     const { craft } = await openStormBowRecipe(host);
+    await expect(host.locator('#craftLocation')).toContainText(/Current Location: High Forge · Facilities:.*Arcane Forge/);
+    const site = game => ({
+      occupied: game.tiles[`${game.hero.x},${game.hero.y}`]?.id,
+      q025: game.campaign.questStatus.Q025,
+      disabled: (game.campaign.facilityChanges?.L089?.disabled || []).includes('Arcane Forge'),
+    });
+    const preCraft = JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
+    expect(site(preCraft)).toEqual({ occupied: 'L089', q025: 'Completed', disabled: false });
+    const tool = await peer.evaluate(() => ascDowntimeRules33622.availableTool(g, 'Aldric', 'Arcane Forge')?.id);
+    expect(tool).toBe('L089');
     const before = await peer.evaluate(inspectStormBowCraft);
     expect(before).toMatchObject({ q025: 'Completed', gold: 300, stock: 1, total: 0,
       materials: { EQ047: 1, LT062: 1, LT102: 1 } });
@@ -621,16 +631,24 @@ craftTest('Room CR119 transfers one ordinary EQ049 at High Forge for 205 Gold an
     await expect(craft).toBeDisabled();
     const crafts = sent.filter(packet => packet.data?.op === 'CRAFT_RECIPE' && packet.data.recipeId === 'CR119');
     expect(crafts).toHaveLength(1);
-    expect(crafts[0].data.craftSite).toBe('L089');
-    expect(received.filter(packet => packet.data?.id === crafts[0].data.id)).toHaveLength(1);
+    const request = crafts[0].data;
+    expect(request).toMatchObject({ hero: 'Aldric', op: 'CRAFT_RECIPE', recipeId: 'CR119', id: expect.any(String) });
+    expect(request).not.toHaveProperty('craftSite');
+    const matchingAcks = () => received.filter(packet => packet.data?.id === request.id);
+    await expect.poll(matchingAcks).toHaveLength(1);
+    const [ack] = matchingAcks();
+    expect(ack.data.result).toMatchObject({ type: 'CraftRecipe', recipeId: 'CR119', profession: 'Enchanting',
+      resultName: 'Storm Bow', goldSpent: 205 });
+    expect(ack.data.result.materials.map(({ id, qty }) => [id, qty])).toEqual([['EQ047', 1], ['LT062', 1], ['LT102', 1]]);
     const saved = JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
+    expect(site(saved)).toEqual(site(preCraft));
     expect(saved.inventory.Aldric.filter(row => row.id === 'EQ049')).toEqual(after.inventory);
     expect(saved.equipmentDecks.Epic).not.toContain('EQ049');
     await host.reload({ waitUntil: 'domcontentloaded' });
     await join(host, 'Aldric');
     await expect.poll(() => host.evaluate(inspectStormBowCraft)).toEqual(after);
     await info.attach('cr119-room-finite-copy', { contentType: 'application/json',
-      body: JSON.stringify({ before, after, craft: crafts[0], ack: received.find(packet => packet.data?.id === crafts[0].data.id) }) });
+      body: JSON.stringify({ before, after, craftSite: site(saved), craft: crafts[0], ack }) });
   } finally {
     await Promise.allSettled([hostContext.close(), peerContext.close()]);
   }
