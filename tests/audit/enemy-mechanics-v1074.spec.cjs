@@ -1614,7 +1614,9 @@ test('H004-012 hosted native Archmage’s Staff discounts only the first paid Ar
  }finally{await room.close()}
 });
 
-for(const hosted of [false,true])test(`H004-012 ${hosted?'hosted':'solo'} named Spell Echo waits for discard and Maestro, then resolves a different Arcane Missile`,async({browser},info)=>{
+for(const [hosted,arcane=false,follow=false] of [[false],[true],[true,true,true],[true,true,false]])test(
+ arcane?`H004-002 hosted named Spell Echo resolves its primary before ${follow?'choosing':'skipping'} the independent Arcane Missile hit`:
+  `H004-012 ${hosted?'hosted':'solo'} named Spell Echo waits for discard and Maestro, then resolves a different Arcane Missile`,async({browser},info)=>{
  const hero='Vaelis',token='native-intellect-echo';
  const room=await setup(browser,{party:[hero,'Cassian'],actor:hero,turnActions:{Vaelis:1},
   cards:{Vaelis:['H004-012','H004-002'],Cassian:['H008-001']},deckCards:{Cassian:['H008-002','H008-003','H008-004']},
@@ -1623,7 +1625,8 @@ for(const hosted of [false,true])test(`H004-012 ${hosted?'hosted':'solo'} named 
   activeEncounterToken:token,enemies:[
    {id:'E001',key:'1,0',patch:{hp:20,max:20}},
    {id:'E002',key:'-1,0',patch:{hp:20,max:20}},
-  ]},hosted);
+  ],...(arcane?{tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],
+   arcaneUntilRound:3}}}:{})},hosted);
  const owner=room.pages[0],recipient=hosted?room.pages[1]:owner,native=[];
  for(const page of room.pages){
   page.removeAllListeners('dialog');
@@ -1650,18 +1653,21 @@ for(const hosted of [false,true])test(`H004-012 ${hosted?'hosted':'solo'} named 
   const before=await read(owner),[intellect,missile]=before.held;
   await cast.click();
   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Cassian/}).click();
-  if(hosted)await discardButton.click();
   const drawn={...before,mastery:before.round,held:[missile],discard:[intellect],
-   bardHand:[...before.bardHand,...before.bardDeck.slice(0,2)],bardDeck:before.bardDeck.slice(2),eligibleDiscard:'Cassian'};
-  await expect.poll(()=>read(recipient)).toEqual(drawn);
-  await expect(echo).toBeHidden();
-  await discard.getByRole('button',{name:'Choose later',exact:true}).click();
-  await expect.poll(()=>read(recipient)).toEqual(drawn);
-  await discardButton.click();
-  await discard.getByRole('button',{name:before.bardDeck[0].name,exact:true}).click();
+   bardHand:[...before.bardHand,...before.bardDeck.slice(0,2)],bardDeck:before.bardDeck.slice(2),
+   eligibleDiscard:arcane?null:'Cassian'};
+  if(!arcane){
+   if(hosted)await discardButton.click();
+   await expect.poll(()=>read(recipient)).toEqual(drawn);
+   await expect(echo).toBeHidden();
+   await discard.getByRole('button',{name:'Choose later',exact:true}).click();
+   await expect.poll(()=>read(recipient)).toEqual(drawn);
+   await discardButton.click();
+   await discard.getByRole('button',{name:before.bardDeck[0].name,exact:true}).click();
+  }
   if(hosted)await maestroButton.click();
   await expect(maestro).toBeVisible();
-  const waiting={...drawn,bardHand:[before.bardHand[0],before.bardDeck[1]],bardDiscard:[before.bardDeck[0]],
+  const waiting={...drawn,...(arcane?{}:{bardHand:[before.bardHand[0],before.bardDeck[1]],bardDiscard:[before.bardDeck[0]]}),
    eligibleDiscard:null,maestro:true};
   await expect.poll(()=>read(owner)).toEqual(waiting);
   await expect(echo).toBeHidden();
@@ -1672,17 +1678,48 @@ for(const hosted of [false,true])test(`H004-012 ${hosted?'hosted':'solo'} named 
   const offered={...waiting,bardHand:[...waiting.bardHand,...waiting.bardDeck],bardDeck:[],
    maestro:false,maestroSpent:before.round,offer:intellect.uid};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(offered);
+  if(arcane){
+   let revision,stable=0;
+   await expect.poll(async()=>{
+    const [actorRevision,peerRevision]=await Promise.all(room.pages.map(page=>page.evaluate(()=>mpRoomRevision)));
+    if(actorRevision!==peerRevision){stable=0;return false}
+    stable=revision===actorRevision?stable+1:1;
+    revision=actorRevision;
+    return stable>=4;
+   },{intervals:[250,300,400],timeout:5000}).toBe(true);
+   await expect.poll(()=>read(owner)).toEqual(offered);
+  }
   await echo.click();
   await target.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect.poll(()=>read(owner)).toEqual(offered);
   await echo.click();
   await target.getByRole('button',{name:/Goblin Raider/}).click();
+  if(arcane){
+   const second=owner.getByRole('dialog',{name:'Arcane Missile: choose a different Enemy for 1 damage',exact:true});
+   await expect(second.getByRole('button',{name:/Goblin Archer/})).toBeVisible();
+   await expect(second.getByRole('button',{name:/Goblin Raider/})).toHaveCount(0);
+   const choosing=await read(owner);
+   expect(choosing.health[1]).toBeLessThan(offered.health[1]);
+   expect(choosing.health[0]).toBe(offered.health[0]);
+   expect(await read(recipient)).toEqual(offered);
+   const casts=await owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message).filter(packet=>packet.data?.weaponAttack33621?.arcaneMissile1061));
+   expect(casts).toEqual([]);
+   await second.getByRole('button',{name:follow?/Goblin Archer/:'Skip secondary damage'}).click();
+  }
   await expect.poll(async()=>(await read(owner)).spent).toEqual({sourceUid:intellect.uid,cardUid:missile.uid});
   const settled=await read(owner);
   expect(settled.health[1]).toBeLessThan(offered.health[1]);
-  expect(settled).toEqual({...offered,held:[],discard:[intellect,missile],health:[offered.health[0],settled.health[1]],
+  expect(settled).toEqual({...offered,held:[],discard:[intellect,missile],health:[offered.health[0]-Number(follow),settled.health[1]],
    offer:null,spent:{sourceUid:intellect.uid,cardUid:missile.uid}});
   if(hosted)await expect.poll(()=>read(recipient)).toEqual(settled);
+  if(arcane){
+   const casts=await owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message).filter(packet=>packet.data?.weaponAttack33621?.arcaneMissile1061)
+    .map(({data})=>({claim:data.weaponAttack33621.arcaneMissile1061,events:data.enemyEvents1074})));
+   expect(casts).toHaveLength(1);
+   expect(casts[0].claim).toMatchObject({cardUid:missile.uid,spellEchoId:expect.any(String)});
+   expect(casts[0].events).toHaveLength(follow?2:1);
+   if(follow)expect(casts[0].events[1]).toMatchObject({incoming:1,afterDamage:1,attack:{isAttack:false}});
+  }
   await expect(echo).toBeHidden();
   expect(native).toEqual([]);
   await info.attach('arcane-intellect-staff-echo',{body:JSON.stringify({hosted,before,drawn,waiting,offered,settled}),contentType:'application/json'});
@@ -21464,5 +21501,90 @@ for(const hosted of [false,true])test(`SD058 ${hosted?'hosted':'solo'} Storm of 
   await reload(room,0,{claimTurn:false});
   await check(after);
   await info.attach('sd058-storm-blades-rubble',{body:JSON.stringify({hosted,before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const {hosted,prepared} of [{hosted:false,prepared:false},{hosted:false,prepared:true},{hosted:true,prepared:true}])
+test(`SD043 ${hosted?'hosted':'solo'} Q057 Chain Anchor Admiral Attack ${prepared?'prepared':'control'}`,async({browser},info)=>{
+ const chainworks='0,0',trench='0,1',last='L189#1',uid='chainworks-prepared-position-copy';
+ // The two-Hero save starts after the party defeats the ordinary foes and breaks three Anchors.
+ const room=await setup(browser,{quest:'Q057',party:['Aldric','Lyra'],actor:'Aldric',turnActions:{Lyra:3},
+  heroes:{Aldric:{key:chainworks},Lyra:{key:chainworks,hp:30,maxHp:30}},keepStartingEquipment:'Aldric',
+  cards:{Aldric:['H001-006'],Lyra:[]},searchCard:'SD043',searchCardUid:uid,
+  tiles:{[chainworks]:{id:'L189',name:'Leviathan Chainworks',terrain:'Ruins',type:'Chainworks',traits:['Storm Coast','Chainworks'],
+    edges:{S:1},revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1},
+   [trench]:{id:'L190',name:'Kraken Trench',terrain:'Sea',type:'Trench',traits:['Storm Coast','Trench'],
+    edges:{N:1},revealed:true,visited:true,revealResolved:true,searchLimit:0}},
+  enemies:[{id:'E105',key:trench}],questState:{activeEvent:'WE019',c5Doomtide:2,questStatus:{Q057:'Available'},
+   c56Quest:{id:'Q057',resolved:false,counters:{anchorsDestroyed:3},flags:{revealed:{L189:true,L190:true},optional:{},
+    q057AnchorCount:4,q057Trench:{tileKey:trench,round:2},q057BossUid:'fixture-E105-0'},
+    objectives:Object.fromEntries(['L189#0',last,'L190#0','L190#1'].map(id=>[id,{loc:id.split('#')[0],max:2,hp:Number(id===last),kind:'Chain Anchor',label:'Chain Anchor'}]))}}},hosted);
+ const [aldric,lyra=aldric]=room.pages;
+ const finishToolBalance=async page=>{
+  const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L189"]');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:'No eligible option — continue',exact:true}).click();
+ };
+ const read=page=>page.evaluate(({chainworks,last})=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,quest=g.campaign.c56Quest;
+  const boss=W.find(g,quest.flags.q057BossUid,false);
+  return {round:g.round,hp:[g.hp,g.lyra.hp],actions:['Aldric','Lyra'].map(heroActionCount),armor:heroArmorValue('Lyra'),
+   positions:['Aldric','Lyra'].map(hero=>W.key(heroPos(hero))),boss:{key:boss?.key,hp:boss?.en.hp,id:enemyId322(boss?.en)},
+   anchor:quest.objectives[last].hp,destroyed:quest.counters.anchorsDestroyed,
+   receipt:S.preparedPositionReceipt(g,chainworks),stock:g.searchDeck.map(card=>card.uid),
+   discard:(g.partySearchDiscard1058||[]).map(card=>card.uid),count:g.tiles[chainworks].searchCount,
+   charge:g.heroDiscard.filter(card=>card.id==='H001-006').map(card=>card.uid),
+   pending:W.state(g).pending.filter(effect=>effect.ability==='Q057.AnchorBreak').length,
+   attacks:g.adventureLog.filter(line=>line.startsWith('ENEMY ATTACK — Admiral Serik Vane'))};
+ },{chainworks,last});
+ try{
+  await finishToolBalance(aldric);
+  const before=await read(aldric);
+  expect(before).toMatchObject({actions:[3,3],positions:[chainworks,chainworks],boss:{key:trench,hp:32,id:'E105'},
+   anchor:1,destroyed:3,receipt:null,stock:[uid],discard:[],count:0,charge:[],pending:0,attacks:[]});
+  if(prepared){
+   await aldric.locator('#search').click();
+   await aldric.waitForFunction(copy=>pSearch?.card?.uid===copy,uid);
+   await aldric.locator('#resolveSearch').click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:[2,3],
+    receipt:{round:before.round,used:[]},stock:[],discard:[uid],count:1});
+  }
+  if(!hosted)await aldric.evaluate(()=>{Math.random=()=>0.55;});
+  await aldric.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await aldric.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+   .getByRole('button',{name:'Kraken Trench',exact:true}).click();
+  await aldric.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})
+   .getByRole('button',{name:'Leviathan Chainworks',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round:before.round,
+   actions:[prepared?0:1,3],positions:[trench,chainworks],boss:{id:'E105',key:chainworks},charge:[expect.any(String)],attacks:[]});
+  const pushed=await read(aldric);
+  expect(pushed.boss.hp).toBeGreaterThan(0);
+  expect(pushed.boss.hp).toBeLessThan(before.boss.hp);
+  if(hosted){
+   await test.step('Start Lyra’s turn after Aldric spends his last Actions',async()=>{
+    await expect(aldric.locator('#pass32521')).toHaveText('Turn Complete',{timeout:10000});
+    const startTurn=lyra.locator('#startTurn33618');
+    await expect(startTurn).toBeEnabled({timeout:10000});
+    await startTurn.click({timeout:10000});
+    await expect.poll(()=>lyra.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
+   });
+  }else await lyra.evaluate(()=>switchHero('Lyra'));
+  await finishToolBalance(lyra);
+  await lyra.getByRole('group',{name:'Chain Anchors',exact:true}).locator(`[data-q057-anchor="${last}"]`).click();
+  await expect.poll(()=>read(lyra)).toMatchObject({round:before.round,actions:[prepared?0:1,2],anchor:0,destroyed:4,pending:0,
+   attacks:[expect.stringContaining('→ Lyra Nightshade')]});
+  const settled=await read(lyra),[line]=settled.attacks;
+  const roll=line.match(/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/);
+  expect(roll).toBeTruthy();
+  const [die,attack,armor,damage]=roll.slice(1).map(Number);
+  expect(attack).toBe(6);
+  expect(armor).toBe(before.armor+Number(prepared));
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  const expected={...pushed,hp:[before.hp[0],before.hp[1]-damage],actions:[prepared?0:1,2],anchor:0,destroyed:4,attacks:[line],
+   receipt:prepared?{...pushed.receipt,used:['Lyra']}:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await info.attach('sd043-q057-admiral-native',{body:JSON.stringify({hosted,prepared,before,pushed,after:await read(lyra),die,attack,armor,damage}),
+   contentType:'application/json'});
  }finally{await room.close()}
 });

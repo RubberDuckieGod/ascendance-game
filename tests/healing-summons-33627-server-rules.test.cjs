@@ -191,7 +191,7 @@ function rousingVerseFixture(g,kind){
    }
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false,maestro=0,staffEcho=false}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false,maestro=0,staffEcho=false,echoSplash=false}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
  if(level===14)g.xp.Vaelis=10400;
  if(level===16)g.xp.Vaelis=13500;
@@ -226,6 +226,8 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjac
   g.tiles['1,0'].enemies[0].hp=12;
   g.tiles['1,0'].enemies[0].maxHp=12;
   g.tiles['1,0'].enemies[0].armor=0;
+  if(echoSplash)g.tiles['1,0'].enemies.push({id:'E002',name:'Goblin Archer',hp:8,maxHp:8,armor:0,conditions:[],
+   encounterToken:g.activeEncounter320.token});
  }
  if(maestro){
   g.partyHeroes=['Vaelis','Cassian'];g.levels.Cassian=maestro;g.xp.Cassian=maestro===5?1400:2000;
@@ -1011,9 +1013,10 @@ test('H004-012 Archmage’s Staff keeps the Encounter Spell Echo route separate'
  }finally{await r.close()}
 });
 
-for(const waiver of [false,true])test(`H004-012 Spell Echo follows ${waiver?'the Arcane waiver and Cassian’s declined Maestro':'the owned discard and Cassian’s accepted Maestro'}`,{timeout:20000},async()=>{
+for(const [waiver,splash=false] of [[false],[true],[true,true]])test(
+ `H004-012 Spell Echo follows ${splash?'the Arcane waiver into the optional Arcane Missile hit':waiver?'the Arcane waiver and Cassian’s declined Maestro':'the owned discard and Cassian’s accepted Maestro'}`,{timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),Echo=require('../public/archmage-spell-echo-1061.js');
- const r=await room({arcaneIntellect:{weapon:'EQ067',encounter:true,staffEcho:true,maestro:6,marked:waiver}});
+ const r=await room({arcaneIntellect:{weapon:'EQ067',encounter:true,staffEcho:true,maestro:6,marked:waiver,echoSplash:splash}});
  const file=path.join(r.dir,r.name+'.json'),hero='Vaelis',bard='Cassian';
  let resumed;
  try{
@@ -1059,7 +1062,20 @@ for(const waiver of [false,true])test(`H004-012 Spell Echo follows ${waiver?'the
     equipmentCard1061:'H004-002',arcaneMissileCardUid1061:'staff-missile'}}],
    changes:[{enemyId,hpDelta:-3}],
   };
-  if(waiver){
+  const second=middle.tiles['1,0'].enemies[1];
+  if(splash){
+   const target=second.roomEnemyId3301,followUp='staff-echo-missile-secondary';
+   packet.weaponAttack33621.arcaneMissile1061.secondaryEventId=followUp;
+   packet.enemyEvents1074.push({enemyId:target,incoming:1,afterDamage:1,beforeState:second.enemyState1074||{},attack:{
+    eventId:followUp,attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:true,damageType:'Physical',
+    arcaneMissileSecond1061:true}});
+   packet.changes.push({enemyId:target,hpDelta:-1});
+   const replayTarget=clone(packet);
+   replayTarget.enemyEvents1074[1].enemyId=enemyId;
+   assert.match((await r.a.rpc('COMBAT_COMMAND',undefined,replayTarget)).data.reason,/legal Enemy targets/);
+   assert.deepEqual(await read(),middle);
+  }
+  if(waiver&&!splash){
    const decline={id:'decline-staff-echo',offerId:offer.id};
    assert.equal((await r.a.rpc('MECHANICS_COMMAND',Echo.declineOp,decline)).type,'MECHANICS_COMMAND_ACK');
    const settled=await read();
@@ -1087,6 +1103,10 @@ for(const waiver of [false,true])test(`H004-012 Spell Echo follows ${waiver?'the
   assert.deepEqual(uids(vaelis.discard),['intellect-one','staff-missile']);
   assert.deepEqual(after[Echo.field].used,{sourceUid:'intellect-one',cardUid:'staff-missile'});
   assert.equal(after.tiles['1,0'].enemies[0].hp,enemy.hp-3);
+  if(splash){
+   assert.equal(echoed.data.arcaneMissile1061.secondaryEnemyId,second.roomEnemyId3301);
+   assert.equal(after.tiles['1,0'].enemies[1].hp,second.hp-1);
+  }
   assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game[Echo.field],after[Echo.field]);
   const original=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
   await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
