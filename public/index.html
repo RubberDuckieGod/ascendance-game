@@ -6096,12 +6096,14 @@ async function endTurn(){
       break;
     }
     d=distance(p.x,p.y,target.x,target.y);}
+  const runtime=window.ascEnemyRuntime1074,legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
   if(d<=effectiveEnemyRange&&target.boneServant1071){
     const die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),amount=Math.max(1,die+atk);if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await window.ascEnemyRuntime1074?.offerMaleficEcho(en,'Staggered');
    }
     const result=window.ascBattlefieldSupport1071.damage(g,target.id,amount);
+    if(!result.error&&legacySpiderling)runtime?.settleCloseGuardAttack1061(g,en);
     if(!result.error)log('ENEMY ATTACK — '+en.name+' → Bone Servant: d6 '+die+' · Enemy Attack '+atk+' · Armor 0 · '+result.damage+' damage. '+(result.defeated?'Bone Servant defeated and removed.':result.hp+'/2 Health remains.'));
     enemyEndActivation322(en,p,target);render();await new Promise(r=>setTimeout(r,150));continue;
   }
@@ -6112,18 +6114,19 @@ async function endTurn(){
   }
   if(g!==standGame||questResolutionEpoch3283!==roundEpoch3283)return;
   if(d<=effectiveEnemyRange){const dodgeGame=g;let dodgeRoll=target.id==='Rowan'&&await window.ascEnemyRuntime1074?.dodgeRollReaction1061?.(en,target);
-   const runtime=window.ascEnemyRuntime1074,legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
    const status=window.ascStatusRules33627,world=window.ascEnemyWorld1074;
+   const closeGuardArmor=hero=>legacySpiderling?runtime?.closeGuardAttackArmor1061(dodgeGame,hero,en)||0:0;
    const preparedArmor=hero=>legacySpiderling?status.preparedPositionArmor(dodgeGame,hero,{
     armorSuppressed:world.heroEffects(dodgeGame,hero,'suppressDefense').length>0,
    }):0;
    const applyDeclaredDamage=(defender,amount)=>{
+    if(legacySpiderling)runtime?.settleCloseGuardAttack1061(dodgeGame,en,defender.id);
     const location=legacySpiderling?world.key(status.position(dodgeGame,defender.id)):null;
     const before=heroCurrentHp(defender.id);
     damageHero(defender,amount);
     if(location&&g===dodgeGame)status.takePreparedPosition(dodgeGame,defender.id,location,before-heroCurrentHp(defender.id));
    };
-   try{let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+preparedArmor(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
+   try{let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+preparedArmor(target.id)+closeGuardArmor(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    const redirect=await window.ascEnemyRuntime1074?.legacyHoldTheLine1061?.(en,target.id,dmg,effectiveEnemyRange);
    if(redirect){
     const pos=heroPos(redirect);
@@ -6131,7 +6134,7 @@ async function endTurn(){
     if(target.id==='Rowan'&&!dodgeRoll)dodgeRoll=await window.ascEnemyRuntime1074?.dodgeRollReaction1061?.(en,target);
     if(g!==dodgeGame)return;
     atk=enemyAttackValue322(en,p,target);shieldWall=shieldWallRangedBonus(redirect,en);
-    armor=Math.max(0,heroArmorValue(redirect)+preparedArmor(redirect)+shieldWall-enemyArmorIgnore322(en,p));
+    armor=Math.max(0,heroArmorValue(redirect)+preparedArmor(redirect)+closeGuardArmor(redirect)+shieldWall-enemyArmorIgnore322(en,p));
     dmg=Math.max(1,die+atk-armor);
    }
    const canRecheck=runtime?.aldricProtectionChoice1061&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling);
@@ -6142,7 +6145,7 @@ async function endTurn(){
     if(interpose){
      target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
      atk=enemyAttackValue322(en,p,target);shieldWall=shieldWallRangedBonus('Aldric',en);
-     armor=Math.max(0,aldricArmor()+preparedArmor('Aldric')+interpose.bonus+shieldWall-enemyArmorIgnore322(en,p));
+     armor=Math.max(0,aldricArmor()+preparedArmor('Aldric')+closeGuardArmor('Aldric')+interpose.bonus+shieldWall-enemyArmorIgnore322(en,p));
      dmg=Math.max(1,die+atk-armor);
     }
    }
@@ -6155,7 +6158,7 @@ async function endTurn(){
    if(target.id==='Aldric'){
     window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
-    const armorWithBonus=bonus=>aldricArmor()+preparedArmor('Aldric')+(interpose?.bonus||0)+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
+    const armorWithBonus=bonus=>aldricArmor()+preparedArmor('Aldric')+closeGuardArmor('Aldric')+(interpose?.bonus||0)+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
     const applyDamage=(amount,effectiveArmor)=>{
      const incoming=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',amount)),before=heroCurrentHp(target.id);
      applyDeclaredDamage(target,parryEnemyDamage1061(target.id,en,incoming));
@@ -6178,7 +6181,7 @@ async function endTurn(){
     }
    }
    else if(target.id==='Seraphine'){
-    let sArmor=seraphineArmor()+preparedArmor('Seraphine')+shieldWall;
+    let sArmor=seraphineArmor()+preparedArmor('Seraphine')+closeGuardArmor('Seraphine')+shieldWall;
     let sDmg=Math.max(1,die+atk-sArmor);
     if(g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
     const beforeDamage33628=heroCurrentHp(target.id);applyDeclaredDamage(target,parryEnemyDamage1061(target.id,en,sDmg));sDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Seraphine',sDmg);enemyAfterDamage322(en,p,target,sDmg);
@@ -6189,7 +6192,7 @@ async function endTurn(){
     if(!lr||g!==dodgeGame)return;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
-      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+preparedArmor('Lyra')+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
+      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+preparedArmor('Lyra')+closeGuardArmor('Lyra')+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
       const protect=canRecheck?await runtime.aldricProtectionChoice1061(en,die,currentAtk,target,{legacySpiderling}):
@@ -6197,7 +6200,7 @@ async function endTurn(){
       if(protect?.kind==='Interpose'&&canRecheck){
         target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
         window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
-        const armorWithBonus=bonus=>aldricArmor()+preparedArmor('Aldric')+protect.bonus+shieldWallRangedBonus('Aldric',en)+bonus;
+        const armorWithBonus=bonus=>aldricArmor()+preparedArmor('Aldric')+closeGuardArmor('Aldric')+protect.bonus+shieldWallRangedBonus('Aldric',en)+bonus;
         const armor=armorWithBonus(0);
         await runtime.scriptedAldricDefense1061(en,die,Math.max(1,die+currentAtk-armor),{
          armor,attack:currentAtk,armorWithBonus,legacySpiderling,interposeHitId:protect.hitId,
@@ -6224,15 +6227,15 @@ async function endTurn(){
     }
    }
    else{
-    let a=Math.max(0,heroArmorValue(target.id)+preparedArmor(target.id)+shieldWall-enemyArmorIgnore322(en,p)),d2=Math.max(1,die+atk-a);
-    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
+    let a=Math.max(0,heroArmorValue(target.id)+preparedArmor(target.id)+closeGuardArmor(target.id)+shieldWall-enemyArmorIgnore322(en,p)),d2=Math.max(1,die+atk-a);
+    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{closeGuardHandled1061:legacySpiderling});
     if(xr?.cancel){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
       const armorBeforePrepared=heroArmorValue(target.id)+shieldWallRangedBonus(target.id,en)-enemyArmorIgnore322(en,p);
-      const reactionArmor=xr?.armor||0,prepared=preparedArmor(target.id);
-      a=Math.max(0,armorBeforePrepared+prepared)+reactionArmor;
+      const reactionArmor=xr?.armor||0,prepared=preparedArmor(target.id),closeGuard=closeGuardArmor(target.id);
+      a=Math.max(0,armorBeforePrepared+prepared+closeGuard)+reactionArmor;
       const prePrevention=die+atk-a,hadDamage=die+atk-Math.max(0,armorBeforePrepared)-reactionArmor>0;
       // Prepared Position cannot lower an otherwise damaging Attack below the normal one-Damage floor.
-      d2=Math.max(0,Math.max(prepared&&hadDamage?1:0,prePrevention)-(xr?.reduce||0));
+      d2=Math.max(0,Math.max(closeGuard||prepared&&hadDamage?1:0,prePrevention)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
       const beforeDamage33628=heroCurrentHp(target.id);applyDeclaredDamage(target,parryEnemyDamage1061(target.id,en,d2));d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);

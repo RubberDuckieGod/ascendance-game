@@ -15225,6 +15225,87 @@ for(const axe of [false,true])test(axe?
  }
 });
 
+for(const hosted of [false,true])test(`EQ138 ${hosted?'hosted':'solo'} legacy Spiderling spends Close Guard on the first entering Enemy’s Attack`,async({browser},info)=>{
+ const hero='Aldric',vest='EQ138',token='native-close-guard-spider-brood';
+ const room=await setup(browser,{quest:'Q003',party:hosted?['Lyra',hero]:[hero],actor:hero,
+  heroes:{Aldric:{hp:25,maxHp:25},Lyra:{key:'-2,0'}},turnActions:{[hero]:3},cards:{Aldric:[],Lyra:[]},
+  equipped:{[hero]:{Armor:vest}},activeEncounterToken:token,
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'},hosted);
+ const owner=room.pages.at(-1);
+ const advance=async(count=1)=>{
+  if(hosted)return finishRound(room);
+  const pending=finishRound(room);pending.catch(()=>{});
+  const reaction=owner.locator('#reactionOverlay');
+  for(let i=0;i<count;i++){
+   await expect(reaction.locator('#reactionText')).toContainText('Spiderling is attacking Aldric');
+   await reaction.getByRole('button',{name:'Decline',exact:true}).click();
+   await expect(reaction).toBeHidden();
+  }
+  return pending;
+ };
+ const read=(page,state)=>page.evaluate(({vest,state})=>{
+  const game=state??g,W=ascEnemyWorld1074;
+  const enemies=W.all(game).filter(({en})=>ascKnightsLongsword1061.legacyEnemy(en));
+  return {round:game.round,hp:game.hp,wearing:game.equipped.Aldric.Armor,
+   stock:game.equipmentDecks.Common.filter(id=>id===vest).length,guard:game[W.closeGuardField]??null,
+   spiders:enemies.map(({key,en})=>({key,uid:W.uid(game,en),hp:en.hp,token:en.encounterToken})),
+   scores:game.adventureLog.filter(line=>line.startsWith('Spiderling: ')&&line.includes('− Aldric Armor')),
+   guards:game.adventureLog.filter(line=>line.includes('Brigandine Vest — Close Guard'))};
+ },{vest,state:state??null});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(hosted){
+   expect(await read(owner,await canonical(owner))).toEqual(expected);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await read(owner,saved)).toEqual(expected);
+  }
+ };
+ const score=(line,armor)=>{
+  expect(line).toBeTruthy();
+  const match=line.match(/Spiderling: (\d+) \+ Attack (\d+) − Aldric Armor (\d+) = (\d+) damage\./);
+  expect(match).toBeTruthy();
+  const [die,attack,defense,damage]=match.slice(1).map(Number);
+  expect(defense).toBe(armor);
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  return {die,attack,damage};
+ };
+ try{
+  const before=await read(owner),attacker=before.spiders.find(row=>row.key==='1,0');
+  expect(before).toMatchObject({hp:25,wearing:vest,stock:0,guard:null,scores:[],guards:[]});
+  expect(before.spiders).toHaveLength(2);
+  expect(attacker).toMatchObject({hp:2,token,uid:expect.any(String)});
+  const armor=await owner.evaluate(()=>aldricArmor());
+  if(!hosted)await owner.evaluate(()=>{Math.random=()=>0.95;});
+  await advance();
+  const first=await read(owner);
+  expect(first.round).toBe(before.round+1);
+  expect(first.spiders).toContainEqual({...attacker,key:'0,0'});
+  expect(first.scores).toHaveLength(1);
+  const guarded=score(first.scores[0],armor+1);
+  expect(first.hp).toBe(before.hp-guarded.damage);
+  expect(Object.values(first.guard.byHero.Aldric)).toEqual([{enemy:attacker.uid,round:before.round,spent:true}]);
+  expect(first.guards).toHaveLength(1);
+  await check(first);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(first);
+  await advance(2);
+  const second=await read(owner);
+  expect(second.round).toBe(first.round+1);
+  const localSpiders=second.spiders.filter(row=>row.key==='0,0');
+  expect(localSpiders).toHaveLength(2);
+  expect(localSpiders).toContainEqual({...attacker,key:'0,0'});
+  expect(second.scores).toHaveLength(3);
+  const unguarded=second.scores.filter(line=>!first.scores.includes(line)).map(line=>score(line,armor));
+  expect(unguarded).toHaveLength(2);
+  expect(second.hp).toBe(first.hp-unguarded.reduce((total,result)=>total+result.damage,0));
+  expect(second.guard).toEqual(first.guard);
+  expect(second.guards).toEqual(first.guards);
+  await check(second);
+  await info.attach('eq138-legacy-spiderling-close-guard',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,first,second,armor,guarded,unguarded})});
+ }finally{await room.close()}
+});
+
 test('SD043 native paid Search protects Rowan from the actual legacy Spiderling Attack',async({browser},info)=>{
  const uid='prepared-spiderling-physical-search-copy';
  const room=await setup(browser,{quest:'Q003',party:['Aldric','Rowan'],actor:'Rowan',turnActions:{Aldric:3,Rowan:3},

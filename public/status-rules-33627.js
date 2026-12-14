@@ -690,6 +690,49 @@ function equipmentEncounter1061(g){
  const rules=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
  return rules?.encounter(g);
 }
+const lastEmberKey1061=hero=>`${hero}:EQ119:LastEmber`;
+function wieldsWardblade1061(g,hero){
+ const slots=g?.equipped?.[hero];
+ return (slots?.Weapon==='EQ119'||slots?.Offhand==='EQ119')&&!has(body(g,hero),'Disarmed');
+}
+function recordLastEmber1061(g,hero,before,after,log){
+ if(!g?.partyHeroes?.includes(hero)||!wieldsWardblade1061(g,hero)||!Number.isFinite(before)||
+    !(after>0&&after<before&&after<=maxHp(g,hero)/2))return false;
+ const encounter=equipmentEncounter1061(g);
+ if(!encounter)return false;
+ const key=lastEmberKey1061(hero),state=g.equipmentAutoHit33613;
+ if(state?.encounterUsed?.[key]===encounter||state?.encounterUsed?.[key]===true)return false;
+ const round=Number(g.round||1);
+ const ledger=g.equipmentAutoHit33613??={lastRound:round,encounterUsed:{},roundUsed:{},movedRound:{},lastEmber:{}};
+ ledger.lastRound=round;
+ (ledger.encounterUsed??={})[key]=encounter;
+ (ledger.lastEmber??={})[hero]={encounter,armedToken:body(g,hero)?.statusActivation33627?.start??null};
+ log?.(`Ashen Wardblade — Last Ember: ${hero}’s next Attack before the end of their next turn gains +3 Attack.`);
+ return true;
+}
+function migrateLastEmber1061(g,hero){
+ const ledger=g.equipmentAutoHit33613?.encounterUsed,key=lastEmberKey1061(hero);
+ if(ledger?.[key]!==true)return;
+ // Older saves cannot identify which Encounter spent the Boolean flag.
+ // Associate it with the loaded Encounter before a later one can rearm.
+ const encounter=equipmentEncounter1061(g);
+ if(encounter)ledger[key]=encounter;
+}
+function expireLastEmber1061(g,hero,token){
+ const pending=g.equipmentAutoHit33613?.lastEmber,ember=pending?.[hero];
+ if(!ember)return;
+ if(Object.hasOwn(ember,'armedToken')?ember.armedToken!==String(token):Number(g.round||1)>=Number(ember.expiresRound||0))
+  delete pending[hero];
+}
+function takeLastEmber1061(g,hero){
+ if(!wieldsWardblade1061(g,hero))return 0;
+ const pending=g.equipmentAutoHit33613?.lastEmber,ember=pending?.[hero];
+ if(!ember)return 0;
+ delete pending[hero];
+ if(Object.hasOwn(ember,'armedToken'))return ember.encounter?3:0;
+ // Preserve an earned old-format charge up to its original fallback bound.
+ return Number(g.round||1)<=Number(ember.expiresRound||0)?3:0;
+}
 function ancientScalesReceipt1061(g,hero){
  const unit=body(g,hero),scope=armorDefenseScope1061(g),stored=unit?.[ancientScalesField1061];
  if(stored?.scope===scope)return stored;
@@ -906,17 +949,28 @@ function forgeRiteDamage1061(g,hero,value,type,options){
  options.log?.(`Ancestral Forge-Rite: prevented ${prevented} ${type==='fire'?'Fire':'Heat'} damage to ${hero}.`);
  return value-prevented;
 }
+function lastEmberDamage1061(unit,options,before,after){
+ if(body(options.game,options.hero)===unit)
+  recordLastEmber1061(options.game,options.hero,before,after,options.log);
+}
 function damage(unit,amount,options={}){
  if(offBoard(unit))return 0;
  if(heroDamageContext?.unit===unit&&!heroDamageContext.used){
   heroDamageContext.used=true;
   options={...heroDamageContext.options,...options,damageType:options.damageType??heroDamageContext.options.damageType};
  }
- if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
+ if(!options.enemyRules1074&&damageInterceptor1074){
+  const before=Number(unit?.hp),handled=damageInterceptor1074(unit,amount,options);
+  if(handled!=null){
+   afterHeroDamage(unit,()=>lastEmberDamage1061(unit,options,before,Number(unit?.hp)));
+   return handled;
+  }
+ }
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
  if(options.preventDamage===false){
   const before=Number(unit.hp),after=Math.max(0,before-value);
   unit.hp=after;
+  lastEmberDamage1061(unit,options,before,after);
   if(!options.isAttack)lastCitadelHealthLoss1061(options.game,options.hero,before,after,options.damageSource1061);
   return before-after;
  }
@@ -984,11 +1038,13 @@ function damage(unit,amount,options={}){
   const loss={unit,before,damage:value};
   if(beforeDefeat?.(loss)===true)after=1;
   else if(heroDamageContext?.unit===unit&&options.deferDefeat&&deferLethalDamage(heroDamageContext,options.deferDefeat,{...loss,witness})){
+   afterHeroDamage(unit,()=>lastEmberDamage1061(unit,options,before,Number(unit.hp)));
    if(!options.isAttack)afterHeroDamage(unit,()=>lastCitadelHealthLoss1061(options.game,options.hero,before,Number(unit.hp),options.damageSource1061));
    return 0;
   }
  }
  unit.hp=after;
+ lastEmberDamage1061(unit,options,before,after);
  if(!options.isAttack)lastCitadelHealthLoss1061(options.game,options.hero,before,after,options.damageSource1061);
  return before-after;
 }
@@ -1309,6 +1365,7 @@ function heroStart(g,h,options={}){
   }
  }
  if(!out.duplicate&&b){
+  migrateLastEmber1061(g,h);
   if(h==='Aldric'){
    for(const who of g.partyHeroes||[])expire(body(g,who),'source',{source:'H001-020'});
    const rallyRecipients=new Set([...(g.partyHeroes||[]),...Object.keys(g.awayHeroes32534||{}).filter(who=>g.awayHeroes32534[who]?.away===true)]);
@@ -1349,6 +1406,7 @@ function heroEnd(g,h,options={}){
  if(offBoard(b))return {...result(b,opts,[],true),actions:0};
  const out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.innerFocus1061;delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
  if(!out.duplicate){
+  expireLastEmber1061(g,h,opts.token);
   expireVolatileMagic1061(g,h);
   if(h==='Kael')delete b.connectedAttackThisTurn;
  }
@@ -1492,5 +1550,5 @@ function canGainArmorRelic(game,hero,id){
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,holdFastField1061,holdFast1061,startHoldFast1061,holdFastArmor1061,preserveHoldFast1061,markedAttackBonus1061,ascendantWillPrepare1061,ascendantWillSettle1061,preserveAscendantWill1061,ancientScalesReady1061,migrateAncientScales1061,migrateBladeResolve1061,bladeResolveReady1061,bladeResolveHealth1061,blessedLinksRestOptions1061,hasRestExpiry,heatSinkReduction1061,weatheredDamage1061,steadfastPrayerDamage1061,magicalArmorUsed1061,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,offBoard,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,shamanicMarkingsReceipt,grantShamanicMarkings,preserveShamanicMarkings,preparedPositionReceipt,grantPreparedPosition,preparedPositionArmor,takePreparedPosition,preservePreparedPosition,isHarmful,removableNegativeConditions,equipmentImmunity,application,recordApplication,recordTemporaryApplication,rallyInspiration,rolloverInspiration1061,printedAttackStatus,recordPrintedAttackStatus,expire,expireRound,withRecovery,withHealingOwner,currentHealingOwner,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,tacticalAdvanceArmor1061,shieldEscortArmor1061,preserveShieldEscort1061,recordTacticalAdvance1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,stingingSwarm1061,currentHeroDamageOptions,deferredHeroFate,afterHeroDamage,wolfPackRecoveryBlocked,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,armVolatileMagic1061,normalizeVolatileMagic1061,takeVolatileMagic1061,expireVolatileMagic1061,preserveVolatileMagic1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveMalacharOwnEffectDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,equipmentLocationsMoved1061,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,vanguardFreeMoveError1061,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmInnerFocus1061,innerFocus1061,armInnerFocus1061,takeInnerFocus1061,innerFocusActionCost1061,recordKaelCard1061,kaelCardsPlayed1061,preserveInnerFocus1061,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,recordLastEmber1061,takeLastEmber1061,holdFastField1061,holdFast1061,startHoldFast1061,holdFastArmor1061,preserveHoldFast1061,markedAttackBonus1061,ascendantWillPrepare1061,ascendantWillSettle1061,preserveAscendantWill1061,ancientScalesReady1061,migrateAncientScales1061,migrateBladeResolve1061,bladeResolveReady1061,bladeResolveHealth1061,blessedLinksRestOptions1061,hasRestExpiry,heatSinkReduction1061,weatheredDamage1061,steadfastPrayerDamage1061,magicalArmorUsed1061,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,offBoard,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,shamanicMarkingsReceipt,grantShamanicMarkings,preserveShamanicMarkings,preparedPositionReceipt,grantPreparedPosition,preparedPositionArmor,takePreparedPosition,preservePreparedPosition,isHarmful,removableNegativeConditions,equipmentImmunity,application,recordApplication,recordTemporaryApplication,rallyInspiration,rolloverInspiration1061,printedAttackStatus,recordPrintedAttackStatus,expire,expireRound,withRecovery,withHealingOwner,currentHealingOwner,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,tacticalAdvanceArmor1061,shieldEscortArmor1061,preserveShieldEscort1061,recordTacticalAdvance1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,stingingSwarm1061,currentHeroDamageOptions,deferredHeroFate,afterHeroDamage,wolfPackRecoveryBlocked,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,armVolatileMagic1061,normalizeVolatileMagic1061,takeVolatileMagic1061,expireVolatileMagic1061,preserveVolatileMagic1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveMalacharOwnEffectDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,equipmentLocationsMoved1061,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,vanguardFreeMoveError1061,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmInnerFocus1061,innerFocus1061,armInnerFocus1061,takeInnerFocus1061,innerFocusActionCost1061,recordKaelCard1061,kaelCardsPlayed1061,preserveInnerFocus1061,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

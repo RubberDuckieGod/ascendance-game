@@ -97,6 +97,23 @@ test('Blight outcome rejects a healing suppression meter change without any heal
 test('Blight outcome accepts only the known empty Equipment automatic-hit initializer',()=>{
  const f=fixture(),out=stage(f);out.game.equipmentAutoHit33613={lastRound:1,encounterUsed:{},roundUsed:{},movedRound:{},lastEmber:{}};assert.equal(O.validate(f.g,f.p,f.choice,out).error,undefined);out.game.equipmentAutoHit33613.roundUsed.invented=1;assert.match(O.validate(f.g,f.p,f.choice,out).error,/Equipment/);
 });
+test('EQ119 Blight accepts Last Ember from actual damage and preserves the triggering turn',()=>{
+ const Status=require('../public/status-rules-33627.js');
+ const f=fixture();
+ f.g.equipped.Rowan={Weapon:'EQ119'};
+ f.g.activeEncounter320={token:'wardblade-blight'};
+ f.g.heroRuntimeStates.Rowan.hp=5;
+ f.g.heroRuntimeStates.Rowan.statusActivation33627={start:'wardblade-wearer-turn'};
+ const out=stage(f,(game,hero,amount)=>Status.heroDamage(game,hero,amount));
+ assert.equal(out.game.heroRuntimeStates.Rowan.hp,4);
+ const state=out.game.equipmentAutoHit33613;
+ const ember={encounter:'wardblade-blight',armedToken:'wardblade-wearer-turn'};
+ assert.deepEqual(state.lastEmber.Rowan,ember);
+ assert.equal(state.encounterUsed['Rowan:EQ119:LastEmber'],ember.encounter);
+ const accepted=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(accepted.error,undefined);
+ assert.deepEqual(accepted.trial.equipmentAutoHit33613,state);
+});
 test('Blight outcome treats authored zero and empty UI initializers as canonical defaults',()=>{
  const f=fixture(),out=stage(f);
  Object.assign(out.game.campaign,{professionMastery3280:{Blacksmithing:0,Alchemy:0,Enchanting:0,Artificing:0},professionCraftedThisDowntime3280:{},downtimeActivities3252:{},researchPrep3252:{},downtimeActivityToken3252:'Q037:1:NONE'});
