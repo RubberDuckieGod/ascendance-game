@@ -182,7 +182,8 @@ let twinBladesPlay1061=null;
 function beginTwinBlades1061(card,mode,targets){
  const game=G(),weapon=game&&W.starterCounterWeapon(game,'Lyra');
  const ballista=globalThis.ascEnemyHeroAttack1074?.arcaneBallistaCopy(game,'Lyra');
- if(!game||!weapon&&!ballista&&!online()||card?.id!=='H002-004'||!card.uid||legacyEtchedCards.get('Lyra')?.uid!==card.uid)return;
+ const tempo=game?.equipped?.Lyra?.Accessory?.includes('EQ143');
+ if(!game||!weapon&&!ballista&&!tempo&&!online()||card?.id!=='H002-004'||!card.uid||legacyEtchedCards.get('Lyra')?.uid!==card.uid)return;
  const claim={cardUid:card.uid,mode,targets:targets.map(enemy=>enemy.roomEnemyId3301)};
  twinBladesPlay1061={game,weapon,claim};
  if(online()){
@@ -850,12 +851,13 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
      !event.equipmentRider1061&&heroAttack?.targetUid===W.uid(gg,en)){
    const {withoutBonus,minimum}=weaponBasis;
    event.twinBlades1061={withoutBonus,minimum};
-   if(W.starterAttackBonuses(gg,'Lyra',en,event).includes(twin.weapon)){
-    const boost=W.roundAttackBonusDamage(amount,weaponBasis);
+   const bonuses=W.starterAttackBonuses(gg,'Lyra',en,event).filter(id=>id===twin.weapon||id==='EQ143');
+   if(bonuses.length){
+    const boost=W.roundAttackBonusDamage(amount,weaponBasis,0,bonuses.length);
     if(boost!==null){
      amount+=boost;
-     W.recordStarterAttackBonuses(gg,'Lyra',[twin.weapon],event.eventId);
-     log(W.starterAttackMessages[twin.weapon]);
+     W.recordStarterAttackBonuses(gg,'Lyra',bonuses,event.eventId);
+     for(const id of bonuses)log(W.starterAttackMessages[id]);
     }
    }
   }

@@ -18095,6 +18095,163 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(
+ `EN013 ${hosted?'hosted':'solo'} handheld Severity ${hosted?5:6} Boar Charge pays both linked defeats before the named reward`,async({browser},info)=>{
+ const severity=hosted?5:6,uid='native-physical-boar-charge-upper';
+ const room=await setup(browser,{quest:'Q005',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  // Lyra's printed Hasted Action lets her join the fight and finish it while the room is still in Hero Phase.
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{hp:8,maxHp:8,conditions:['Hasted']}},
+  equipped:{Aldric:{Weapon:'EQ119'},Lyra:{Weapon:'EQ011'}},
+  encounterCard:'EN013',encounterFixedSeverity:severity,encounterCopyUid:uid,lootStock:['LT049','LT073'],
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [aldric,lyra=aldric]=room.pages,nativeDialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,S=ascStatusRules33627;
+  const row=Object.values(g.beastEncounterRewards1061||{}).find(entry=>entry.cardId==='EN013');
+  const foes=W.all(g).filter(({en})=>row?.enemyIds.includes(en.roomEnemyId3301));
+  return {round:g.round,first:g.roomAuthority3300?.firstActivationHero??Object.keys(g.statusHeroes33627?.started||{})[0],
+   health:[g.hp,g.lyra.hp],actions:['Aldric','Lyra'].map(hero=>heroActionCount(hero)),
+   positions:['Aldric','Lyra'].map(hero=>W.key(S.position(g,hero))),gold:g.gold,
+   pending:pEnc?.card?.id==='EN013'?{uid:pEnc.card.uid,source:pEnc.source,hero:pEnc.origin.hero,severity:pEnc.severity??pEnc.roll}:null,
+   held:row?{uid:row.card?.uid??null,stage:row.stage,ids:row.enemyIds,defeated:row.defeatedIds,reward:row.reward??null}:null,
+   foes:foes.map(({en})=>({id:en.roomEnemyId3301,kind:W.enemyId(en),hp:en.hp})),
+   deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),loot:g.lootDeck,
+   leather:(g.inventory.Aldric||[]).filter(item=>item.id==='LT049').reduce((n,item)=>n+item.qty,0)};
+ });
+ const more=page=>page.locator('#phoneMore1074');
+ const openActions=page=>page.locator('[data-phone-command="more"]').click();
+ const closeMap=async page=>{
+  const back=page.locator('#phoneMapBack1074');
+  if(await back.isVisible())await back.click();
+  await expect(page.locator('#phoneLocation1074')).toBeVisible();
+ };
+ const enterClearing=async page=>{
+  await page.locator('[data-phone-command="move"]').click();
+  await page.locator('#board .tile[data-key="1,0"] .tname').click();
+ };
+ const attack=page=>page.locator('[data-phone-command="attack"]');
+ const picker=aldric.getByRole('dialog',{name:'Choose attack target',exact:true});
+ const boars=picker.getByRole('button',{name:/^Giant Boar\b/});
+ const goldLabel='Gain 20 Gold',lootLabel='Draw one source-matched Loot card';
+ try{
+  for(const page of room.pages){
+   await page.setViewportSize({width:390,height:844});
+   await expect(page.locator('#ascPhone1074')).toBeVisible();
+  }
+  const before=await read(aldric);
+  expect(before).toMatchObject({round:3,first:'Aldric',health:[12,8],positions:['0,0','0,0'],
+   gold:37,deck:[uid],discard:[],loot:['LT049','LT073']});
+  expect(before.actions[0]).toBe(3);
+  await enterClearing(aldric);
+  await expect.poll(()=>read(aldric)).toMatchObject({positions:['1,0','0,0'],pending:{uid,source:'First Visit',hero:'Aldric',severity}});
+  const queued=await read(aldric);
+  expect(queued.actions[0]).toBe(2);
+  await expect(aldric.locator('#ascMobileEncounterName3369')).toHaveText('Boar Charge');
+  await aldric.locator('#ascMobileEncounterResolve3369').click();
+  await expect.poll(()=>read(aldric)).toMatchObject({pending:null,first:'Aldric',health:[11,8],gold:37,discard:[],
+   held:{uid,stage:'combat',defeated:[]},foes:[{kind:'E024',hp:10},{kind:'E024',hp:10}]});
+  await closeMap(aldric);
+  const opened=await read(aldric),[first,second]=opened.foes;
+  expect(opened.actions[0]).toBe(2);
+  expect(opened.held.ids).toEqual([first.id,second.id]);
+  expect(first.id).not.toBe(second.id);
+
+  await attack(aldric).click();
+  await expect(boars).toHaveCount(2);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect.poll(()=>read(aldric)).toEqual(opened);
+  await attack(aldric).click();
+  await boars.first().click();
+  await expect.poll(async()=>{
+   const current=await read(aldric);
+   return {actions:current.actions[0],wounded:current.foes[0]?.hp<first.hp,untouched:current.foes[1]};
+  }).toEqual({actions:1,wounded:true,untouched:second});
+  const wounded=await read(aldric),remaining=wounded.foes[0].hp;
+  expect(wounded.foes[0].id).toBe(first.id);
+  expect(remaining).toBeGreaterThan(0);
+  expect(remaining).toBeLessThanOrEqual(5);
+  expect(wounded.held).toMatchObject({uid,stage:'combat',defeated:[]});
+  await attack(aldric).click();
+  await boars.filter({hasText:`${remaining} Health`}).click();
+  await expect.poll(()=>read(aldric)).toMatchObject({foes:[second],held:{uid,stage:'combat',defeated:[first.id]},discard:[],gold:37});
+  const halfway=await read(aldric);
+  expect(halfway.actions[0]).toBe(0);
+  await openActions(aldric);
+  await expect(more(aldric).getByRole('button',{name:goldLabel,exact:true})).toHaveCount(0);
+  await expect(more(aldric).getByRole('button',{name:lootLabel,exact:true})).toHaveCount(0);
+  await aldric.locator('#phoneMoreClose1074').click();
+
+  if(hosted){
+   await openActions(lyra);
+   const start=more(lyra).locator('[data-phone-live-action="startTurn33618"]');
+   await expect(start).toBeEnabled();
+   await start.click();
+   await expect.poll(()=>lyra.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
+  }else await claim(room,'Lyra');
+  await expect.poll(async()=>(await read(lyra)).actions[1]).toBe(4);
+  await enterClearing(lyra);
+  await expect.poll(()=>read(lyra)).toMatchObject({positions:['1,0','1,0'],actions:[0,3],foes:[second],pending:null});
+  await closeMap(lyra);
+  await attack(lyra).click();
+  await expect.poll(()=>read(lyra)).toMatchObject({actions:[0,2],foes:[{id:second.id,hp:expect.any(Number)}]});
+  const woundedSecond=await read(lyra);
+  expect(woundedSecond.foes[0].hp).toBeLessThan(10);
+  await attack(lyra).click();
+  const ready={round:before.round,actions:[0,1],health:[11,8],positions:['1,0','1,0'],
+   gold:37,discard:[],held:{uid,stage:'ready',defeated:[first.id,second.id]},foes:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(ready);
+
+  if(!hosted)await claim(room,'Aldric');
+  const optional=await aldric.evaluate(()=>ascFirstVisit1061.offers(g,'Aldric').some(offer=>offer.id==='L003'));
+  if(optional){
+   const visit=aldric.locator('#firstVisitDialog1061[data-first-visit-feature1061="L003"]');
+   await visit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+   await expect(visit).toBeHidden();
+  }
+  if(hosted){
+   await openActions(lyra);
+   await expect(more(lyra).getByRole('button',{name:lootLabel,exact:true})).toHaveCount(0);
+   await lyra.locator('#phoneMoreClose1074').click();
+  }
+  await openActions(aldric);
+  const gold=more(aldric).getByRole('button',{name:goldLabel,exact:true});
+  const loot=more(aldric).getByRole('button',{name:lootLabel,exact:true});
+  await expect(gold).toBeEnabled();
+  await expect(loot).toBeEnabled();
+  if(hosted)await loot.click();else await gold.click();
+  const expected={round:before.round,first:'Aldric',health:[11,8],gold:hosted?37:57,discard:[uid],
+   held:{uid:null,stage:'resolved',defeated:[first.id,second.id],reward:hosted?
+    {choice:'loot',gold:0,lootIds:['LT049']}:{choice:'gold',gold:20,lootIds:[]}},
+   loot:hosted?['LT073']:['LT049','LT073'],leather:hosted?1:0,foes:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const settled=await read(aldric);
+  let persisted;
+  if(hosted){
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   const receipt=Object.values(saved.beastEncounterRewards1061).find(row=>row.cardId==='EN013');
+   persisted={first:saved.roomAuthority3300.firstActivationHero,health:[saved.hp,saved.lyra.hp],gold:saved.gold,
+    discard:saved.encDiscard.map(card=>card.uid),defeated:receipt.defeatedIds,loot:saved.lootDeck,reward:receipt.reward};
+   expect(persisted).toEqual({first:expected.first,health:expected.health,gold:expected.gold,discard:expected.discard,
+    defeated:expected.held.defeated,loot:expected.loot,reward:expected.held.reward});
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(aldric)).toMatchObject(expected);
+  expect(nativeDialogs).toEqual([]);
+  await info.attach('en013-handheld-boar-charge-upper',{body:JSON.stringify({hosted,severity,before,queued,opened,wounded,
+   halfway,woundedSecond,ready,settled,persisted,rejoined:await read(aldric)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])for(const severity of [2,4])test(
  `EN017 ${hosted?'hosted':'solo'} Severity ${severity} Saboteur's Cache awards the printed reward and discards one physical card`,async({browser},info)=>{
  const uid='native-physical-saboteurs-cache';
@@ -18595,6 +18752,72 @@ for(const mode of ['attack','armor','swift'])for(const multi of mode==='swift'?[
   }finally{await room.close()}
  });
 }
+
+async function twinBladesTempo1061(browser,multi,mode,worn){
+ const hero='Lyra',cardId='H002-004';
+ const room=await setup(browser,{party:[hero,'Aldric'],turnActions:{Lyra:3,Aldric:3},
+  keepStartingEquipment:hero,shieldChargeTempo1061:{hero,worn},cards:{Lyra:[cardId]},heroes:{Aldric:{key:'3,0'}},
+  enemies:['Twin Tempo First','Twin Tempo Second'].map(name=>({id:'E001',key:'1,0',patch:{name,hp:25,max:25,armor:2}}))},multi);
+ const [owner,peer]=room.pages;
+ function view(game=g){
+  return {round:game.round,actions:game.lyra.actions,position:[game.lyra.x,game.lyra.y],
+   hand:game.lyraHand.filter(card=>card.id==='H002-004').map(card=>card.uid),
+   discard:game.lyraDiscard.filter(card=>card.id==='H002-004').map(card=>card.uid),
+   worn:game.equipped.Lyra.Accessory.includes('EQ143'),
+   carried:game.inventory.Lyra.filter(item=>item.id==='EQ143').reduce((n,item)=>n+item.qty,0),
+   targets:game.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.roomEnemyId3301??enemy.enemyUid1074,hp:enemy.hp})),
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Lyra?.EQ143??null};
+ }
+ const read=page=>page.evaluate(view);
+ try{
+  const before=await read(owner),uid=before.hand[0];
+  expect(before).toMatchObject({actions:3,position:[0,0],hand:[expect.any(String)],discard:[],worn,carried:Number(!worn),tempo:null,
+   targets:[{name:'Twin Tempo First',hp:25},{name:'Twin Tempo Second',hp:25}]});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const ready={...before,actions:2,position:[1,0]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(ready);
+  const base=await owner.evaluate(()=>lyraAttackValue()+legacyEquipmentAttackBonus('Lyra')-effArmor(g.tiles['1,0'].enemies[0]));
+  expect(base).toBeGreaterThan(1);
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).click();
+  const same=mode==='same',choices=same?[0]:[0,1];
+  await finishTwinBlades(owner,mode,2,choices);
+  await expect.poll(async()=>(await read(owner)).discard).toEqual([uid]);
+  const after=await read(owner);
+  const damage=before.targets.map((enemy,index)=>enemy.hp-after.targets[index].hp);
+  expect(after).toMatchObject({round:before.round,actions:0,position:[1,0],hand:[],discard:[uid],worn,carried:Number(!worn)});
+  expect(after.targets.map(enemy=>enemy.id)).toEqual(before.targets.map(enemy=>enemy.id));
+  let events=[];
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(after);
+   const cast=await owner.evaluate(()=>enemyAudit1074.commands.find(row=>row.message.data?.weaponAttack33621?.twinBlades1061)?.message.data);
+   expect(cast?.weaponAttack33621?.twinBlades1061).toEqual({mode,cardUid:uid,targets:choices.map(index=>before.targets[index].id)});
+   events=cast.enemyEvents1074;
+   expect(events).toMatchObject((same?[0,0]:choices).map((index,i)=>({enemyId:before.targets[index].id,
+    incoming:base-Number(same&&i===1),attack:{attackerId:hero,equipmentCard1061:cardId}})));
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,disk)).toEqual(after);
+   await reload(room,1,{claimTurn:false});
+  }else await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  return {before,ready,after,base,damage,events};
+ }finally{await room.close()}
+}
+for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
+ `EQ143 ${multi?'hosted':'solo'} Twin Blades applies Tempo to the first paid Basic (${mode})`,async({browser},info)=>{
+ const carried=await twinBladesTempo1061(browser,multi,mode,false);
+ const worn=await twinBladesTempo1061(browser,multi,mode,true);
+ await info.attach('twin-blades-first-basic-tempo',{body:JSON.stringify({mode,carried,worn}),contentType:'application/json'});
+ for(const [fixture,boost] of [[carried,0],[worn,1]]){
+  const {base,damage,events}=fixture;
+  expect(damage).toEqual(mode==='same'?[base+(base-1)+boost,0]:[base+boost,base]);
+  if(events.length){
+   expect(events.map(row=>row.afterDamage)).toEqual([base+boost,base-Number(mode==='same')]);
+   if(boost)expect(fixture.after.tempo.eventId).toBe(events[0].attack.eventId);
+  }
+ }
+ expect(carried.after.tempo).toBeNull();
+ expect(worn.after.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
+});
 
 for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  `${multi?'Room':'Solo'}: EQ116 Channel applies only to the first Basic of a paid Twin Blades card`,async({browser},info)=>{

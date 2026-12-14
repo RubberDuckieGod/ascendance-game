@@ -27,6 +27,7 @@ const cards=require('../public/encounter-deck-rules-33624.js');
 const E=require('../public/encounter-effects-v1070.js');
 const terrain=require('../public/merchant-terrain-rules-33627.js');
 const world=require('../public/enemy-world-v1074.js');
+const gear=require('../public/enemy-hero-attack-v1074.js');
 const encounterUid='physical-boar-charge';
 const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
 const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
@@ -104,13 +105,54 @@ test('EN013 lower band adds only normal Giant Boars, retains the copy, and requi
   assert.match(E.claimBeastReward(resolved,'Aldric',{receipt:row.id,choice:'gold'}).error,/No Encounter reward/);
  }
  const g=boarSave();
- for(const severity of [3,5,7])assert.equal(E.supports({card:card(g),severity},g),false);
+ for(const severity of [3,7])assert.equal(E.supports({card:card(g),severity},g),false);
 });
 
-for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band draw through the Giant Boar defeat and awards ${choice} once`,{timeout:25000},async t=>{
+test('EN013 Severity 5–6 uses the first actual solo turn and scales its single ordinary species',()=>{
+ for(const severity of [5,6])for(const count of [1,2,3,4]){
+  const g=boarSave(),physical=card(g);
+  g.partyHeroes=['Aldric','Lyra','Elara','Vaelis'].slice(0,count);
+  g.heroRuntimeStates=Object.fromEntries(g.partyHeroes.slice(2).map(hero=>[hero,
+   {x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],deck:[],hand:[],discard:[]}]));
+  const first=count===1?'Aldric':'Lyra';
+  g.statusHeroes33627={scope:`${g.campaign.instanceId32537}:Q005:1:1`,started:{[first]:true,Aldric:true}};
+  const pending={card:physical,severity,hero:'Aldric',origin:{x:0,y:0,hero:'Aldric'},source:'First Visit',
+   firstVisitTileKey:'0,0',encounterSerial33621:18};
+  const outcome=E.resolve(g,pending,{}, {makeEnemy});
+  assert.ok(outcome.game,outcome.error);
+  assert.deepEqual(outcome.game.tiles['0,0'].enemies.map(world.enemyId),Array(count).fill('E024'));
+  assert.equal(outcome.result.messages[0],first+' suffers 1 damage.');
+  assert.match(outcome.result.messages[1],/Giant Boar enters/);
+  for(const hero of g.partyHeroes)assert.equal(world.S.body(outcome.game,hero).hp,world.S.body(g,hero).hp-Number(hero===first));
+  assert.equal(rewardRow(outcome.game).card.uid,encounterUid);
+  assert.deepEqual(outcome.game.encDiscard,[]);
+  assert.equal(outcome.game.gold,37);
+  assert.deepEqual(E.beastRewardOffers(outcome.game,'Aldric'),[]);
+  assert.match(E.resolve(outcome.game,pending,{},{makeEnemy}).error,/already resolved/);
+  if(count===2){
+   const stale=structuredClone(g);
+   stale.statusHeroes33627.scope=stale.statusHeroes33627.scope.replace(/:1$/,':0');
+   assert.equal(E.supports(pending,stale),false);
+   const historicalRoom=structuredClone(g);
+   historicalRoom.roomAuthority3300={round:1,started:{Lyra:true,Aldric:true}};
+   assert.equal(E.supports(pending,historicalRoom),false);
+  }
+ }
+});
+
+for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],['gold',6],[null,5,'Lyra']]){
+ const high=severity>=5;
+ const label=high?`Severity ${severity} draw through both Giant Boar defeats`:'low-band draw through the Giant Boar defeat';
+ const name=choice?`EN013 room holds its physical ${label} and awards ${choice} once`:
+  'EN013 room reload preserves the actual first turn when a different Hero resolves Severity 5';
+ test(name,{timeout:25000},async t=>{
  const port=await freePort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-low-boar-')),room='BOAR-CHARGE-LOW',peers=[];
- const g=boarSave(choice==='loot'?forest:plains);
- g.encDeck=[{...card(g),fixedSeverity:choice==='loot'?1:2}];
+ const g=boarSave(high||choice==='loot'?forest:plains);
+ g.encDeck=[{...card(g),fixedSeverity:severity}];
+ if(high){
+  g.partyHeroes=['Lyra','Aldric'];
+  g.equipped.Lyra.Weapon='EQ011';
+ }
  g.equipped.Aldric.Weapon='EQ008';
  const file=path.join(dir,room+'.json');
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
@@ -125,6 +167,13 @@ for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band
  try{
   child=await start(dir,port,{confirmListeningChild:true});
   let owner=await join('Aldric'),peer=await join('Lyra');
+  if(first==='Lyra'){
+   assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+   for(const client of peers)client.close();
+   await stop(child);child=await start(dir,port,{confirmListeningChild:true});
+   owner=await join('Aldric');peer=await join('Lyra');
+  }
   assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
   const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
    source:'First Visit',origin:{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'},
@@ -132,7 +181,7 @@ for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
   const pending=draw.data.result.pending;
   assert.equal(pending.card.uid,encounterUid);
-  assert.equal(pending.severity,choice==='loot'?1:2);
+  assert.equal(pending.severity,severity);
   const resolve={encounterSerial33621:pending.encounterSerial33621};
   const preempted=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve);
   assert.equal(preempted.type,'EXPLORATION_COMMAND_REJECTED');
@@ -142,9 +191,20 @@ for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band
   const opened=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve);
   assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
   const active=(await peer.canonical()).data.game;
-  const held=rewardRow(active),enemy=active.tiles['0,0'].enemies[0];
-  assert.equal(enemy.workbookId,'E024');
-  assert.deepEqual(held.enemyIds,[enemy.roomEnemyId3301]);
+  const held=rewardRow(active),enemies=active.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(world.enemyId),Array(high?2:1).fill('E024'));
+  const ids=enemies.map(enemy=>enemy.roomEnemyId3301);
+  assert.deepEqual(held.enemyIds,ids);
+  if(high){
+   assert.equal(active.roomAuthority3300.firstActivationHero,first);
+   const health=snapshot=>['Aldric','Lyra'].map(hero=>world.S.body(snapshot,hero).hp);
+   const expectedHealth=[g.hp-Number(first==='Aldric'),g.lyra.hp-Number(first==='Lyra')];
+   assert.deepEqual(health(active),expectedHealth);
+   assert.deepEqual(health(read().game),expectedHealth);
+   const repeatedSetup=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...resolve,id:'different-boar-setup-replay'});
+   assert.equal(repeatedSetup.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(health((await peer.canonical()).data.game),expectedHealth);
+  }
   assert.equal(active.tiles['0,0'].visited,true);
   assert.equal(held.card.uid,encounterUid);
   assert.deepEqual(active.encDiscard,[]);
@@ -152,21 +212,25 @@ for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band
   assert.deepEqual(active.lootDeck,['LT049','LT073']);
 
   const cmd={id:'boar-reward-exact',receipt:held.id,choice};
-  const early=await owner.rpc('MECHANICS_COMMAND',rewardOp,cmd);
+  const early=await owner.rpc('MECHANICS_COMMAND',rewardOp,{...cmd,choice:'gold'});
   assert.equal(early.type,'MECHANICS_COMMAND_REJECTED');
   assert.match(early.data.reason,/No Encounter reward is ready/);
-  const strike=async id=>{
-   const payment=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+  if(!choice){
+   t.diagnostic(JSON.stringify({severity,first,resolver:'Aldric',damage:1,resumed:true,enemies:enemies.map(world.enemyId)}));
+   return;
+  }
+  const strike=async (id,targetId=ids[0],actor=owner,hero='Aldric')=>{
+   const payment=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
    assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
    const game=structuredClone((await peer.canonical()).data.game);
-   const target=world.find(game,enemy.roomEnemyId3301).en,weapon=equipment.find(row=>row.id===game.equipped.Aldric.Weapon);
-   assert.equal(weapon.id,'EQ008');
-   assert.equal(world.dragonsteelLongsword(game,'Aldric'),true);
-   const incoming=aldricAttack+weapon.attack-Math.max(0,target.armor-2);
-   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId:id+'-hit'};
+   const target=world.find(game,targetId).en,weapon=equipment.find(row=>row.id===game.equipped[hero].Weapon);
+   assert.equal(weapon.id,hero==='Aldric'?'EQ008':'EQ011');
+   const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId:id+'-hit'};
+   const attackValue=high?gear.preview(game,hero,{key:'0,0'},{enemy:target}).attackValue:aldricAttack+weapon.attack;
+   const incoming=attackValue-Math.max(0,target.armor-2*Number(world.dragonsteelLongsword(game,hero)));
    const beforeState=structuredClone(target.enemyState1074||{});
    const outcome=world.damageEnemy(game,target,incoming,attack);
-   const accepted=await owner.rpc('COMBAT_COMMAND',null,{id,sourceHash1074:world.C.source.sha256,
+   const accepted=await actor.rpc('COMBAT_COMMAND',null,{id,sourceHash1074:world.C.source.sha256,
     changes:[{enemyId:target.roomEnemyId3301,hpDelta:-outcome.damage,remove:outcome.defeated}],
     enemyEvents1074:[{enemyId:target.roomEnemyId3301,incoming,afterDamage:outcome.damage,beforeState,attack}],
    });
@@ -179,10 +243,20 @@ for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band
   assert.equal(stillActive.gold,37);
   assert.equal(rewardRow(stillActive).card.uid,encounterUid);
   assert.equal((await strike('bi-boar-final')).defeated,true);
+  if(high){
+   const oneLeft=(await peer.canonical()).data.game;
+   assert.equal(rewardRow(oneLeft).stage,'combat');
+   assert.deepEqual(rewardRow(oneLeft).defeatedIds,[ids[0]]);
+   assert.equal((await owner.rpc('MECHANICS_COMMAND',rewardOp,{...cmd,id:'one-boar-still-living'})).type,'MECHANICS_COMMAND_REJECTED');
+   assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+   assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   assert.equal((await strike('lyra-boar-first',ids[1],peer,'Lyra')).defeated,false);
+   assert.equal((await strike('lyra-boar-final',ids[1],peer,'Lyra')).defeated,true);
+  }
   const ready=(await peer.canonical()).data.game;
   assert.equal(rewardRow(ready).stage,'ready');
   assert.equal(rewardRow(ready).card.uid,encounterUid);
-  assert.deepEqual(rewardRow(ready).defeatedIds,[enemy.roomEnemyId3301]);
+  assert.deepEqual(rewardRow(ready).defeatedIds,ids);
   assert.deepEqual(ready.encDiscard,[]);
   if(choice==='loot'){
    for(const p of peers)p.close();
@@ -211,7 +285,8 @@ for(const choice of ['loot','gold'])test(`EN013 room holds its physical low-band
   assert.equal((await owner.rpc('MECHANICS_COMMAND',rewardOp,{...cmd,id:'boar-altered-replay',choice:choice==='gold'?'loot':'gold'})).type,
    'MECHANICS_COMMAND_REJECTED');
   assert.deepEqual(read().game.encDiscard.map(c=>c.uid),[encounterUid]);
-  t.diagnostic(JSON.stringify({terrain:g.tiles['0,0'].terrain,severity:pending.severity,enemy:enemy.workbookId,
+  t.diagnostic(JSON.stringify({terrain:g.tiles['0,0'].terrain,severity:pending.severity,enemies:enemies.map(world.enemyId),
    choice,gold:done.gold-37,loot:rewardRow(done).reward.lootIds,physical:encounterUid,restored:choice==='loot',rollback:true}));
  }finally{for(const client of peers)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+}
