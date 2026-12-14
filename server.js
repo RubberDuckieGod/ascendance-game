@@ -3034,6 +3034,7 @@ function finishFlameWave1061(game,hero,plan){
  const zones=heroCardZones3310(game,hero),card=flameWaveHeldCard1061(game,hero,plan.cardUid);
  if(!card)return {error:'Malachar no longer holds this Flame Wave.'};
  writeHeroCardZones3310(game,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
+ apprenticeWand1061.record(game,hero,apprenticeWand1061.firstCast(game,hero,card));
  const store=enemyStore1074(game),body=statusRules33627.body(game,hero);
  const {cost,staffEncounter,archmage,wandEncounter,conduit}=plan.pricing;
  if(cost)delete store.heroActionSpends[hero].flameWave1061;
@@ -3144,8 +3145,10 @@ function finishInfernoOverload1061(game,hero,plan,commandId,log){
   return {error:'Inferno needs a separate Attack for each affected Enemy still in play.'};
  const zones=heroCardZones3310(game,hero),index=zones.hand.findIndex(card=>card.uid===plan.cardUid);
  if(index<0)return {error:infernoOverloadError1061};
- zones.discard.push(zones.hand.splice(index,1)[0]);
+ const [held]=zones.hand.splice(index,1);
+ zones.discard.push(held);
  writeHeroCardZones3310(game,hero,zones);
+ apprenticeWand1061.record(game,hero,apprenticeWand1061.firstCast(game,hero,held));
  const store=enemyStore1074(game),body=statusRules33627.body(game,hero),round=game.round;
  const card={cardId:infernoCardId1061,cardUid:plan.cardUid,attack:true};
  if(plan.staff){
@@ -3267,6 +3270,7 @@ function finishLightningLanceOverload1061(game,hero,plan,commandId,log){
  const card=zones.hand.splice(index,1)[0],body=statusRules33627.body(game,hero),store=enemyStore1074(game);
  zones.discard.push(card);
  writeHeroCardZones3310(game,hero,zones);
+ apprenticeWand1061.record(game,hero,apprenticeWand1061.firstCast(game,hero,card));
  const cast={cardId:card.id,cardUid:card.uid,attack:true};
  if(plan.staffEncounter){
   body.apprenticeStaffUsedEncounter32611=plan.staffEncounter;
