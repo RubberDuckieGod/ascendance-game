@@ -281,3 +281,36 @@ test('EQ134 melee Overwatch also prices an independently ready pair of Channeler
  assert.equal(accepted.openChannelOverwatch1061.weapon,'EQ136');
  assert.deepEqual(accepted.starterRiposte1061.receipt,accepted.openChannelOverwatch1061.receipt);
 });
+
+for(const [branch,foilReady,otherEnemy] of [['sole entrant',true,false],['second living Enemy',true,true],['spent Foil',false,false]])
+test(`EQ133 and EQ136 Overwatch price independent bonuses for the ${branch}`,()=>{
+ const game=state(),hero='Rowan';
+ Object.assign(game,{phase:'World Phase',inventory:{[hero]:[]}});
+ game.equipped[hero]={Weapon:'EQ133',Armor:'EQ136'};
+ const distant=structuredClone(game);
+ assert.ok(Overwatch.offer(distant,request).error);
+ game.tiles['1,0'].enemies=game.tiles['2,0'].enemies.splice(0);
+ const origin={...request,route:['1,0','0,0']};
+ if(otherEnemy)game.tiles['0,0'].enemies.push({...enemy,roomEnemyId3301:'second-raider'});
+ if(!foilReady)World.recordStarterAttackBonuses(game,hero,['EQ133'],'earlier-attack');
+ const answer=Overwatch.offer(game,origin);
+ assert.equal(answer.weaponId,'EQ133');
+ assert.equal(answer.starterOverwatch1061,true);
+ assert.equal(answer.robeOverwatch1061,true);
+ const singleCombat=foilReady&&!otherEnemy;
+ const quote={round:game.round,cardUid:card.uid,minimum:0,withoutBonus:hit.incoming};
+ const proof={...hit,enemyHpAfter:6-(4+Number(singleCombat)),afterDamage:4+Number(singleCombat),
+  attack:{...hit.attack,ranged:false,weaponAttack:true,
+   ...(singleCombat?{starterRiposte1061:{...quote,weapon:'EQ133'}}:{}),
+   openChannelOverwatch1061:{...quote,withoutBonus:hit.incoming+Number(singleCombat)},
+  }};
+ const accepted=Overwatch.settle(game,answer,proof);
+ assert.equal(accepted.afterHp,proof.enemyHpAfter);
+ const receipt={round:game.round,eventId:hit.attack.eventId};
+ assert.deepEqual(accepted.openChannelOverwatch1061,{hero,scope:World.scope(game),weapon:'EQ136',receipt});
+ assert.deepEqual(accepted.starterRiposte1061,singleCombat?{hero,scope:World.scope(game),weapon:'EQ133',receipt}:undefined);
+ const wrongStarter={...proof,attack:{...proof.attack,starterRiposte1061:{...quote,weapon:'EQ134'}}};
+ assert.match(Overwatch.settle(game,answer,wrongStarter).error,/exact starter weapon/);
+ const hidden=structuredClone(game);hidden.tiles['1,0'].enemies[0].conditions=['Hidden'];
+ assert.match(Overwatch.offer(hidden,origin).error,/visible living Enemy/);
+});

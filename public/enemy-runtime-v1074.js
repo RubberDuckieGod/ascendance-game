@@ -4762,10 +4762,10 @@ async function dragonfireOverwatch(en,p,card,route){
  const ballista=gear?.arcaneBallistaCopy(game,'Rowan');
  const channel=S.wearWeapon(game,'Rowan','EQ116');
  const robes=game.equipped?.Rowan?.Armor==='EQ136';
- const starter=S.wearWeapon(game,'Rowan','EQ134');
+ const starter=W.starterCounterWeapon(game,'Rowan');
  if(starter&&W.key(S.position(game,'Rowan'))!==W.find(game,en)?.key)return true;
  const unit=S.body(game,'Rowan'),actions=Number(unit?.actions||0),cost=Number(card?.cost||1);
- if((heavy||ballista)&&(heavy&&gear.crossbowUnloaded(game,'Rowan')||ballista&&gear.arcaneBallistaExhausted(game,'Rowan')||
+ if((heavy||ballista||starter)&&(heavy&&gear.crossbowUnloaded(game,'Rowan')||ballista&&gear.arcaneBallistaExhausted(game,'Rowan')||
     actions-Number(unit?.attackOnlyActions||0)<cost||S.actionError(unit,{duringTurn:false})||S.isConcealed(en)))return true;
  if(ballista&&!gear.arcaneBallistaOverwatch(game,'Rowan',{tileKey:W.find(game,en)?.key,card}))return true;
  if(!online()||!phaseTxnId||!card?.uid||!en.roomEnemyId3301||!entryRoute||

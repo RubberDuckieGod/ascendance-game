@@ -385,12 +385,15 @@ function install(){
  }
  function crownWhispersControls(panel,pending){
   const title=pending.card.name;
-  const buttonLabel=pending.card.id==='EN090'?'Answer The Deep Looks Back':'Answer Crown Whispers';
+  const alternate=R.omenDiscardAlternative(pending)||'Lose Inspired';
+  const message=alternate==='No effect'?'You may discard one card.':`Discard one card or ${alternate.toLowerCase()}.`;
+  const buttonLabel=title==='The Crown Whispers'?'Answer Crown Whispers':`Answer ${title}`;
   for(const {hero,done} of pending.crownWhispers1061.recipients){
    if(done)continue;
    encounterDiscardControl(panel,pending,hero,{
-    title,status:`${heroDisplayName(hero)} must choose one card or lose Inspired.`,
-    buttonLabel,message:'Discard one card or lose Inspired.',replyKey:'crownWhispersReply1061',
+    title,status:alternate==='Lose Inspired'?`${heroDisplayName(hero)} must choose one card or lose Inspired.`:
+     `${heroDisplayName(hero)} must make their discard choice.`,
+    buttonLabel,message,replyKey:'crownWhispersReply1061',
     privateOffer:row=>row.crownWhispers1061?.recipients.find(recipient=>recipient.hero===hero&&!recipient.done)?.[R.crownWhispersPrivateKey],
    });
   }

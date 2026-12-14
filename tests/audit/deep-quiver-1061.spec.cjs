@@ -391,16 +391,42 @@ test('Room Hunter’s Shot proves its held card and adds Deep Quiver before cano
  }finally{await Promise.all([ctx.close(),other.close()])}
 });
 
-function overwatchArena({online=false,entry=3,quiver=true,previous=false,robes=false}={}){
+async function overwatchArena({online=false,entry=3,quiver=true,previous=false,robes=false,starterFoil=false}={}){
  init('Q003',online?['Rowan','Lyra']:['Rowan']);lobbyClose();
  g.campaign.instanceId32537='overwatch-range-native';g.activeHero=g.turnHero='Rowan';g.round=1;g.phase='Hero Phase';
+ if(starterFoil){
+  const town=g.tiles['0,0'];Object.assign(town,{id:'L000',name:'Stonebrook',traits:['Settlement'],enemies:[]});
+  g.gold=100;g.reputation=0;g.campaign.downtime=true;
+  for(const [id,slot] of [['EQ133','Weapon'],['EQ136','Armor']]){
+   const available=g.equipmentDecks.Common.filter(item=>item===id).length;
+   if(available!==1)throw Error('Expected one stocked '+id+' in the Settlement Shop.');
+   const offer=ascDowntimeResourceRules33622.buyPlan(g,'Rowan',equipmentById(id));
+   if(offer?.stock?.id!==id||offer.price!==50)throw Error('Expected the finite 50 Gold shop offer for '+id+'.');
+   await merchantBuyEquipment('Rowan',id);
+   const copy=g.inventory.Rowan.find(row=>row.kind==='equipment'&&row.id===id);
+   if(!copy||g.equipmentDecks.Common.includes(id))throw Error('Purchase did not transfer and debit '+id+'.');
+   await equipInventoryItem('Rowan',copy.key,copy.instanceId);
+   if(g.equipped.Rowan[slot]!==id||g.inventory.Rowan.some(row=>row.id===id))throw Error('Equip did not settle '+id+'.');
+  }
+  g.campaign.downtime=false;
+  window.foilOverwatchPayments=[];
+  const spend=window.spendExtraReaction;
+  window.spendExtraReaction=function(hero,held){
+   const before=heroActionCount(hero),used=spend.apply(this,arguments);
+   if(hero==='Rowan'&&held?.id==='H005-017'&&used)
+    window.foilOverwatchPayments.push({uid:held.uid,before,after:heroActionCount(hero)});
+   return used;
+  };
+ }
  const placed={terrain:'Forest',traits:['Outdoor'],edges:{E:true,W:true},visited:true,revealed:true,revealResolved:true,enc:false,enemies:[]};
  const ids=['L001','L002','L003','L004','L005','L006'];
  g.tiles=Object.fromEntries(ids.map((id,x)=>[`${x},0`,{...structuredClone(placed),id,name:`Overwatch course ${x}`} ]));
- g.tiles[`${entry+1},0`].enemies.push({...encounterEnemy320('E001'),hp:35,maxHp:35});
+ g.tiles[`${entry+1},0`].enemies.push({...encounterEnemy320('E001'),hp:35,maxHp:35,...(starterFoil?{name:'Overwatch entrant',armor:0}:{})});
  if(previous)g.tiles['0,0'].enemies.push({...encounterEnemy320('E002'),hp:1,maxHp:1});
- g.equipped.Rowan={Weapon:'EQ126',Armor:null,Shield:null,Offhand:null,Accessory:quiver?['EQ104']:[]};
- for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ126'&&(!quiver||id!=='EQ104'));
+ if(!starterFoil){
+  g.equipped.Rowan={Weapon:'EQ126',Armor:null,Shield:null,Offhand:null,Accessory:quiver?['EQ104']:[]};
+  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ126'&&(!quiver||id!=='EQ104'));
+ }
  if(robes){
   if(g.equipped.Malachar.Armor!=='EQ136')throw Error('Expected Malachar’s authored Channeler’s Robes.');
   g.equipped.Malachar.Armor=null;
@@ -409,11 +435,14 @@ function overwatchArena({online=false,entry=3,quiver=true,previous=false,robes=f
   if(g.equipped.Rowan.Armor!=='EQ136')throw Error('Rowan could not equip the Robes.');
  }
  const body=runtimeHeroState('Rowan');Object.assign(body,{x:0,y:0,actions:3});
+ // The entrant still activates after Overwatch. Keep its return strike outside this fixture’s assertions.
+ if(starterFoil)Object.assign(body,{hp:80,maxHp:80});
  const held=[...body.deck,...body.hand].find(card=>card.id==='H005-017');
  if(!held?.uid)throw Error('Expected the actual printed Overwatch card and physical UID');
  body.deck=[...body.deck,...body.hand].filter(card=>card.uid!==held.uid);body.hand=[held];
  if(!online){render();return}
  g.lyra.actions=0;g.lyraHand=[];g.adventureStarted32723=true;
+ if(starterFoil)g.lyra.x=ids.length-1;
  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Rowan',started:{Rowan:true,Lyra:false},
   actions:{Rowan:3,Lyra:0},startSeqByHero:{Rowan:1,Lyra:0},passed:{Rowan:false,Lyra:false},activationSeq:1,seq:4};
  const state=serializableGameState();state.adventureStarted32723=true;return state;
@@ -524,4 +553,93 @@ test('EQ136 Open Channel adds 1 to the real paid Overwatch in solo and room',asy
   await open(peer);await join(peer,code,'Lyra');
   await expect.poll(()=>peer.evaluate(overwatchResult)).toEqual(result);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function starterOverwatchView(game=g){
+ const unit=game.heroRuntimeStates.Rowan,slots=game.equipped.Rowan;
+ const targets=Object.entries(game.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>[enemy.name,{key,hp:enemy.hp}]));
+ const uses=game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Rowan;
+ return {round:game.round,gold:game.gold,weapon:slots.Weapon,armor:slots.Armor,
+  stock:game.equipmentDecks.Common.filter(id=>id==='EQ133'||id==='EQ136'),
+  held:unit.hand.filter(card=>card.id==='H005-017').map(card=>card.uid),
+  discard:unit.discard.filter(card=>card.id==='H005-017').map(card=>card.uid),
+  singleCombat:uses?.EQ133??null,openChannel:uses?.EQ136??null,targets:Object.fromEntries(targets)};
+}
+
+for(const hosted of [false,true])test(`EQ133 and EQ136 bought in Stonebrook stack on Rowan’s real local Overwatch in ${hosted?'a room':'solo'}`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const ownerContext=await browser.newContext(),peerContext=hosted?await browser.newContext():null;
+ try{
+  const owner=await ownerContext.newPage(),peer=await peerContext?.newPage(),decisions=[],packets=[];
+  await open(owner,{overwatch:true,decisions});
+  if(peer)await open(peer);
+  const errors=[];
+  for(const page of [owner,peer].filter(Boolean)){
+   page.on('pageerror',error=>errors.push(error.message));
+   page.on('websocket',socket=>{
+    for(const [name,direction] of [['framesent','sent'],['framereceived','received']])socket.on(name,({payload})=>{
+     const packet=JSON.parse(String(payload));
+     if(!/^(ROUND_RESOLVE|ENEMY_CHOICE)/.test(packet.type))return;
+     const {id,reason,dragonfireOverwatchStage,optionId,unavailable,fromRound,toRound,strike,starterRiposte1061,openChannelOverwatch1061}=packet.data??{};
+     packets.push({client:page===owner?'Rowan':'Lyra',direction,type:packet.type,
+      id,reason,dragonfireOverwatchStage,optionId,unavailable,fromRound,toRound,strike,starterRiposte1061,openChannelOverwatch1061});
+    });
+   });
+  }
+  const attachPhase=()=>info.attach('eq133-eq136-phase-traffic',{body:JSON.stringify({packets,errors}),contentType:'application/json'});
+  const state=await owner.evaluate(overwatchArena,{online:hosted,entry:0,quiver:false,starterFoil:true});
+  const before=await owner.evaluate(starterOverwatchView);
+  const ordinary=await owner.evaluate(()=>heroAttackValueFor('Rowan'));
+  expect(before).toMatchObject({gold:0,weapon:'EQ133',armor:'EQ136',stock:[],discard:[],
+   singleCombat:null,openChannel:null,targets:{'Overwatch entrant':{key:'1,0',hp:35}}});
+  expect(before.held).toHaveLength(1);
+  const code=`FOILOVERWATCH${Date.now()}`,file=path.join(server.dir,code+'.json');
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(owner,code,'Rowan');await join(peer,code,'Lyra');
+  }
+  await passOverwatch(owner);
+  if(peer){
+   await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await passOverwatch(peer);
+   await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Overwatch (1 Action)',exact:true}).click();
+   try{
+    await expect.poll(()=>packets.find(packet=>packet.type==='ROUND_RESOLVE_ACK')?.toRound??
+     packets.find(packet=>packet.type.endsWith('_REJECTED')||packet.type==='ENEMY_CHOICE_REJECTED1074')?.reason??errors.at(-1),{timeout:14000}).toBe(2);
+   }finally{await attachPhase()}
+  }
+  const read=page=>page.evaluate(starterOverwatchView);
+  const spent={...before,round:2,held:[],discard:before.held,
+   singleCombat:{round:1,eventId:expect.any(String)},openChannel:{round:1,eventId:expect.any(String)},
+   targets:{'Overwatch entrant':{key:'0,0',hp:35-ordinary-2}}};
+  await expect.poll(()=>read(peer??owner),{timeout:15000}).toEqual(spent);
+  const after=await read(peer??owner);
+  if(peer)expect(after.singleCombat).toEqual(after.openChannel);
+  else expect(decisions).toHaveLength(1);
+  expect(await owner.evaluate(()=>window.foilOverwatchPayments)).toEqual([{uid:before.held[0],before:3,after:2}]);
+  if(peer){
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(await owner.evaluate(starterOverwatchView,saved)).toEqual(after);
+   await open(peer);await join(peer,code,'Lyra');
+   await expect.poll(()=>read(peer)).toEqual(after);
+  }else{
+   const save=await owner.evaluate(()=>serializableGameState());
+   await open(owner);
+   await owner.evaluate(saved=>applySerializedGameState(saved),save);
+   await expect.poll(()=>read(owner)).toEqual(after);
+  }
+  await info.attach('eq133-eq136-local-overwatch',{body:JSON.stringify({before,ordinary,after}),contentType:'application/json'});
+ }finally{await Promise.allSettled([ownerContext.close(),peerContext?.close()])}
+});
+
+test('EQ133 keeps Rowan’s Overwatch when the only Enemy enters beyond melee range',async({page})=>{
+ const decisions=[];await open(page,{overwatch:true,decisions});
+ await page.evaluate(overwatchArena,{entry:1,quiver:false,starterFoil:true});
+ const before=await page.evaluate(starterOverwatchView);
+ await passOverwatch(page);
+ await expect.poll(()=>page.evaluate(starterOverwatchView)).toEqual({...before,round:2,
+  targets:{'Overwatch entrant':{key:'1,0',hp:35}}});
+ expect(decisions).toEqual([]);
+ expect(await page.evaluate(()=>window.foilOverwatchPayments)).toEqual([]);
 });

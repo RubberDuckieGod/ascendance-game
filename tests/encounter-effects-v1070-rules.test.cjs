@@ -23,6 +23,32 @@ for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+for(const id of ['EN060','EN075'])for(const severity of [3,5])test(`${id} severity ${severity} lets each hosted Hero choose only their own Omen discard`,()=>{
+ const encounter=card(id),g=fixture(encounter),p=pending(encounter,severity);
+ if(id==='EN075')g.heroRuntimeStates.Rowan.conditions.push('Inspired');
+ const original=structuredClone(g),room={...env,room:true,authoritativeCrownWhispers:true};
+ const resolve=(choices,reply)=>E.resolve(g,p,choices,{...room,crownWhispersReplies:reply});
+ const actor={'omen-Aldric':'0:a1'};
+ const label=severity===3?'No effect':id==='EN060'?'Suffer 1 damage':'Lose Inspired';
+ const open=resolve(actor);
+ assert.equal(open.choice,undefined);
+ assert.deepEqual(open.crownWhispers?.recipients?.map(({hero,options})=>[hero,options.at(-1)]),[
+  ['Rowan',{value:'alternative',label}],
+ ]);
+ assert.deepEqual(g,original);
+ const declined=resolve(actor,{Rowan:'alternative'});
+ assert.ok(declined.game,declined.error);
+ assert.deepEqual(declined.game.heroHand.map(card=>card.uid),['a2']);
+ assert.deepEqual(declined.game.heroRuntimeStates.Rowan.hand.map(card=>card.uid),['r1','r2']);
+ assert.equal(declined.game.heroRuntimeStates.Rowan.hp,id==='EN060'&&severity===5?4:5);
+ if(id==='EN075')assert.equal(S.has(declined.game.heroRuntimeStates.Rowan,'Inspired'),severity===3);
+ const accepted=resolve({...actor,'omen-Rowan':'1:r2'},{Rowan:'1:r2'});
+ assert.ok(accepted.game,accepted.error);
+ assert.deepEqual(accepted.game.heroRuntimeStates.Rowan.discard.map(card=>card.uid),['r2']);
+ assert.equal(accepted.game.heroRuntimeStates.Rowan.hp,5);
+ if(id==='EN075')assert.equal(S.has(accepted.game.heroRuntimeStates.Rowan,'Inspired'),true);
+ assert.match(resolve(actor,{Rowan:'1:foreign'}).error,/no longer in its owner/);
+});
 test('EN036 four Sewer Stalker bands bind real enemies, check only the first phase, and award one physical Loot',()=>{
  const sewer=card('EN036'),merchant=require('../public/merchant-terrain-rules-33627.js');
  assert.equal(merchant.eligibleEncounterIndex([sewer],{terrain:'Underground'}),0);

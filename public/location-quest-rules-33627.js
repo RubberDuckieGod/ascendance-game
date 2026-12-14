@@ -709,7 +709,9 @@ function preserve(before,next,context={}){
  function q060SuppressesEncounter(g,t){return q060RouteScope(g)&&['L196','L197','L198'].includes(cardId(t));}
  function suppressesFinaleEncounter(g,t){
   const event=g?.campaign?.activeEvent,id=cardId(t);
-  return event==='WE020'&&['L194','L196','L197','L198'].includes(id)||
+  return event==='WE012'&&['L122','L123','L124'].includes(id)||
+   event==='WE016'&&['L159','L160','L161'].includes(id)||
+   event==='WE020'&&['L194','L196','L197','L198'].includes(id)||
    event==='WE024'&&['L233','L234','L235'].includes(id);
  }
  function routePlacementIssue(g,hero,t,x,y,edges,required,quest,actor=pos(g,hero)){

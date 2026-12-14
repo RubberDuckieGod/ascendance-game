@@ -8613,17 +8613,19 @@ for(const prevented of [false,true])test(`EQ058 Overwatch ${prevented?'exhausts 
  assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
 });
 
-for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136'])test(gear==='EQ116'?'EQ116 Channel settles Rowan’s exact physical Overwatch without a Dragonfire Ember':
+for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136','EQ133','EQ133+EQ136'])test(gear==='EQ116'?'EQ116 Channel settles Rowan’s exact physical Overwatch without a Dragonfire Ember':
  gear==='EQ136'?'EQ136 Open Channel independently settles and saves Rowan’s exact paid Overwatch':
  gear==='EQ134'?'EQ134 Opening Cut settles Rowan’s exact paid melee Overwatch on the entering Enemy':
- 'EQ134 melee Overwatch preserves both independent Round uses with EQ136',async()=>{
- const robes=gear==='EQ136',daggers=gear.startsWith('EQ134'),dual=gear==='EQ134+EQ136',starter=robes||daggers;
- const hero='Rowan',item=daggers?'EQ134':gear,card={id:'H005-017',uid:'channel-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
+ gear==='EQ133'?'EQ133 Single Combat settles Rowan’s exact paid melee Overwatch on the entering Enemy':
+ `${gear.split('+')[0]} melee Overwatch preserves both independent Round uses with EQ136`,async()=>{
+ const robes=gear==='EQ136',melee=gear.startsWith('EQ134')||gear.startsWith('EQ133'),
+  dual=gear.endsWith('+EQ136'),starter=robes||melee;
+ const hero='Rowan',item=gear.split('+')[0],card={id:'H005-017',uid:'channel-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q014',activeEvent:'WE005',questStatus:{Q014:'Available'}});
   g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
-  if(daggers)g.hero.x=2;
-  g.tiles[daggers?'1,0':'2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  if(melee)g.hero.x=2;
+  g.tiles[melee?'1,0':'2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
   Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round});
   g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
   g.equipped[hero]={Weapon:robes?'EQ045':item,Armor:robes||dual?'EQ136':null,Accessory:[]};g.inventory[hero]=[];
@@ -8634,7 +8636,7 @@ for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136'])test(gear==='EQ116'?'E
  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
  const prior=(await a.canonical()).data,enemy=one(prior.game),sourceUid=enemy.roomEnemyId3301;
- const route=daggers?['1,0','0,0']:['2,0','1,0'];
+ const route=melee?['1,0','0,0']:['2,0','1,0'];
  const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,cardUid:card.uid,route};
  const request=(client,id,stage,other={})=>client.send('ENEMY_CHOICE_REQUEST1074',{...common,id,dragonfireOverwatchStage:stage,...other});
  const reply=(client,at,id)=>client.wait(at,m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
@@ -8645,15 +8647,15 @@ for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136'])test(gear==='EQ116'?'E
  const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',choice);
  assert.equal((await reply(a,accepted,choiceId)).data.optionId,'overwatch');
  const state=copy(prior),game=state.game,rowan=game.heroRuntimeStates[hero],round=game.round,eventId='channel-verified-overwatch';
- const proofField=daggers?'starterRiposte1061':robes?'openChannelOverwatch1061':'channelAttack1061',incoming=3,afterDamage=starter&&!dual?4:5;
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:daggers,ranged:!daggers,damageType:'Physical',eventId,
-  [proofField]:{cardUid:card.uid,round,minimum:0,withoutBonus:incoming,...(daggers?{weapon:item}:{})},
+ const proofField=melee?'starterRiposte1061':robes?'openChannelOverwatch1061':'channelAttack1061',incoming=3,afterDamage=starter&&!dual?4:5;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:melee,ranged:!melee,damageType:'Physical',eventId,
+  [proofField]:{cardUid:card.uid,round,minimum:0,withoutBonus:incoming,...(melee?{weapon:item}:{})},
   ...(dual?{openChannelOverwatch1061:{cardUid:card.uid,round,minimum:0,withoutBonus:incoming+1}}:{})};
  const strike={enemyId:sourceUid,enemyHpBefore:20,enemyHpAfter:20-afterDamage,incoming,afterDamage,beforeState:{},heroConditions:[],attack};
  const settle=(id,strike)=>reply(a,request(a,id,'settle',{strike}),id);
  if(starter){
   const wrong=copy(strike);wrong.attack[proofField].cardUid='another-copy';
-  assert.match((await settle('WRONG-OVERWATCH-STARTER',wrong)).data.reason,daggers?/exact starter weapon/:/exact Overwatch card/);
+  assert.match((await settle('WRONG-OVERWATCH-STARTER',wrong)).data.reason,melee?/exact starter weapon/:/exact Overwatch card/);
  }
  const approved=await settle('CHANNEL-OVERWATCH-SETTLE',strike),receipt={round,eventId,...(starter?{}:{cardUid:card.uid})};
  assert.deepEqual(approved.data[proofField],{hero,scope:W.scope(game),receipt,...(starter?{weapon:item}:{})});
@@ -8668,7 +8670,7 @@ for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136'])test(gear==='EQ116'?'E
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.match((await commit()).data.reason,/approved Overwatch damage/);
  target.hp=20-afterDamage;
- if(daggers){
+ if(melee){
   const file=path.join(dir,name+'.json');
   fs.mkdirSync(file+'.tmp');
   try{
