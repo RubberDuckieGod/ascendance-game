@@ -18797,6 +18797,56 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Hunter’s S
  }finally{await room.close()}
 });
 
+for(const opensWithQuickShot of [false,true])test(`LT147 hosted ${opensWithQuickShot?'Quick Shot':'Hunter’s Shot'} settles Ember before separate EQ049 Chain Shot`,async({browser},info)=>{
+ const hero='Rowan';
+ const quick={id:'H005-002',button:/^Quick Shot\b/,title:/^Quick Shot: choose an Enemy$/,penalty:1};
+ const hunter={id:'H005-001',button:/^Hunter.s Shot\b/,title:/^Hunter.s Shot: choose an Enemy$/,penalty:0};
+ const [first,second]=opensWithQuickShot?[quick,hunter]:[hunter,quick];
+ const names=['Ember opening target','Named Chain Shot target','Enemy outside Chain Shot'];
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,emberOwner:hero,
+  equipped:{[hero]:{Weapon:'EQ049'}},cards:{[hero]:[first.id,second.id]},
+  enemies:names.map((name,index)=>({id:'E001',key:index===2?'2,0':'1,0',patch:{name,hp:25,max:25,armor:0}}))},true);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(({hero,names})=>{
+  const unit=runtimeHeroState(hero),all=ascEnemyWorld1074.all(g,true);
+  const targets=names.map(name=>all.find(({en})=>en.name===name)?.en);
+  return {round:g.round,actions:unit.actions,hand:unit.hand.map(({uid})=>uid),discard:unit.discard.map(({uid})=>uid),
+   hp:targets.map(enemy=>enemy?.hp??0),ownerUid:targets[0]&&ascEnemyWorld1074.uid(g,targets[0]),
+   chain:g.enemyRules1074?.receipts?.stormBowChain1061?.[hero]?.turn??null,
+   ember:g.dragonfireEmber1061?.[hero]??null,held:g.inventory[hero].find(row=>row.id==='LT147')?.qty??0,
+   stock:g.lootDeck.filter(id=>id==='LT147').length};
+ },{hero,names});
+ const choose=async(page,card)=>{
+  await page.locator('#runtimeHeroHand').getByRole('button',{name:card.button}).click();
+  await page.getByRole('dialog',{name:card.title}).getByRole('button',{name:names[0],exact:true}).click();
+ };
+ try{
+  const before=await read(owner),[firstUid,secondUid]=before.hand;
+  const attack=await owner.evaluate(()=>heroAttackValueFor('Rowan'));
+  expect(before).toMatchObject({actions:3,hp:[25,25,25],held:1,stock:0,ember:null,chain:null});
+  await choose(owner,first);
+  const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(1);
+  const opening=25-(attack-first.penalty)-1;
+  const during=await read(owner);
+  expect(during).toMatchObject({hp:[opening,25,25],ember:{enemyUid:before.ownerUid,round:before.round}});
+  expect(await read(peer)).toEqual(before);
+  await chain.getByRole('button',{name:names[1],exact:true}).click();
+  const paid={...before,actions:2,hp:[opening,24,25],hand:[secondUid],discard:[firstUid],
+   ember:{enemyUid:before.ownerUid,round:before.round},chain:expect.any(String)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paid);
+  const settled=await read(peer);
+  await reload(room,0,{claimTurn:false});
+  const rejoined=room.pages[0];
+  await expect.poll(()=>read(rejoined)).toEqual(settled);
+  await choose(rejoined,second);
+  const finished={...settled,actions:1,hp:[opening-(attack-second.penalty),24,25],hand:[],discard:[firstUid,secondUid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(finished);
+  await expect(rejoined.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true})).toHaveCount(0);
+  await info.attach('lt147-storm-bow-paid',{contentType:'application/json',body:JSON.stringify({before,during,settled,finished})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Static Charge remembers a prevented hit and reapplies after Ward across true turns`,async({browser},info)=>{
  const hero='Lyra',weapon='EQ049',copyId='native-storm-bow-static',target='Storm Bow Warded Saboteur';
  const outgoing=[],incoming=[];

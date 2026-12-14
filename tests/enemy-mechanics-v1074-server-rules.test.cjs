@@ -28388,6 +28388,87 @@ for(const accept of [true,false])test(`EQ035 room Lucien Riposte ${accept?'appli
  check((await restored.canonical()).data.game);
 });
 
+for(const firstIndex of [0,1])test(`LT147 and EQ049 preserve a paid ${firstIndex?'Hunter’s Shot':'Quick Shot'} Ember before the named Chain Shot`,async t=>{
+ const hero='Rowan',weapon='EQ049',tile='1,0';
+ const ember={key:'loot:LT147',kind:'loot',id:'LT147',qty:1};
+ const held=[
+  {id:'H005-002',uid:'ember-storm-quick',name:'Quick Shot',claim:'quickShotCard1061',penalty:1},
+  {id:'H005-001',uid:'ember-storm-hunter',name:"Hunter's Shot",claim:'huntersShotCard1061',penalty:0},
+ ];
+ const first=held[firstIndex],second=held[1-firstIndex];
+ const cards=held.map(({id,uid,name})=>({id,uid,name,type:'Attack',category:'Attack',speed:'Action',cost:1,
+  range:'Within 3 Connections',traits:'Martial; Bow; Ranger'}));
+ const attackValue=require('../public/hero-reference-33628.js').get(hero).attack+5;
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:25,max:25,armor:0},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,maxHp:8,actions:3,hand:cards,discard:[],deck:[],conditions:[]}};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[ember];
+  g.lootDeck=['LT023'];g.tiles['0,0'].enemies=[];
+  g.tiles[tile].enemies=[en,{...copy(en),name:'Local target for Chain Shot',enemyUid1074:'ember-storm-local'}];
+  g.tiles['2,0'].enemies=[{...copy(en),name:'Distant Enemy',enemyUid1074:'ember-storm-distant'}];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const before=await read();
+ const [primary,other]=before.tiles[tile].enemies.map(en=>en.roomEnemyId3301);
+ const inspect=game=>({hp:[...game.tiles[tile].enemies,...game.tiles['2,0'].enemies].map(en=>en.hp),
+  hand:S.body(game,hero).hand.map(card=>card.uid),discard:S.body(game,hero).discard.map(card=>card.uid),
+  actions:S.body(game,hero).actions,ember:game.dragonfireEmber1061?.[hero],inventory:game.inventory[hero],stock:game.lootDeck});
+ const packet=(game,card,{chain,claimEmber=false,omitRider=false}={})=>{
+  const amount=attackValue-card.penalty;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,melee:false,
+   weaponId:weapon,equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+   [card.claim]:{cardUid:card.uid,selectedEnemyId:primary},
+   ...(card.id==='H005-001'?{stormBowHunterShot1061:{copyId:weapon,cardUid:card.uid}}:
+    {stormBowCard1061:{copyId:weapon,cardUid:card.uid}}),
+   ...(chain?{arcLightningTarget1061:chain}:{}),...(claimEmber?{dragonfireEmber1061:true}:{}),damageType:'Piercing'};
+  const hit=damagePacket(game,amount,attack,primary);
+  if(omitRider){
+   hit.event.afterDamage=amount;
+   hit.changes[0].hpDelta=-amount;
+  }
+  return hit;
+ };
+ const play=(id,hit,client=a)=>client.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+ const opening=attackValue-first.penalty+1;
+ const hit=packet(before,first,{chain:other,claimEmber:true}),file=path.join(dir,name+'.json');
+ assert.equal(hit.event.afterDamage,opening);
+ const initial=inspect(before);
+ const omitted=await play('bow-ember-missing-rider',packet(before,first,{chain:other,omitRider:true}));
+ assert.equal(omitted.type,'COMBAT_COMMAND_REJECTED','a qualifying paid shot must resolve its printed Ember hit');
+ assert.match(omitted.data.reason,/exact Dragonfire Ember result/);
+ assert.equal((await play('bow-ember-wrong-owner',hit,b)).type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(inspect(await read()),initial);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await play('bow-ember-quick-shot',hit)).data.reason,/could not be saved/);
+  assert.deepEqual(inspect(await read()),initial);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await play('bow-ember-quick-shot',hit);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const after=await read(),receipt=inspect(after).ember;
+ const expected={hp:[25-opening,24,25],actions:2,hand:[second.uid],discard:[first.uid],
+  ember:{scope:receipt?.scope,round:before.round,enemyUid:W.uid(before,before.tiles[tile].enemies[0]),eventId:hit.eventId},
+  inventory:[ember],stock:['LT023']};
+ assert.ok(receipt?.scope);
+ assert.deepEqual(inspect(after),expected);
+ assert.equal((await play('bow-ember-quick-shot',hit)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(inspect(await read(rejoined)),expected);
+ assert.equal((await rejoined.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.match((await play('bow-ember-repeat-rider',packet(after,second,{claimEmber:true}),rejoined)).data.reason,
+  /successful paid or granted Attack/);
+ const hunter=await play('bow-ember-next-card',packet(after,second),rejoined);
+ assert.equal(hunter.type,'COMBAT_COMMAND_ACK',hunter.data.reason);
+ const settled={...expected,hp:[25-opening-(attackValue-second.penalty),24,25],actions:1,hand:[],discard:[first.uid,second.uid]};
+ assert.deepEqual(inspect(await read()),settled);
+ assert.deepEqual(inspect(JSON.parse(fs.readFileSync(file,'utf8')).state.game),settled);
+ t.diagnostic(JSON.stringify({primary,other,before:initial,quick:expected,after:settled,rollback:true,replayed:true,rejoined:true}));
+});
+
 test('EQ049 Hunter’s Shot pays its held card and one Action for the named hit and one eligible Chain Shot',async()=>{
  const hero='Rowan',tile='1,0',copyId='EQ049';
  const shot={id:'H005-001',uid:'storm-hunter-one',name:"Hunter's Shot",category:'Attack',speed:'Action',cost:1,

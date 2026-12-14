@@ -3911,6 +3911,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   // target falls, the selected held Attack it waives in this same transaction.
   const huntEmber=!!mastersHuntPlan&&(eventIndex===mastersHuntPlan.primary&&attack.mastersHunt1061===mastersHuntPlan.original.uid||
    mastersHuntPlan.defeated&&mastersHuntPlan.followIndices.includes(eventIndex)&&attack.mastersHunt1061===mastersHuntPlan.follow?.uid);
+  const paidStormBowCard=!!localStrike?.stormBowCard&&localStrike.eventId===eventId&&localStrike.enemyId===id;
   const authorizedAlternate=emberHero===hero&&(paidFinaleStrike||freeSpell&&freeSpell.id===attack.equipmentCard1061||
    etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid)||freeMordrenAttack||freeArcaneMissile||huntEmber);
   if(dragonfire&&(attack.isAttack!==true||attack.equipmentRider1061||!enemyWorld1074.dragonfireAvailable(trial,emberHero)||
@@ -3956,7 +3957,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    recordStormcleaverRoll1061:(enemyId,kind,roll)=>{(usedStormcleaverRolls[enemyId]??={})[kind]=roll}};
   const bloodletterDamage=(attack.attackerKind==null||attack.attackerKind==='hero')&&enemyWorld1074.bloodletterAxe(trial,attack.attackerId);
   const stormBowStaticRolls=attack.stormBowStaticRolls1061,usedStormBowStaticRolls={};
-  const stormBowAttack=attack.stormBowBasic1061||localStrike?.stormBowCard&&localStrike.eventId===eventId;
+  const stormBowAttack=attack.stormBowBasic1061||paidStormBowCard;
   if(stormBowStaticRolls!==undefined&&(!stormBowAttack||!stormBowStaticRolls||typeof stormBowStaticRolls!=='object'||
      Array.isArray(stormBowStaticRolls)||Object.entries(stormBowStaticRolls).some(([kind,value])=>
       !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
@@ -4053,7 +4054,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     guidingLightApplied1061:!!guide,spiritMarkApplied1061:!!spiritMark,
     mordrenLifeDrain1061:ev===mordrenSpell?.hit&&mordrenSpell.cardId==='H014-008',
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
-    dragonfireAttack:dragonfire||emberEquipment!==undefined||huntEmber,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+    dragonfireAttack:dragonfire||emberEquipment!==undefined||huntEmber||paidStormBowCard,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
     ...(rotCloudEvent?
      {holdTheLineDamage:(effect,context)=>context.rotCloudDefeat?.attacker===hero&&context.rotCloudDefeat.eventId===eventId?
       rotCloudChoice(trial,effect,context):null}:{}),
@@ -4123,6 +4124,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    return {error:'This weapon follow-up requires the exact Dragonfire Ember result.'};
   if(huntEmber&&!!result.dragonfire!==dragonfire)
    return {error:'Master’s Hunt needs the exact Dragonfire Ember result.'};
+  if(paidStormBowCard&&!!result.dragonfire!==dragonfire)
+   return {error:'This paid Storm Bow Attack needs the exact Dragonfire Ember result.'};
   if(result.dragonfire&&!attack.grant&&paidEmber&&!huntEmber)emberPayment.dragonfirePaid1061--;
   const recurvePayment=store.heroActionSpends?.[hero];
   const paidRecurveBasic=(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&cmd.weaponAttack33621?.enemyId===id;
