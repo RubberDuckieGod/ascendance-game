@@ -173,6 +173,70 @@ test('CR183 native room Overwatch adds one to its extended-range hit and persist
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
+function etchedFortressArena({hosted}){
+ const hero='Lyra',party=hosted?[hero,'Aldric']:[hero];
+ init('Q010',party);
+ const gate=structuredClone(LOCS.find(row=>row.id==='L020'));
+ const court=structuredClone(LOCS.find(row=>row.id==='L129'));
+ if(!gate||!court)throw Error('Expected the printed Fortress and Spirit Court.');
+ g.campaign.instanceId32537='cr183-native-fortress';
+ g.campaign.factionReputation3342={spiritCourt:1};
+ g.tiles['0,0']=court;
+ Object.assign(g.equipped[hero],{Weapon:'EQ003',Armor:null,Shield:null,Offhand:null,Accessory:[]});
+ installReactionEtching(hero,{finite:true});
+ Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+  genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,gateDefense:4}}});
+ g.tiles={'0,0':{...gate,revealed:true,visited:true,revealResolved:true,enemies:[]}};
+ g.activeHero=hero;
+ ascStatusRules33627.body(g,hero).actions=3;
+ g.adventureStarted32723=true;
+ if(!hosted)lobbySetMultiplayerControls('local','FORTRESSRUNE',hero);
+ lobbyClose();render();
+ const state=serializableGameState();
+ state.adventureStarted32723=true;
+ return state;
+}
+
+function etchedFortressState(){
+ const hero='Lyra',counters=g.campaign.genericQuest.counters;
+ return {actions:heroActionCount(hero),base:ascEnemyHeroAttack1074.preview(g,hero,{key:'0,0'}).attackValue,
+  etching:ascEnemyHeroAttack1074.etchedWeaponAttack(g,hero,{tileKey:'0,0',basic:true}),
+  gold:g.gold,spent:g.lootDiscard,ballistas:counters.ballistas,gateHp:counters.gateHp};
+}
+
+for(const hosted of [false,true])test(`CR183 ${hosted?'hosted':'solo'} native Q010 adds the same paid Weapon Rune to a Ballista and the Gate`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),pages=peer?[owner,peer]:[owner];
+ try{
+  await Promise.all(pages.map(page=>open(page)));
+  const state=await owner.evaluate(etchedFortressArena,{hosted}),code='FORTRESSRUNE'+Date.now();
+  if(hosted){
+   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+   await join(owner,code,'Lyra');await join(peer,code,'Aldric');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+  }
+  const before=await owner.evaluate(etchedFortressState);
+  expect(before).toMatchObject({actions:3,etching:{weaponId:'EQ003',instanceId:expect.any(String),slot:'Weapon'},
+   gold:0,spent:['LT069','LT069','LT064'],ballistas:[8,8],gateHp:12});
+  const check=async expected=>{for(const page of pages)await expect.poll(()=>page.evaluate(etchedFortressState)).toEqual(expected)};
+  const panel=owner.locator('#questObjectiveStatus');
+  await panel.getByRole('button',{name:'Attack Ballista 2 · 1 Action',exact:true}).click();
+  const ballista={...before,actions:2,ballistas:[8,8-Math.max(1,before.base-2)-1]};
+  await check(ballista);
+  await panel.getByRole('button',{name:'Attack Fortress Gate · 1 Action',exact:true}).click();
+  const gate={...ballista,actions:1,gateHp:12-Math.max(1,before.base-4)-1};
+  await check(gate);
+  const save=hosted?null:await owner.evaluate(()=>buildSaveFile('Etched strikes at Fortress Gate'));
+  await open(owner);
+  if(hosted)await join(owner,code,'Lyra');
+  else await owner.evaluate(save=>{lobbySetMultiplayerControls('local','FORTRESSRUNE','Lyra');applyLoadedSave(save);lobbyClose()},save);
+  await check(gate);
+  await info.attach('cr183-q010-etched-weapon-fortress-hits',{contentType:'application/json',
+   body:JSON.stringify({before,ballista,gate,reloaded:await owner.evaluate(etchedFortressState)})});
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
 function stateBallistaOverwatch(uid){
  const body=runtimeHeroState('Rowan');
  const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies).find(piece=>piece.enemyUid1074==='overwatch-raider');

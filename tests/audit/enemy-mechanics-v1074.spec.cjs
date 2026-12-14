@@ -174,6 +174,11 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
+  if(options.stockedWardblade===hero){
+   const stock=g.equipmentDecks.Legendary,index=stock.indexOf('EQ119');
+   if(index<0||g.equipped[hero].Weapon!=='EQ119')throw Error('Missing the one physical Ashen Wardblade.');
+   stock.splice(index,1);
+  }
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
@@ -308,7 +313,7 @@ function fixture(options={}){
    g.equipmentDecks[rarity]=deck.filter((id,index)=>rarity===item.rarity&&index===item.index&&id===item.id);
  }
  if(options.activeEncounterToken){
-  g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
+  g.activeEncounter320={id:options.activeEncounterCard??'EN001',token:options.activeEncounterToken};
   (g.mechanics33621??={}).encounterSerial=0;
   for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies)
    if(!Object.hasOwn(enemy,'encounterToken'))enemy.encounterToken=options.activeEncounterToken;
@@ -25621,4 +25626,80 @@ for(const [hosted,overloaded] of [[false,false],[true,false],[false,true],[true,
   await info.attach('eq069-stock-inferno-quick-cast',{body:JSON.stringify({hosted,overloaded,before,base,ready,first,sameRound,next,after}),
    contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(
+ `EQ119 ${hosted?'hosted':'solo'} Ashen Wardblade Basic spends the real Last Ember once and always ignores exactly one Armor`,
+ async({browser},info)=>{
+ const hero='Elara',activeEncounter='eq119-native-verdant-thorned-ambush';
+ const room=await setup(browser,{quest:'Q040',party:['Aldric',hero],actor:'Aldric',round:3,
+  searchLocation:'L140',stockedWardblade:hero,heroes:{Elara:{hp:6,maxHp:10,conditions:['Poisoned']}},
+  equipped:{Elara:{Weapon:'EQ119'}},activeEncounterToken:activeEncounter,activeEncounterCard:'EN063',
+  questState:{currentQuest:'Q040',activeEvent:'WE014',questStatus:{Q040:'Available'},c4Blight:2,
+   history:[{quest:'Q036',event:'WE012',outcome:'Completed',day:1}]},
+  enemies:[{id:'E075'},{id:'E073'}]},hosted);
+ const [ally,owner=ally]=room.pages;
+ function state({game=g,hero}){
+  const W=ascEnemyWorld1074,unit=W.S.body(game,hero);
+  const en=(game.tiles['0,0'].enemies||[]).find(row=>W.enemyId(row)==='E075');
+  return {round:game.round,site:game.tiles['0,0'].id,health:unit.hp,maxHealth:W.S.maxHp(game,hero),actions:unit.actions,
+   weapon:game.equipped[hero].Weapon,stock:game.equipmentDecks.Legendary.filter(id=>id==='EQ119').length,
+   physical:ascEquipmentInstances1061.equipmentCount(game,hero,'EQ119'),
+   carried:game.inventory[hero].filter(item=>item.id==='EQ119').map(item=>item.qty),
+   enemy:en&&{id:en.roomEnemyId3301??en.enemyUid1074,hp:en.hp,armor:en.armor},encounter:game.activeEncounter320?.token,
+   charge:game.equipmentAutoHit33613?.lastEmber?.[hero]??null,
+   used:game.equipmentAutoHit33613?.encounterUsed?.[hero+':EQ119:LastEmber']??null,
+   base:ascHeroStats33628.get(hero,1).attack+6,
+  };
+ }
+ const read=(page=owner,game)=>page.evaluate(state,{game,hero});
+ const saved=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+ const report={hosted};
+ async function basic(){
+  await owner.locator('#attack').click();
+  const picker=owner.getByRole('dialog',{name:'Choose attack target',exact:true});
+  await picker.getByRole('button',{name:/^Briarbound Warrior\b/}).click();
+ }
+ try{
+  const before=report.before=await read();
+  expect(before).toMatchObject({round:3,site:'L140',health:6,maxHealth:10,weapon:'EQ119',stock:0,physical:1,carried:[],
+   enemy:{id:expect.any(String),hp:17,armor:3},encounter:activeEncounter,charge:null,used:null,base:8});
+  if(hosted){
+   await ally.evaluate(()=>ascRoomTurn33618.end());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Aldric&&!ascRoomTurn33618.state()?.turnHero);
+   await claim(room,hero);
+  }else await claim(room,hero);
+  await expect.poll(()=>read()).toMatchObject({health:5,actions:3});
+  report.armedLive=await read();
+  const armed=report.armed=hosted?await read(owner,saved()):report.armedLive;
+  expect(armed).toMatchObject({health:5,actions:3,charge:{encounter:activeEncounter},used:activeEncounter});
+  if(!hosted){
+   report.startLog=await owner.evaluate(()=>g.adventureLog.filter(line=>/Poisoned damage|Wardblade.*Last Ember/.test(line)));
+   expect(report.startLog).toContain('Sister Elara Dawnbringer suffers 1 Poisoned damage.');
+  }
+  const firstDamage=armed.base+3-(armed.enemy.armor-1)-1; // E075 reduces its first melee hit after Armor by one.
+  const secondDamage=armed.base-(armed.enemy.armor-1);
+  await basic();
+  const firstExpected={...armed,enemy:{...armed.enemy,hp:armed.enemy.hp-firstDamage},actions:2,charge:null};
+  if(hosted)await expect.poll(()=>read(owner,saved())).toMatchObject({enemy:firstExpected.enemy,actions:2});
+  else await expect.poll(()=>read()).toMatchObject({enemy:firstExpected.enemy,actions:2});
+  report.first=await read();
+  report.firstSaved=hosted?await read(owner,saved()):report.first;
+  expect(report.firstSaved).toEqual(firstExpected);
+  await reload(room,hosted?1:0);
+  await expect.poll(()=>read()).toEqual(firstExpected);
+  report.restored=await read();
+  await basic();
+  const expected={...firstExpected,enemy:{...firstExpected.enemy,hp:firstExpected.enemy.hp-secondDamage},actions:1};
+  await expect.poll(()=>read()).toEqual(expected);
+  report.second=await read();
+  if(hosted){
+   await expect.poll(()=>read(ally)).toEqual(expected);
+   expect(await read(owner,saved())).toEqual(expected);
+  }
+  report.damage={first:firstDamage,second:secondDamage,printedArmor:armed.enemy.armor};
+ }finally{
+  await info.attach('eq119-wardblade-paid-attack',{contentType:'application/json',body:JSON.stringify(report)});
+  await room.close();
+ }
 });

@@ -32,26 +32,37 @@ async function connect(room,hero){
  clients.push(c);return c;
 }
 
-for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp:2}])test(
- `H004-011 Q007 ordinary paid hosted Move ${accept?'accepts':'declines'} lethal Fire Bomb at ${hp} Health`,async t=>{
- const name=`H004-011-PAID-LETHAL-FIRE-MOVE-${accept?'ACCEPT':'DECLINE'}-${hp}`,victim='Lyra',caster='Vaelis',round=2;
+for(const {accept,hp,detached=false} of [
+ {accept:true,hp:2},{accept:true,hp:1},{accept:false,hp:2},{accept:true,hp:2,detached:true},
+])test(`H004-011 Q007 ordinary paid hosted Move ${accept?'accepts':'declines'} lethal Fire Bomb at ${hp} Health${
+ detached?' after the same Firestarter falls':''}`,async t=>{
+ const name=`H004-011-PAID-LETHAL-FIRE-MOVE-${accept?'ACCEPT':'DECLINE'}-${hp}${detached?'-DETACHED':''}`,victim='Lyra',caster='Vaelis',round=2;
  const launch='0,0',site='1,0',casterSite='2,0',commandId='auth-lyra-lethal-fire-paid-move';
  const rule=require(root+'/public/temporal-stasis-1061.js');
  const card={id:rule.cardId,uid:'paid-move-stasis-physical-copy',name:'Temporal Stasis',cost:2,speed:'Reaction',category:'Protection'};
  const seed=fixture('E014',{setup(g,source){
   g.partyHeroes=[victim,caster];g.round=1;g.phase='Enemy Phase';
   g.lyra={hp,maxHp:8,actions:0,x:0,y:0,conditions:[]};
-  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,actions:2,x:2,y:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,actions:detached?3:2,x:2,y:0,conditions:[],hand:[card],deck:[],discard:[]}};
   g.equipped.Vaelis={Accessory:[]};g.inventory.Vaelis=[];g.levels.Vaelis=1;g.xp.Vaelis=0;
   Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
   Object.assign(g.tiles[launch],{id:'L047',name:'Merchant Caravan',terrain:'Road',revealed:true,enemies:[]});
   Object.assign(g.tiles[site],{id:'L001',name:'Forest Path',terrain:'Forest',revealed:true});
   Object.assign(g.tiles[casterSite],{id:'L003',name:'Woodland Clearing',terrain:'Forest',revealed:true,enemies:[source]});
+  if(detached){
+   // A second printed member keeps the encounter open after the wounded Firestarter falls.
+   const encounter='q007-retained-fire',archer=copy(C.get('E002'));
+   source.hp=1;source.encounterToken=encounter;
+   Object.assign(archer,{enemyId:'E002',enemyUid1074:'surviving-e002',encounterToken:encounter,
+    conditions:[],enemyState1074:{}});
+   g.tiles[casterSite].enemies.push(archer);
+   g.activeEncounter320={id:'EN007',token:encounter,round:1,severity:7};
+  }
   const plan=W.A.actionPlan(W.context(g,source),{id:victim,key:site,hp:g.lyra.hp});
   assert.ok(plan.effects.some(effect=>effect.ability==='E014.FireBomb'&&effect.key===site&&effect.sourceUid===W.uid(g,source)));
   W.applyPlan(g,source,plan);
   g.round=round;g.phase='Hero Phase';
-  g.roomAuthority3300={version:'3.36.21',phase:'Hero Phase',round,turnHero:null,actions:{[victim]:0,[caster]:2},
+  g.roomAuthority3300={version:'3.36.21',phase:'Hero Phase',round,turnHero:null,actions:{[victim]:0,[caster]:detached?3:2},
    passed:{},started:{[caster]:true},startSeqByHero:{[caster]:1},activationSeq:1,seq:1};
  }});
  const disk=path.join(dir,name+'.json');
@@ -59,13 +70,33 @@ for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp
  const lyra=await connect(name,victim),vaelis=await connect(name,caster);
  for(const peer of [lyra,vaelis])await peer.wait(peer.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  const canonical=async()=>(await vaelis.canonical()).data.game;
+ const initial=await canonical(),source=initial.tiles[casterSite].enemies[0];
+ const fire=W.state(initial).pieces.find(piece=>piece.ability==='E014.FireBomb');
+ assert.equal(fire.sourceUid,W.uid(initial,source));
+ assert.ok(source.roomEnemyId3301);
+ if(detached){
+  assert.equal((await vaelis.rpc('TURN_COMMAND','CLAIM_TURN',{round})).type,'TURN_COMMAND_ACK');
+  const paidAttack=await vaelis.rpc('TURN_COMMAND','ADJUST_ACTIONS',{round,delta:-1,reason:'attack',combatPending33621:true});
+  assert.equal(paidAttack.type,'TURN_COMMAND_ACK',paidAttack.data.reason);
+  const defeated=await vaelis.rpc('COMBAT_COMMAND',null,{round,id:'defeat-the-exact-firestarter',
+   changes:[{enemyId:source.roomEnemyId3301,hpDelta:-1,remove:true}],enemyEvents1074:[{
+    enemyId:source.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:source.enemyState1074||{},
+    attack:{attackerId:caster,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId:'paid-firestarter-hit'},
+   }]});
+  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+  const afterDefeat=await canonical();
+  assert.equal(W.find(afterDefeat,source.roomEnemyId3301),null);
+  assert.equal(W.find(afterDefeat,fire.sourceUid),null);
+  assert.deepEqual(W.state(afterDefeat).pieces.find(piece=>piece.id===fire.id),fire);
+  assert.deepEqual(afterDefeat.tiles[casterSite].enemies.map(W.enemyId),['E002']);
+  assert.equal(S.body(afterDefeat,caster).actions,2);
+  assert.equal((await vaelis.rpc('TURN_COMMAND','PASS',{round})).type,'TURN_COMMAND_ACK');
+ }
  const claimed=await lyra.rpc('TURN_COMMAND','CLAIM_TURN',{round});
  assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
- const before=await canonical(),source=before.tiles[casterSite].enemies[0];
- const fire=W.state(before).pieces.find(piece=>piece.ability==='E014.FireBomb');
+ const before=await canonical();
  assert.equal(fire.key,site);
- assert.equal(fire.sourceUid,W.uid(before,source));
- assert.ok(source.roomEnemyId3301);
+ assert.ok(W.state(before).pieces.some(piece=>piece.id===fire.id));
  assert.equal(W.openRevealedConnection(before,launch,site),true);
  assert.equal(W.openRevealedConnection(before,site,casterSite),true);
  assert.equal(W.key(S.position(before,victim)),launch);
@@ -75,7 +106,12 @@ for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp
  const atDestination=copy(before);
  Object.assign(S.position(atDestination,victim),{x:1,y:0});
  assert.deepEqual(rule.option(atDestination,victim),{target:victim,cardUid:card.uid,origin:casterSite,from:site,cost:2,draw:false});
- W.heroMoved(atDestination,victim,launch);
+ const entryDamage=[];
+ W.heroMoved(atDestination,victim,launch,{damageHero(target,amount,ability,options){
+  entryDamage.push({target,amount,ability,type:options.damageType,sourceUid:options.enemyEffect1061.sourceUid});
+  return S.heroDamage(atDestination,target,amount,options);
+ }});
+ assert.deepEqual(entryDamage,[{target:victim,amount:2,ability:'E014.FireBomb',type:'Fire',sourceUid:fire.sourceUid}]);
  assert.equal(S.body(atDestination,victim).hp,0,'This persisted marker is genuinely lethal after its entry hooks.');
  const paid=await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{round,delta:-1,reason:'move'});
  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
@@ -93,7 +129,7 @@ for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp
  const game=await canonical(),stored=JSON.parse(fs.readFileSync(disk,'utf8')).state.game;
  const view=g=>({hero:W.key(S.position(g,victim)),hp:S.body(g,victim).hp,actions:S.body(g,victim).actions,
   turn:g.roomAuthority3300?.turnHero,vaelis:S.body(g,caster).actions,card:S.body(g,caster).hand.map(row=>row.uid),
-  recipient:g.tiles[casterSite].enemies[0].heroDamageRecipients1061??null,fireStillPresent:W.state(g).pieces.some(piece=>piece.id===fire.id)});
+  recipient:W.find(g,source.roomEnemyId3301)?.en?.heroDamageRecipients1061??null,fireStillPresent:W.state(g).pieces.some(piece=>piece.id===fire.id)});
  const observed={first:first.type,fire:fire.id,sourceUid:fire.sourceUid,sourceRoomId:source.roomEnemyId3301,
   routes:[launch,site,casterSite],paid:paid.type,before:view(prepaid),after:view(game),saved:view(stored),
   vaelisMessages:vaelis.messages.slice(vaelisAt).map(message=>message.type)};
@@ -140,7 +176,11 @@ for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp
  assert.equal(done.type,'TEMPORAL_STASIS_HERO_CLAIM_ACK1061',done.data.reason);
  assert.equal(done.data.accepted,accept);
  await resumedLyra.wait(movedAt,m=>m.type==='HERO_COMMAND_ACK'&&m.data?.id===commandId);
- const saved=readDisk(),received=hp-Number(accept),receipt=received>0?{round,heroes:[victim]}:null;
+ const saved=readDisk(),received=hp-Number(accept),receipt=received>0&&!detached?{round,heroes:[victim]}:null;
+ if(detached){
+  assert.equal(W.find(saved,fire.sourceUid),null);
+  assert.equal(saved.tiles[casterSite].enemies[0].heroDamageRecipients1061,undefined);
+ }
  const after={hero:accept?'9999,9999':site,hp:Number(accept),actions:accept?0:2,turn:null,
   vaelis:accept?0:2,card:accept?[]:[card.uid],recipient:receipt,fireStillPresent:true};
  assert.deepEqual(view(saved),after);
@@ -149,7 +189,7 @@ for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp
  assert.deepEqual(S.body(saved,caster).discard.map(row=>row.uid),accept?[card.uid]:[]);
  assert.equal(S.body(saved,victim)[rule.field]?.from,accept?site:undefined);
  assert.equal(S.body(saved,victim)[rule.field]?.draw,accept?false:undefined);
- if(accept){
+ if(accept&&!detached){
   const future=copy(saved);
   assert.deepEqual(rule.returnAtStart(future,caster,'actual-following-vaelis-turn-token'),
    [{target:victim,from:site,draw:false}]);
@@ -161,6 +201,36 @@ for(const {accept,hp} of [{accept:true,hp:2},{accept:true,hp:1},{accept:false,hp
  assert.equal(repeated.data.duplicate,true);
  const again=await joinAgain(resumedLyra);
  assert.deepEqual(view((await again.canonical()).data.game),after);
- t.diagnostic(JSON.stringify({answer:accept,fire:fire.id,source:source.roomEnemyId3301,held:ask,after,
-  returnSite:S.body(saved,victim)[rule.field]?.from??null,rejoin:true,rollback:hp===2&&accept}));
+ let returned=null;
+ if(detached){
+  // The all-passed room produces a real Round resolution request while Lyra is absent.
+  const choices=await Promise.race([resumedVaelis,again].map(async peer=>({peer,job:(await peer.wait(0,m=>m.type==='ROUND_RESOLVE')).data})));
+  const {peer,job}=choices,state=(await peer.canonical()).data;
+  assert.equal(state.game.lyra[rule.field]?.from,site);
+  // Submit the test phase worker's next-Round snapshot through its authenticated job.
+  Object.assign(state.game,{round:round+1,phase:'Hero Phase',passedHeroes32521:{}});
+  const phase=await peer.wait(peer.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+  assert.equal(phase.type,'ROUND_RESOLVE_ACK',phase.data.reason);
+  const absent=(await again.canonical()).data.game;
+  assert.equal(absent.lyra[rule.field]?.from,site);
+  const tooEarly=await again.rpc('TURN_COMMAND','CLAIM_TURN',{round:round+1});
+  assert.match(tooEarly.data.reason,/off the battlefield/);
+  const returnedTurn=await resumedVaelis.rpc('TURN_COMMAND','CLAIM_TURN',{round:round+1});
+  assert.equal(returnedTurn.type,'TURN_COMMAND_ACK',returnedTurn.data.reason);
+  returned=(await again.canonical()).data.game;
+  assert.equal(returned.lyra[rule.field],undefined);
+  assert.deepEqual([W.key(S.position(returned,victim)),returned.lyra.hp],[site,1]);
+  const persisted=readDisk(),afterReturn=await joinAgain(again),reloaded=(await afterReturn.canonical()).data.game;
+  for(const state of [persisted,reloaded]){
+   assert.equal(state.lyra[rule.field],undefined);
+   assert.deepEqual([W.key(S.position(state,victim)),state.lyra.hp],[site,1]);
+   // With an empty deck Vaelis's regular turn draw recycles the sole played card.
+   assert.deepEqual(S.body(state,caster).hand.map(row=>row.uid),[card.uid]);
+   assert.deepEqual(S.body(state,caster).discard,[]);
+  }
+ }
+ t.diagnostic(JSON.stringify({answer:accept,fire:fire.id,source:source.roomEnemyId3301,detached,entryDamage,held:ask,after,
+  returnSite:S.body(saved,victim)[rule.field]?.from??null,returned:returned&&{round:returned.round,key:W.key(S.position(returned,victim)),
+   hp:returned.lyra.hp,turn:returned.roomAuthority3300.turnHero,rejoin:true},rejoin:true,rollback:hp===2&&accept}));
 });

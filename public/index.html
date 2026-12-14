@@ -2199,9 +2199,11 @@ async function withBasicAttackTarget(hero,resolve){
  const options=basicAttackTargetOptions(hero),world=window.ascEnemyWorld1074;
  const rider=world?.dragonsteelLongsword(g,hero)?'dragonStrike':world?.recklessAssaultReady(g,hero)?'recklessAssault':
   world?.ascendantStrikeWeapon?.(g,hero)?'ascendantStrike':null;
- if(options.length<=1&&!rider)return resolveAttackFollowUp1061(hero,resolve);
+ const wardblade=window.ascCombat33621?.wardbladeBasicReady(hero);
+ if(options.length<=1&&!rider&&!wardblade)return resolveAttackFollowUp1061(hero,resolve);
  const target=options.length<=1?options[0]:await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
+ if(wardblade)return window.ascCombat33621.submitWardbladeBasic(hero,target.en);
  const choice=rider?await chooseBasicWeaponRider1061(hero,target.en,rider):undefined;
  if(choice===null)return false;
  selectedBasicAttackTarget={game:g,hero,enemy:target.en,...(choice?{[rider]:choice}:{})};
@@ -3482,7 +3484,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(window.ascStatus33627?.boneStatusPending?.()||legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascLocationQuestRules33627?.revealChoiceSite(g,controlledHero())||forgottenRemainsSite1061(controlledHero())||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||g?.scoutAheadDraw1061||g?.scoutAheadReveal1061||window.ascRoomScoutAheadRevealPending1061?.()||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(window.ascStatus33627?.boneStatusPending?.()||window.ascCombat33621?.wardbladeBasicPending()||legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascLocationQuestRules33627?.revealChoiceSite(g,controlledHero())||forgottenRemainsSite1061(controlledHero())||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||g?.scoutAheadDraw1061||g?.scoutAheadReveal1061||window.ascRoomScoutAheadRevealPending1061?.()||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q006PrisonPensRoute(g,origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -13390,7 +13392,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 (()=>{
  const V='3.30.3';
  let baseline3301=new Map(),combatSeq3301=0,cmd3301=0,flushLock3301=false,shieldChargeAttack3301=null;
- let lungingRubble3301=null;
+ let lungingRubble3301=null,wardbladeBasic3301=null;
  function remote3301(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function diag3301(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'COMBAT',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
  function condKey3301(v){try{return typeof v==='string'?v:JSON.stringify(v)}catch(_){return String(v)}}
@@ -13433,6 +13435,23 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const sendBefore3301=mpSend;
  function lungingRubblePending3301(){
    return lungingRubble3301?.room===mpRoom&&lungingRubble3301.socket===mpSocket&&remote3301();
+ }
+ function wardbladeBasicPending3301(){
+   return wardbladeBasic3301?.room===mpRoom&&wardbladeBasic3301.socket===mpSocket&&remote3301();
+ }
+ function wardbladeBasicReady3301(hero){
+   return remote3301()&&mpJoinReady&&hero===mpRole&&window.ascEnemyHeroAttack1074?.wardbladeBasic(g,hero);
+ }
+ function submitWardbladeBasic3301(hero,enemy){
+   if(!wardbladeBasicReady3301(hero)||wardbladeBasicPending3301()||!enemy?.roomEnemyId3301)return false;
+   const id=commandId3301();
+   const claim={targetId:enemy.roomEnemyId3301,hp:enemy.hp,actions:heroActionCount(hero),
+    activation:window.ascStatusRules33627.activationToken(g,hero)};
+   wardbladeBasic3301={id,room:mpRoom,socket:mpSocket};
+   mpSend('COMBAT_COMMAND',{id,hero,round:Number(g.round),reason:'wardblade-basic-attack',changes:[],
+    weaponAttack33621:{wardbladeBasic1061:claim},sourceHash1074:window.ascEnemyCatalog1074.source.sha256});
+   render();
+   return true;
  }
  function submitLungingRubble3301(claim,enemyEvents1074,weaponAttack33621,sourceHash1074){
    if(!remote3301()||lungingRubblePending3301()||mpRole!=='Lucien')return false;
@@ -13710,6 +13729,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(m?.room===mpRoom&&m.type==='COMBAT_STATE'){applyCombat3301(m.data,'combat-state');return}
    if(m?.room===mpRoom&&m.type==='COMBAT_COMMAND_ACK'){
      if(m.from==='SERVER'&&lungingRubble3301?.id===m.data?.id)lungingRubble3301=null;
+     if(m.from==='SERVER'&&wardbladeBasic3301?.id===m.data?.id){wardbladeBasic3301=null;render()}
      if(m.data?.combat)applyCombat3301(m.data.combat,'combat-ack');
      const request=shieldChargeAttack3301,receipt=m.data?.shieldCharge1061;
      if(request&&m.from==='SERVER'&&request.id===m.data?.id){
@@ -13721,6 +13741,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      return;
    }
    if(m?.room===mpRoom&&m.type==='COMBAT_COMMAND_REJECTED'){
+     if(m.from==='SERVER'&&wardbladeBasic3301?.id===m.data?.id){
+       wardbladeBasic3301=null;log(m.data.reason||'The Ashen Wardblade Attack was refused.');render();
+     }
      if(m.from==='SERVER'&&lungingRubble3301?.id===m.data?.id){
        lungingRubble3301=null;
        log(m.data.reason||'Lunging Strike was refused.');
@@ -13744,6 +13767,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  setTimeout(()=>{capture3301('boot');if(remote3301())sendBefore3301('REQUEST_COMBAT_STATE',{})},250);
  window.ascCombat33621={flush:flushCombat3301,rebase:capture3301,settleShieldChargeAttack:settleShieldCharge3301,
   lungingRubblePending:lungingRubblePending3301,submitLungingRubble:submitLungingRubble3301,
+  wardbladeBasicReady:wardbladeBasicReady3301,wardbladeBasicPending:wardbladeBasicPending3301,submitWardbladeBasic:submitWardbladeBasic3301,
   settleShieldChargePush:(cardUid,eventId,signal)=>settleShieldCharge3301(cardUid,eventId,signal,true)};
  window.ascendance3301=()=>({build:V,authority:'room-combat-ledger',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),combatSeq:combatSeq3301,baselineEnemies:baseline3301.size,pendingDiff:diff3301()});
  window.ASCENDANCE_BUILD=V;

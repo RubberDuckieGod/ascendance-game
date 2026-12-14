@@ -1,7 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,passive=false,focusTonic=false,stamina=false,tonicSupport=false,statuses=[],heartseed=false,hollowPressure=false,wardblade=false}={}){
+const EquipmentInstances=require('../public/equipment-instances-1061.js');
+function fixture({entry=false,prayer=false,passage=false,passive=false,focusTonic=false,stamina=false,tonicSupport=false,statuses=[],heartseed=false,hollowPressure=false,wardblade=false,wardbladeCombat=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
@@ -18,10 +19,19 @@ function fixture({entry=false,prayer=false,passage=false,passive=false,focusToni
   g.heroRuntimeStates.Elara.hp=6;
   g.equipped.Elara.Weapon='EQ119';
   g.equipmentDecks.Legendary=[];
-  g.inventory.Elara.push({key:'equipment:EQ119',kind:'equipment',id:'EQ119',qty:1});
   const enemy=require('../public/enemy-world-v1074.js').C.get('E001');
   g.tiles['0,0'].enemies=[{...clone(enemy),enemyId:'E001',enemyUid1074:'eq119-room-goblin',hp:enemy.hp,max:enemy.hp,conditions:[]}];
   g.activeEncounter320={id:'EN001',name:'Goblin Ambush',token:'eq119-poisoned-turn-witness',severity:3,origin:{x:0,y:0,hero:'Elara'}};
+  if(wardbladeCombat){
+   Object.assign(g.campaign,{currentQuest:'Q040',activeEvent:'WE014',questStatus:{Q040:'Available'},c4Blight:2,
+    history:[{quest:'Q036',event:'WE012',outcome:'Completed',day:1}]});
+   Object.assign(g.tiles['0,0'],{id:'L140',name:'Rotting Road',terrain:'Forest',traits:['Verdant Reach','Road','Blighted']});
+   const Catalog=require('../public/enemy-world-v1074.js').C;
+   g.tiles['0,0'].enemies=['E075','E073'].map(id=>{const row=Catalog.get(id);return {...row,enemyId:id,
+    enemyUid1074:'eq119-room-'+id,encounterToken:'eq119-verdant-thorned-ambush',hp:row.hp,max:row.hp,conditions:[]}});
+   g.activeEncounter320={id:'EN063',name:'Thorned Ambush',token:'eq119-verdant-thorned-ambush',
+    severity:5,origin:{x:0,y:0,hero:'Elara'}};
+  }
  }
  return g;
 }
@@ -66,7 +76,8 @@ test('EQ119 authenticated Poisoned loss keeps Last Ember until the wielder ends 
   allyStarted:!!g.roomAuthority3300?.started?.Aldric, wearerPassed:!!g.passedHeroes32521?.Elara,
   hp:g.heroRuntimeStates.Elara.hp,maxHp:g.heroRuntimeStates.Elara.maxHp,conditions:g.heroRuntimeStates.Elara.conditions,
   start:g.heroRuntimeStates.Elara.statusActivation33627?.start??null,end:g.heroRuntimeStates.Elara.statusActivation33627?.end??null,
-  weapon:g.equipped.Elara.Weapon,owned:g.inventory.Elara.filter(item=>item.id==='EQ119').map(item=>item.qty),
+  weapon:g.equipped.Elara.Weapon,owned:EquipmentInstances.equipmentCount(g,'Elara','EQ119'),
+  carried:g.inventory.Elara.filter(item=>item.id==='EQ119').map(item=>item.qty),
   reserve:g.equipmentDecks.Legendary.filter(id=>id==='EQ119').length,
   activeEncounter:Mechanics.encounter(g),charge:g.equipmentAutoHit33613?.lastEmber?.Elara??null,
   used:g.equipmentAutoHit33613?.encounterUsed?.[usedKey]??null,
@@ -88,7 +99,7 @@ test('EQ119 authenticated Poisoned loss keeps Last Ember until the wielder ends 
  try{
   const before=await inspect(wearer);stages.push(before);
   assert.equal(before.round,1);assert.equal(before.turn,null);assert.equal(before.hp,6);assert.equal(before.maxHp,10);
-  assert.deepEqual(before.conditions,['Poisoned']);assert.equal(before.weapon,'EQ119');assert.deepEqual(before.owned,[1]);
+  assert.deepEqual(before.conditions,['Poisoned']);assert.equal(before.weapon,'EQ119');assert.equal(before.owned,1);assert.deepEqual(before.carried,[]);
   assert.equal(before.reserve,0);assert.equal(before.charge,null);assert.equal(before.used,null);
   assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
   const armed=await inspect(wearer);stages.push(armed);
@@ -280,4 +291,82 @@ test('WE015 actual paid Focus Tonic is rolled once by the room and Heartseed pre
    assert.equal(tonicCount(joined.data.game),1);
   }finally{rejoined?.close();await stop(restart);await r.close()}
  }
+});
+
+test('EQ119 authenticated Ashen Wardblade Basic pays once and settles one Cinder Armor and the real Last Ember', {timeout:20000},async t=>{
+ const r=await room({wardblade:true,wardbladeCombat:true,claim:false,statuses:['Poisoned']});
+ const W=require('../public/enemy-world-v1074.js');
+ const hero='Elara',usedKey=hero+':EQ119:LastEmber',peers=[];
+ const read=async(peer=r.a)=>(await peer.canonical()).data.game;
+ const file=path.join(r.dir,r.name+'.json');
+ const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const warrior=g=>W.all(g).find(({en})=>W.enemyId(en)==='E075')?.en;
+ const summary=g=>({round:g.round,actions:g.roomAuthority3300.actions[hero],hp:g.heroRuntimeStates[hero].hp,
+  enemyId:warrior(g)?.roomEnemyId3301,enemyHp:warrior(g)?.hp,armor:warrior(g)?.armor,
+  charge:g.equipmentAutoHit33613?.lastEmber?.[hero]??null,used:g.equipmentAutoHit33613?.encounterUsed?.[usedKey]??null,
+  weapon:g.equipped[hero].Weapon,owned:EquipmentInstances.equipmentCount(g,hero,'EQ119'),
+  carried:g.inventory[hero].filter(row=>row.id==='EQ119').map(row=>row.qty),
+  stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ119').length});
+ let owner=r.a;
+ const claim=async()=>{const response=await owner.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(response.type,'TURN_COMMAND_ACK',response.data.reason)};
+ const make=async stage=>{
+  const game=await read(owner),target=warrior(game);
+  return {sourceHash1074:W.C.source.sha256,id:'EQ119-PAID-'+stage,changes:[],weaponAttack33621:{wardbladeBasic1061:{
+   targetId:target.roomEnemyId3301,hp:target.hp,activation:W.S.activationToken(game,hero),actions:game.roomAuthority3300.actions[hero]}}};
+ };
+ const submit=(command,peer=owner)=>peer.rpc('COMBAT_COMMAND','',command);
+ const rejoin=async()=>{
+  const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(owner.ws,'close');owner.close();await closed;
+  owner=await client(r.p,r.name,hero);peers.push(owner);
+  await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ };
+ try{
+  const before=summary(await read(owner));assert.deepEqual(before,{round:1,actions:0,hp:6,
+   enemyId:before.enemyId,enemyHp:17,armor:3,charge:null,used:null,weapon:'EQ119',owned:1,carried:[],stock:0});
+  await claim();
+  const armed=summary(await read(owner));assert.equal(armed.hp,5);assert.ok(armed.charge);
+  const firstCommand=await make(1);
+  const foreign=await submit({...firstCommand,id:'FOREIGN-EQ119'},r.b);
+  assert.equal(foreign.type,'COMBAT_COMMAND_REJECTED');
+  const forged=clone(firstCommand);
+  forged.id='EQ119-FORGED-ATTACK';
+  forged.weaponAttack33621.wardbladeBasic1061.lastEmber=3;
+  assert.equal((await submit(forged)).type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(summary(disk()),armed);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await submit(firstCommand);assert.equal(failed.type,'COMBAT_COMMAND_REJECTED',failed.data.reason);
+   assert.match(failed.data.reason,/Ashen Wardblade Attack could not be saved/);
+   assert.deepEqual(summary(await read(r.b)),armed);
+   assert.deepEqual(summary(disk()),armed);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const accepted=await submit(firstCommand);
+  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.wardbladeBasic1061,{lastEmber:3,armor:3,remainingArmor:2,
+   incoming:9,enemyId:armed.enemyId,damage:8,hpBefore:17,hpAfter:9});
+  const first=summary(await read(r.b)),firstExpected={...armed,enemyHp:9,actions:2,charge:null};
+  assert.deepEqual(first,firstExpected);
+  assert.deepEqual(summary(disk()),firstExpected);
+  assert.equal((await submit(firstCommand)).data.duplicate,true);
+  assert.equal((await submit({...firstCommand,id:'EQ119-STALE-NEW-ID'})).type,'COMBAT_COMMAND_REJECTED');
+  const canonicalPacket=await r.b.canonical(),staleState=clone(canonicalPacket.data);
+  staleState.game.equipmentAutoHit33613.lastEmber[hero]=clone(armed.charge);
+  const compatibilityAt=r.b.send('GAME_PATCH_3322',{baseRevision:canonicalPacket.revision,state:staleState});
+  const compatibility=await r.b.wait(compatibilityAt,m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
+  assert.deepEqual(summary(await read(r.b)),firstExpected,compatibility.type);
+
+  await rejoin();await claim();
+  const restored=summary(await read(owner));assert.deepEqual(restored,firstExpected);
+  const secondCommand=await make(2),secondReply=await submit(secondCommand);
+  assert.equal(secondReply.type,'COMBAT_COMMAND_ACK',secondReply.data.reason);
+  assert.deepEqual(secondReply.data.wardbladeBasic1061,{lastEmber:0,armor:3,remainingArmor:2,
+   incoming:6,enemyId:armed.enemyId,damage:6,hpBefore:9,hpAfter:3});
+  const second=summary(await read(r.b)),secondExpected={...firstExpected,enemyHp:3,actions:1};
+  assert.deepEqual(second,secondExpected);
+  assert.deepEqual(summary(disk()),secondExpected);
+  t.diagnostic(JSON.stringify({item:'EQ119',before,armed,first,restored,second,firstReceipt:accepted.data.wardbladeBasic1061,
+   secondReceipt:secondReply.data.wardbladeBasic1061,failedSaveRetained:true,staleRejected:true,duplicate:true}));
+ }catch(error){t.diagnostic(r.host.log());throw error}
+ finally{for(const peer of peers)peer.close();await r.close()}
 });
