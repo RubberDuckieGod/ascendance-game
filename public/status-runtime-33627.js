@@ -99,7 +99,7 @@ function boneStartCurrent(entry){
  return !state?.started?.[entry.hero]&&Number(state?.serial?.[entry.hero]||0)===entry.lastSerial;
 }
 function boneStartPending(){return boneStartCurrent(soloBoneStartChoice);}
-function boneStatusPending(){return boneStartPending()||boneEndPending();}
+function boneStatusPending(){return breakFreeStartPending()||boneStartPending()||boneEndPending();}
 function boneStartAnswer(answers,{status,damage,choices}){
  const answer=answers[status];
  if(!answer||answer.damage!==damage)return undefined;
@@ -150,14 +150,46 @@ function prepareBoneStart(game,hero,token,lastSerial){
   });
  return {waiting:true};
 }
+let soloBreakFreeStart=null;
+function breakFreeStartPending(){return boneStartCurrent(soloBreakFreeStart)&&soloBreakFreeStart.cardUid===undefined;}
+function breakFreeStartOptions(cards){return cards.map((card,index)=>({id:card.uid,
+ label:'Play Break Free — 1 Action'+(cards.length>1?` (copy ${index+1})`:'')}));}
+function prepareSoloBreakFreeStart(game,hero,lastSerial){
+ if(soloBreakFreeStart&&!boneStartCurrent(soloBreakFreeStart)){
+  soloBreakFreeStart.controller.abort();soloBreakFreeStart=null;
+ }
+ const picker=window.ascGameChoice,options=breakFreeStartOptions(window.ascHealingSummonsRules33627?.breakFreeStartCards(game,hero)||[]);
+ if(!picker||!options.length)return {};
+ if(soloBreakFreeStart)return {waiting:breakFreeStartPending(),cardUid:soloBreakFreeStart.cardUid};
+ const controller=new AbortController(),entry={game,hero,lastSerial,scope:scope(),quest:roomScope(game),controller};
+ soloBreakFreeStart=entry;
+ const monitor=setInterval(()=>{if(!boneStartCurrent(entry))controller.abort()},50);
+ void picker.choose({title:'Break Free',message:'Spend 1 Action to remove Stunned and continue Garruk’s turn?',
+  options,cancelLabel:'Skip Stunned turn',signal:controller.signal}).then(id=>{
+  if(boneStartCurrent(entry)&&!controller.signal.aborted)entry.cardUid=options.some(option=>option.id===id)?id:null;
+ }).catch(()=>{if(boneStartCurrent(entry))entry.cardUid=null}).finally(()=>{
+  clearInterval(monitor);
+  if(boneStartCurrent(entry))render();else if(soloBreakFreeStart===entry)soloBreakFreeStart=null;
+ });
+ return {waiting:true};
+}
+function deferStunnedDraw1061(hero){
+ const game=G(),unit=R.body(game,hero);
+ if(online()||hero!=='Garruk'||!R.has(unit,'Stunned'))return false;
+ unit.breakFreeDeferredDrawRound1061=game.round;
+ return true;
+}
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
  if(state.started[h]&&!extra)return null;
  const stasis=window.ascTemporalStasis1061;
  if(R.offBoard(b)&&h!==stasis?.hero)return null;
  const lastSerial=Number(state.serial[h]||0),token=`${scope()}:${h}:${lastSerial+1}`;
+ const breakFree=extra?{}:prepareSoloBreakFreeStart(gg,h,lastSerial);
+ if(breakFree.waiting)return breakFree;
  const bone=h==='Mordren'?{}:extra?{reaction:boneStatusChoice(gg,h)}:prepareBoneStart(gg,h,token,lastSerial);
  if(bone.waiting)return bone;
+ if(!extra&&soloBreakFreeStart?.hero===h)soloBreakFreeStart=null;
  state.serial[h]=lastSerial+1;state.tokens[h]=token;state.started[h]=true;delete state.ended[h];
  stasis?.returnAtStart(gg,h,token,{draw:target=>window.drawCardsForHero?.(target,1),log});
  if(h==='Aldric'){
@@ -178,8 +210,12 @@ function heroStart(h,{extra=false}={}){
  // Before the new Action grant, Mordren can spend a retained Action to protect an ally.
  const afterStatusDamage=!extra?(status,before,after)=>window.ascCloakVanish1061?.blockedPoisonedVanish(gg,h,status,before,after,log):undefined;
  const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,afterStatusDamage,
-  beforeStatusDamage:bone.reaction?.beforeStatusDamage,random:bone.random,onDefeat:()=>handleHeroZero(h)});
+  beforeStatusDamage:bone.reaction?.beforeStatusDamage,random:bone.random,breakFreeCardUid:breakFree.cardUid,onDefeat:()=>handleHeroZero(h)});
  out.actions=Math.max(0,out.actions-spent);b.actions=out.actions;logEvents(heroDisplayName(h),out);
+ if(!extra&&b.breakFreeDeferredDrawRound1061===gg.round){
+  delete b.breakFreeDeferredDrawRound1061;
+  if(out.alive&&!out.stunned)window.drawCardsForHero?.(h,2);
+ }
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
 }
@@ -261,7 +297,7 @@ function syncSolo(){
 }
 function beforeRoundEnd(){
  if(online()||G()?.phase!=='Hero Phase')return;
- if(boneStartPending()||partyHeroes().some(hero=>window.ascTwinfangFlurry1061?.pending(G(),hero)))return true;
+ if(breakFreeStartPending()||boneStartPending()||partyHeroes().some(hero=>window.ascTwinfangFlurry1061?.pending(G(),hero)))return true;
  const timeShiftWaiting=()=>partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner));
  if(timeShiftWaiting())return true;
  if(boneEndCurrent(soloBoneEndChoice)){
@@ -375,6 +411,14 @@ function install(){
     log(message.data?.reason||'The Bone Servant Reaction was rejected.');return;
    }
   }
+  if(message?.type==='GARRUK_BREAK_FREE_START_OFFER1061'&&message.from==='SERVER'&&message.room===mpRoom&&controlledHero()==='Garruk'){
+   const {requestId,command,options}=message.data||{};
+   if(!requestId||!command?.id||!Array.isArray(options)||!options.length)return;
+   offerStatusChoice(requestId,command.id,(picker,signal)=>picker.choose({title:'Break Free',
+    message:'Spend 1 Action to remove Stunned and continue Garruk’s turn?',options,cancelLabel:'Skip Stunned turn',signal}),
+   cardUid=>mpSend('TURN_COMMAND',{...command,breakFreeStart1061:{requestId,cardUid:options.some(option=>option.id===cardUid)?cardUid:null}}));
+   return;
+  }
   if(message?.type==='GARRUK_STATUS_OFFER1061'&&message.from==='SERVER'&&message.room===mpRoom&&controlledHero()==='Garruk'){
    const {requestId,source,command,extraTurnSource}=message.data||{};
    if(!requestId||!command?.id)return;
@@ -409,7 +453,7 @@ function install(){
  const pass0=window.passHero32521;
  window.passHero32521=function(){
   if(online())return pass0.apply(this,arguments);
-  if(boneStartPending())return false;
+  if(breakFreeStartPending()||boneStartPending())return false;
   const game=G(),hero=controlledHero(),shift=window.ascWandTimeShift1061;
   if(window.ascTwinfangFlurry1061?.pending(game,hero)||window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukRecklessMomentum1061?.pending(game,hero)||window.ascGarrukTitan1061?.pending(game,hero)||
      window.ascGarrukRampage1061?.current(game,hero)||partyHeroes().some(owner=>shift?.pending(game,owner)))return;
@@ -490,7 +534,7 @@ function install(){
  const conditionHtml=window.enemyConditionHtml;if(typeof conditionHtml==='function')window.enemyConditionHtml=function(list){return conditionHtml.call(this,(list||[]).map(R.name).filter(n=>typeof n==='string'))};
  syncSolo();
 }
-window.ascStatus33627={ready:()=>installed,rules:R,heroStart,heroEnd,boneStatusPending,boneEndPending,syncSolo,beforeRoundEnd,enemyStart,enemyEnd,deny,applyRoomMetadata};
+window.ascStatus33627={ready:()=>installed,rules:R,heroStart,heroEnd,boneStatusPending,boneEndPending,deferStunnedDraw1061,syncSolo,beforeRoundEnd,enemyStart,enemyEnd,deny,applyRoomMetadata};
 install();
 })();
 

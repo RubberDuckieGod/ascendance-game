@@ -34,8 +34,9 @@ function followTargets(g,card,ignoredEnemy){
  if(!current(g)||!followCard(card)||Hero.arcaneBallistaExhausted(g,hero))return [];
  const ballista=Hero.arcaneBallistaCopy(g,hero);
  const quickShot=card.id==='H005-002'?new Set(W.quickShotTargets1061(g,hero).map(({en})=>en)):null;
+ const rainSites=card.id==='H005-008'?new Set(W.rainOfArrowsSites1061(g,hero).map(({k})=>k)):null;
  return W.all(g).filter(target=>target.en!==ignoredEnemy&&
-  (quickShot?quickShot.has(target.en):rangeAt(g,target,followUps[card.id].range))&&
+  (quickShot?quickShot.has(target.en):rainSites?rainSites.has(target.key):rangeAt(g,target,followUps[card.id].range))&&
   (!ballista||Hero.arcaneBallistaPlan(g,hero,{card,tileKey:target.key})));
 }
 function eligibleFollowUps(g,ignoredEnemy){
@@ -95,24 +96,35 @@ function hit(g,plan,index,q,attack,incoming){
  if(!plan.defeated)return fail('Master’s Hunt cannot waive an Attack before its selected Enemy is Defeated.');
  const rule=followUps[plan.follow.id],target=W.find(g,q.enemy),first=plan.targets[0];
  const ricochet=rule.ricochet&&first;
+ const rain=plan.follow.id==='H005-008';
+ const rainTarget=rain&&W.find(g,attack.rainOfArrowsTarget1061);
  const legal=target&&(plan.follow.id==='H005-002'?W.quickShotTargets1061(g,hero).some(({en})=>en===target.en):
+  rain?rainTarget?.key===target.key&&attack.equipmentCardUid1061===plan.follow.uid&&
+   W.rainOfArrowsSites1061(g,hero).some(({k})=>k===target.key)&&
+   rainRecipient1061(g,rainTarget.en,attack)===target.en:
   rangeAt(g,target,ricochet?Infinity:rule.range));
+ const selected=rain?rainTarget?.en.roomEnemyId3301:q.enemy.roomEnemyId3301;
  if(!legal||(!ricochet&&attack.equipmentCard1061!==plan.follow.id)||
     (ricochet&&(plan.targets.length!==1||attack.equipmentCard1061!=='BASIC'||Number(first.damage)<=0||first.enemyId===q.enemy.roomEnemyId3301||
       W.B.distance(W.context(g,q.enemy),first.key,q.tileKey)>1))||
     !rule.area&&!rule.ricochet&&first||rule.area&&first&&first.key!==q.tileKey||
-    plan.targets.some(previous=>previous.enemyId===q.enemy.roomEnemyId3301))
+    plan.targets.some(previous=>previous.enemyId===selected))
   return fail('The waived Attack must use the printed targets of the selected held card.');
  if(!first&&rule.area){
-  const roster=W.all(g).filter(entry=>entry.key===target.key&&rangeAt(g,entry,rule.range));
+  const roster=W.all(g).filter(entry=>entry.key===target.key&&(rain||rangeAt(g,entry,rule.range)));
   if(roster.length!==plan.followIndices.length)return fail('The waived Attack must resolve exactly the Enemies in its selected Location.');
  }
  if(!first&&plan.follow.id==='H005-001')plan.draw=S.has(q.enemy,'Marked');
  return {};
 }
-function witness(plan,index,q,result){
+function rainRecipient1061(g,enemy,attack){
+ const guard=W.A.redirectTarget(W.context(g,enemy),attack).redirectUid;
+ return guard?W.find(g,guard)?.en:enemy;
+}
+function witness(plan,index,q,result,attack){
  if(index===plan.primary)plan.defeated=result.defeated&&q.enemy.roomEnemyId3301===plan.selectedEnemyId;
- else if(plan.followIndices.includes(index))plan.targets.push({enemyId:q.enemy.roomEnemyId3301,key:q.tileKey,damage:result.damage});
+ else if(plan.followIndices.includes(index))plan.targets.push({
+  enemyId:plan.follow.id==='H005-008'?attack.rainOfArrowsTarget1061:q.enemy.roomEnemyId3301,key:q.tileKey,damage:result.damage});
 }
 function discard(unit,card){
  const index=unit.hand.indexOf(card);
@@ -128,5 +140,5 @@ function settle(g,plan,draw){
  if(rowan.nextCardDiscount||rowan.leylineDiscount32517){rowan.nextCardDiscount=0;rowan.leylineDiscount32517=false}
  return {originalUid:plan.original.uid,followUid:plan.follow?.uid??null,defeated:plan.defeated,paid:plan.paid};
 }
-return {hero,id,cost,current,targets,followTargets,eligibleFollowUps,ricochetTargets,damage,begin,hit,witness,settle};
+return {hero,id,cost,rainRecipient1061,current,targets,followTargets,eligibleFollowUps,ricochetTargets,damage,begin,hit,witness,settle};
 });

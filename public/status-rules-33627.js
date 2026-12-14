@@ -7,11 +7,10 @@ const TEXT={
  Poisoned:'Suffer 1 damage at the start of your activation. Poisoned remains until removed.',
  Burning:'Suffer 1 damage at the end of your activation. Burning remains until removed.',
  Regenerating:'Recover 1 Health at the start of your activation, up to maximum Health. Regenerating remains until removed.',
- Stunned:'You cannot perform Actions or Reactions. Your activation ends immediately. Remove Stunned at the end of the affected activation.',
  Slowed:'Lose 1 Action during your activation, minimum 1 Action. Enemies have 1 less Movement.'
 };
 const definitions=typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628;
-for(const row of definitions.rows)if(!['Bleeding','Stunned','Slowed'].includes(row.Name))TEXT[row.Name]=row.Effect;
+for(const row of definitions.rows)if(!['Bleeding','Slowed'].includes(row.Name))TEXT[row.Name]=row.Effect;
 const name=c=>{const raw=typeof c==='string'?c:c?.name||definitions.byId[c?.id]?.Name,n=definitions.byId[raw]?.Name||raw;return n==='Stealthed'?'Stealth':n};
 const conditions=unit=>Array.isArray(unit?.conditions)?unit.conditions:[];
 const has=(unit,status)=>conditions(unit).some(c=>name(c)===name(status));
@@ -1181,6 +1180,17 @@ function heroStart(g,h,options={}){
  const renewal=(g.partyHeroes||[]).includes('Thorne')&&Number(body(g,'Thorne')?.hp)>0&&Number(g.levels?.Thorne||1)>=2&&p&&thorn&&p.x===thorn.x&&p.y===thorn.y&&b?.natureRenewalRound33627!==g.round&&g.heroAbilityRuntime3362?.round?.[stamp]!==g.round;
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
+ if(h==='Garruk'&&out.alive&&out.stunned&&!out.duplicate&&typeof opts.breakFreeCardUid==='string'){
+  const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+  const payment=healing?.settleBreakFreeStart(g,h,opts.breakFreeCardUid);
+  if(payment){
+   out.stunned=false;
+   out.actions=result(b,{...opts,startActionDelta:b.statusActivation33627.startActionDelta}).actions-payment.cost;
+   out.breakFreeStart=payment;
+   const text='Break Free: Garruk spends 1 Action and removes Stunned.';
+   if(opts.log)opts.log(text);else (g.adventureLog??=[]).unshift(text);
+  }
+ }
  if(!out.duplicate&&b){
   if(h==='Aldric'){
    for(const who of g.partyHeroes||[])expire(body(g,who),'source',{source:'H001-020'});

@@ -91,3 +91,38 @@ test('Master’s Hunt gives a waived H005-002 Quick Shot only its open, visible 
  assert.equal(g.heroRuntimeStates.Rowan.actions,1);
  assert.deepEqual(g.heroRuntimeStates.Rowan.discard.map(card=>card.uid),['hunt','shot']);
 });
+
+test('Rain of Arrows uses one revealed open Location and its waived Attack includes Hidden Enemies',()=>{
+ const {g,claim,events,quarry,other}=fixture();
+ const rain=g.heroRuntimeStates.Rowan.hand[1];
+ Object.assign(rain,{id:'H005-008',cost:3});
+ const hidden={...other,roomEnemyId3301:'hidden',conditions:['Hidden']};
+ const closed={...other,roomEnemyId3301:'closed',conditions:[]};
+ const distant={...other,roomEnemyId3301:'distant',conditions:[]};
+ g.tiles['1,0'].enemies.push(hidden);
+ g.tiles['1,0'].edges.N={open:false};
+ g.tiles['1,0'].edges.S=1;
+ g.tiles['1,-1']={revealed:true,edges:{S:1},enemies:[closed]};
+ g.tiles['1,1']={revealed:false,edges:{N:1},enemies:[]};
+ g.tiles['3,0'].edges.E=1;
+ g.tiles['4,0']={revealed:true,edges:{W:1},enemies:[distant]};
+ assert.deepEqual(W.rainOfArrowsSites1061(g,'Rowan').map(({k,dist})=>[k,dist]),[['0,0',0],['1,0',1],['2,0',2],['3,0',3]]);
+ assert.deepEqual(Hunt.followTargets(g,rain,quarry).map(({en})=>en),[other,hidden]);
+ const rainAttack=target=>({...events[1].attack,equipmentCard1061:rain.id,equipmentCardUid1061:rain.uid,
+  rainOfArrowsTarget1061:target.roomEnemyId3301});
+ events[1].attack=rainAttack(other);
+ events.push({enemyId:hidden.roomEnemyId3301,attack:rainAttack(hidden)});
+ const plan=Hunt.begin(g,'Rowan',claim,events),primary={enemy:quarry,tileKey:'3,0'};
+ assert.deepEqual(Hunt.hit(g,plan,0,primary,events[0].attack,Hunt.damage(g,quarry)),{});
+ Hunt.witness(plan,0,primary,W.damageEnemy(g,quarry,Hunt.damage(g,quarry),events[0].attack));
+ assert.equal(plan.defeated,true);
+ assert.match(Hunt.hit(g,plan,1,{enemy:closed,tileKey:'1,-1'},rainAttack(closed),6).error,/printed targets/);
+ for(const [index,enemy] of [other,hidden].entries()){
+  const q={enemy,tileKey:'1,0'},attack=rainAttack(enemy);
+  assert.deepEqual(Hunt.hit(g,plan,index+1,q,attack,6),{});
+  Hunt.witness(plan,index+1,q,W.damageEnemy(g,enemy,6,attack),attack);
+ }
+ assert.equal(Hunt.settle(g,plan)?.followUid,rain.uid);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,1);
+ assert.deepEqual(g.heroRuntimeStates.Rowan.discard.map(card=>card.id),['H005-019','H005-008']);
+});

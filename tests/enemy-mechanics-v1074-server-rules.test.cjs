@@ -21217,6 +21217,137 @@ for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey
  assert.equal(W.find(durable,enemyId,false).key,sourceKey);
 });
 
+for(const lethal of [false,true])test(`Q051 one-Hero room pays the second and final Bell Lock with ${lethal?'a lethal':'an absorbed'} surge`,async()=>{
+ const hero='Malachar',key='0,0',lockId='L176#1',name='ENEMY1074-'+(++roomSerial);
+ const a=await connect(name,hero);
+ const game=fixture('E097',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{revealed:{L176:true},oneHeroObjectiveNeed:2},objectives:{
+    'L176#0':{loc:'L176',hp:0,max:2},[lockId]:{loc:'L176',hp:1,max:2}}}});
+  Object.assign(g.tiles[key],{id:'L176',name:'Sunken Bell Tower',revealed:true});
+  g.partyHeroes=[hero];g.activeHero=hero;g.levels[hero]=1;g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:'EQ004',Shield:'EQ079',Armor:'EQ093',Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:lethal?1:7,maxHp:7,actions:3,x:0,y:0,
+   conditions:lethal?[]:[{name:'Barrier',remaining:2}],hand:[],deck:[],discard:[]}};
+ }});
+ await a.wait(a.send('NEW_GAME_JOIN',{game}),m=>m.type==='PARTY_LOBBY');
+ await a.wait(a.send('LOBBY_READY',{ready:true}),m=>m.type==='PARTY_LOBBY'&&m.data.players.every(player=>player.ready));
+ await a.wait(a.send('START_ADVENTURE',{}),m=>m.type==='ADVENTURE_START');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const read=async()=>(await a.canonical()).data.game;
+ const before=await read(),enemyId=one(before).roomEnemyId3301;
+ assert.deepEqual(before.partyHeroes,[hero]);
+ assert.equal(W.q051FinalBellTarget(before,{tileKey:key,lockId:'L176#2'}),null);
+ assert.equal(W.q051FinalBellTarget(before,{tileKey:key,lockId})?.en.roomEnemyId3301,enemyId);
+ const command={id:'scaled-final-bell',tileKey:key,lockId},pay=()=>a.rpc('MECHANICS_COMMAND','Q051_FINAL_BELL_LOCK_1074',command);
+ const announced=a.messages.length,answer=await pay();
+ assert.equal(answer.type,'MECHANICS_COMMAND_ACK',answer.data.reason);
+ const after=await read(),unit=S.body(after,hero);
+ assert.deepEqual(Object.values(after.campaign.c56Quest.objectives).map(lock=>lock.hp),[0,0]);
+ assert.match(after.adventureLog.find(line=>line.includes('second Bell Lock surge')),new RegExp(`suffers ${Number(lethal)} Damage`));
+ assert.equal(W.q051FinalBellReceipt(after).commandId,command.id);
+ assert.equal((await pay()).data.duplicate,true);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(W.q051FinalBellReceipt(saved),W.q051FinalBellReceipt(after));
+ assert.deepEqual(S.body(saved,hero),unit);
+ if(lethal){
+  assert.deepEqual([unit.hp,unit.actions,after.campaign.heroFates[hero].status],[0,0,'Lost']);
+  assert.equal(W.state(after).pending.some(W.isQ051FinalBellAttack),false);
+  assert.equal(a.messages.slice(announced).some(m=>m.type==='ENEMY_ACTIVATION_PENDING1074'),false);
+  assert.equal(one(after).hp,26);
+ }else{
+  assert.deepEqual([unit.hp,unit.actions,S.conditions(unit).find(c=>S.name(c)==='Barrier').remaining],[7,2,1]);
+  const pending=(await a.wait(announced,m=>m.type==='ENEMY_ACTIVATION_PENDING1074')).data;
+  assert.equal(pending.enemyId,enemyId);
+  const job=(await a.wait(a.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+   m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+  assert.equal(W.paidQ051FinalBellAttack(job.state.game,W.find(job.state.game,enemyId).en,job.effect),true);
+  assert.deepEqual(S.body(job.state.game,hero).conditions,unit.conditions);
+ }
+});
+
+test('H011-015 Q051 final Bell Lock Steel Longsword Riposte spends Volatile Magic and saves its recoil',async()=>{
+ const hero='Malachar',key='0,0',finalId='L176#2';
+ const card={id:'H011-015',uid:'final-bell-volatile',name:'Volatile Magic',cost:1,speed:'Action',category:'Support'};
+ const {a,b,name}=await room('E097',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{revealed:{L176:true}},objectives:Object.fromEntries([0,1,2].map(index=>
+    [`L176#${index}`,{loc:'L176',hp:Number(index===2),max:2}]))}});
+  Object.assign(g.tiles[key],{id:'L176',name:'Bell Vault',revealed:true});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:'EQ004',Shield:'EQ079',Armor:'EQ093',Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:3,x:0,y:0,conditions:[{name:'Barrier',remaining:1}],hand:[card],deck:[],discard:[]}};
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'})).type,'TURN_COMMAND_ACK');
+ await resources(a,after=>{ const hand=after.cards[hero]; hand.discard.push(hand.hand.pop()); });
+ const announced=a.messages.length;
+ const pay=await a.rpc('MECHANICS_COMMAND','Q051_FINAL_BELL_LOCK_1074',{id:'volatile-final-bell',tileKey:key,lockId:finalId});
+ assert.equal(pay.type,'MECHANICS_COMMAND_ACK',pay.data.reason);
+ const pending=(await a.wait(announced,m=>m.type==='ENEMY_ACTIVATION_PENDING1074')).data;
+ const job=(await a.wait(a.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId:pending.enemyId,sourceHash1074:C.source.sha256}),
+  m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.equal(job.effect.sourceId,'Q051');assert.equal(W.enemyId(one(job.state.game)),'E097');
+ const game=job.state.game,unit=S.body(game,hero),enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ assert.deepEqual([unit.hp,unit.actions,unit.nextAttackBonus,unit.discard[0]?.uid],[7,1,3,card.uid]);
+ assert.equal(game.campaign.c56Quest.objectives[finalId].hp,0);
+ const serial=Number(enemy.enemyState1074?.activationSerial||0)+1;
+ const activationToken=`${W.phaseToken(game)}:${W.uid(game,enemy)}:${serial}`;
+ const previousActivation=enemy.enemyState1074?.activationToken;
+ enemy.enemyState1074={...enemy.enemyState1074,activationToken};
+ // A one on the 1d6 and the equipped +8 Armor leave the ordinary Attack minimum of 1. The saved Barrier absorbs it.
+ const health=unit.hp;assert.equal(S.heroDamage(game,hero,Math.max(1,enemy.attack+1-8),{isAttack:true,meleeAttack:true}),0);
+ assert.equal(unit.hp,health);assert.equal(S.has(unit,'Barrier'),false);
+ const hit={hitId:activationToken+'/1',melee:true,enemyId,enemyKey:key,enemyHpBefore:enemy.hp,
+  beforeState:copy(enemy.enemyState1074),heroHpBefore:health,heroHpAfter:unit.hp,heroConditions:unit.conditions,enemyConditions:enemy.conditions};
+ const field=W.steelLongswordRiposteField;
+ const choose=(id,detail=hit)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.token,sourceUid:enemyId,
+  targetId:hero,sourceHash1074:C.source.sha256,[field]:detail}),m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ const forged=await choose('wrong-volatile-bell-hit',{...hit,heroHpAfter:health-1});
+ assert.equal(forged.type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await choose('extra-final-bell-hit',{...hit,hitId:activationToken+'/2'})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await choose('advanced-final-bell-serial',{...hit,beforeState:{...hit.beforeState,activationSerial:serial}})).type,'ENEMY_CHOICE_REJECTED1074');
+ const approved=await choose('blocked-final-bell');
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ const ordinary=copy(game);S.expireVolatileMagic1061(ordinary,hero);
+ const control=W.steelLongswordRiposte(ordinary,hero,one(ordinary),hit,{immediate:true,finalBellEffect:job.effect});
+ // The browser removes the assigned effect from the queue before resolving the Attack.
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ const riposte=W.steelLongswordRiposte(game,hero,enemy,hit,{immediate:true,finalBellEffect:job.effect});
+ assert.deepEqual(riposte.receipt,approved.data.riposte);
+ assert.equal(riposte.receipt.damage,control.receipt.damage+3);
+ assert.deepEqual(riposte.receipt.volatileRecoil1061,{before:7,after:6});
+ assert.deepEqual((await choose('retry-same-final-bell')).data.riposte,riposte.receipt);
+ enemy.activatedRound=game.round;
+ if(previousActivation===undefined)delete enemy.enemyState1074.activationToken;
+ else enemy.enemyState1074.activationToken=previousActivation;
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ const finish=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,
+  sourceHash1074:C.source.sha256,state:job.state}),m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ const snapshot=target=>{const body=S.body(target,hero);return {health:body.hp,actions:body.actions,bonus:body.nextAttackBonus||0,
+  armed:body.volatileMagic1061?.bonus??null,serverCard:target.reinforcedVolatile1061?.cardUid??null,
+  discards:body.discard.map(item=>item.uid),enemyHP:one(target)?.hp,riposte:target[field]??null};};
+ const previous=snapshot(await read(b)),file=path.join(dir,name+'.json');
+ assert.equal(previous.armed,3);assert.equal(previous.health,7);
+ unit.hp=7;
+ assert.match((await finish()).data.reason,/approved final Bell Lock Riposte and Volatile Magic recoil/);
+ unit.hp=6;
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await finish()).data.reason,/could not be saved/);}finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(snapshot(await read(b)),previous);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),previous);
+ const result=await finish();assert.equal(result.type,'ENEMY_ACTIVATION_ACK1074',result.data.reason);
+ assert.equal((await finish()).data.duplicate,true);
+ const expected={...previous,health:6,bonus:0,armed:null,serverCard:null,enemyHP:riposte.receipt.hpAfter,riposte:riposte.receipt};
+ assert.deepEqual(snapshot(await read(b)),expected);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshot(await read(resumed)),expected);
+});
+
 for(const [quest,event,location,bossId,op,field,key] of [
  ['Q051','WE017','L176','E097','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
  ['Q063','WE021','L215','E115','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],
@@ -29310,4 +29441,249 @@ test('H005-002 hosted Quick Shot cannot pay on an authored Hidden Enemy sharing 
  assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[uid]);
  assert.equal(W.find(after,hidden.roomEnemyId3301,false).en.hp,hidden.hp);
  assert.equal(W.find(after,visible.roomEnemyId3301,false).en.hp,visible.hp-5);
+});
+
+test('H012-016 authenticated Break Free removes one exact Garruk Status and survives rollback, replay, and rejoin',async()=>{
+ const hero='Garruk',card={id:'H012-016',uid:'paid-break-free',name:'Break Free',cost:1,speed:'Action',category:'Utility'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;
+  g.inventory[hero]=[];g.equipped[hero]={Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:12,x:0,y:0,actions:3,conditions:['Rooted','Weakened','Burning','Inspired'],hand:[card],deck:[],discard:[]}};
+  g.conditions=['Weakened'];
+ }});
+ const file=path.join(dir,name+'.json'),read=async client=>(await client.canonical()).data.game;
+ const view=g=>{
+  const unit=S.body(g,hero);
+  return {hp:unit.hp,actions:unit.actions,conditions:unit.conditions.map(S.name),allyConditions:g.conditions.map(S.name),
+   hand:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid)};
+ };
+ const before=view(await read(a));
+ const args={id:'real-break-free',cardId:card.id,cardUid:card.uid,condition:'Weakened'};
+ const play=(client,extra={})=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,...extra});
+ assert.equal((await play(b,{id:'impersonation',hero})).type,'MECHANICS_COMMAND_REJECTED');
+ for(const extra of [{condition:null},{condition:'Burning'},{targetHero:'Aldric'},{cardUid:'false-copy'}])
+  assert.equal((await play(a,{...extra,id:`rejected-${++commandSerial}`})).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await play(a);assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Break Free could not be saved/);
+  assert.deepEqual(view(await read(b)),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await play(a);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.cardUid,card.uid);assert.equal(accepted.data.result.cost,1);
+ assert.equal(accepted.data.result.removed,'Weakened');
+ const after={...before,actions:before.actions-1,conditions:before.conditions.filter(status=>status!=='Weakened'),hand:[],discard:[card.uid]};
+ assert.deepEqual(view(await read(b)),after);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ assert.equal((await play(a)).data.duplicate,true);
+ assert.equal((await play(a,{id:'spent-copy',condition:'Rooted'})).type,'MECHANICS_COMMAND_REJECTED');
+ const rejoin=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const joined=await connect(name,hero);
+ await joined.wait(joined.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view(await read(joined)),after);
+});
+
+for(const mode of ['paid','empty','waived','leyline','armor-floor'])test(`H005-008 Rain of Arrows authoritatively settles one ${mode} Location and exact physical custody`,async()=>{
+ const hero='Rowan',waived=mode==='waived',empty=mode==='empty',leyline=mode==='leyline',floor=mode==='armor-floor';
+ const hunt={id:'H005-019',uid:'hunt-opener',category:'Signature',speed:'Action',cost:2};
+ const rain={id:'H005-008',uid:'exact-rain',category:'Attack',speed:'Action',cost:3,range:'Within 3 Connections'};
+ const other={id:'H005-004',uid:'keep-volley',category:'Attack',speed:'Action',cost:2};
+ const huntRules=require('../public/masters-hunt-rules-1061.js'),gear=require('../public/enemy-hero-attack-v1074.js');
+ const {a:owner,b:peer}=await room('E001',{owner:hero,enemy:{hp:1},setup(g,quarry){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],deck:[],hand:waived?[hunt,rain,other]:[rain,other],discard:[],
+    ...(leyline?{leylineDiscount32517:true,nextCardDiscount:1}:{})}};
+  g.equipped[hero]={Weapon:'EQ045',Accessory:[]};g.inventory[hero]=[];
+  const enemy=(name,armor,conditions=[])=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:15,max:15,armor,conditions});
+  g.tiles['0,0'].enemies=[enemy('untouched',0)];
+  g.tiles['1,0'].edges.N={open:false};
+  g.tiles['1,-1']={id:'L001',name:'Closed',revealed:true,edges:{S:1},enemies:[enemy('closed',0)]};
+  g.tiles['2,0'].enemies=[enemy('visible',floor?6:0),enemy('hidden',2,['Hidden'])];
+  if(waived){
+   Object.assign(quarry,{conditions:['Marked'],markedUntilRound:1});
+   g.tiles['2,0'].edges.E=1;
+   g.tiles['3,0']={id:'L001',name:'Quarry',revealed:true,edges:{W:1},enemies:[quarry]};
+  }
+ }});
+ if(leyline)assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'prior-action'})).type,'TURN_COMMAND_ACK');
+ const read=async client=>(await client.canonical()).data.game;
+ const game=await read(owner),quarry=game.tiles['3,0']?.enemies[0],sites=empty?'1,0':'2,0';
+ const selected=game.tiles[sites].enemies;
+ const enemyProof=(card,target,value,eventId,tag={})=>({enemyId:target.roomEnemyId3301,incoming:value,
+  beforeState:target.enemyState1074||{},afterDamage:Math.min(target.hp,value),attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   weaponAttack:false,ranged:true,melee:false,damageType:'Physical',eventId,equipmentCard1061:card.id,...tag}});
+ const follow=selected.map(target=>enemyProof(rain,target,Math.max(1,gear.preview(game,hero,{key:sites}).attackValue+1-target.armor),
+  `rain-${target.name}`,{equipmentCardUid1061:rain.uid,rainOfArrowsTarget1061:target.roomEnemyId3301,...(waived?{mastersHunt1061:rain.uid}:{})}));
+ const events=waived?[enemyProof(hunt,quarry,huntRules.damage(game,quarry),'rain-hunt-opener',{mastersHunt1061:hunt.uid}),...follow]:follow;
+ const weaponAttack33621=waived?{mastersHunt1061:{originalUid:hunt.uid,followUid:rain.uid,selectedEnemyId:quarry.roomEnemyId3301}}:
+  {rainOfArrows1061:{cardUid:rain.uid,locationKey:sites,targets:selected.map(enemy=>enemy.roomEnemyId3301)}};
+ const changes=events.map(event=>({enemyId:event.enemyId,hpDelta:-event.afterDamage,...(waived&&event===events[0]?{remove:true}:{})}));
+ const packet={weaponAttack33621,enemyEvents1074:events,changes};
+ const send=(id,data=packet)=>owner.rpc('COMBAT_COMMAND','',{...data,id});
+ if(!waived){
+  const wrong=copy(packet);wrong.weaponAttack33621.rainOfArrows1061.cardUid=other.uid;
+  assert.equal((await send('rain-wrong-copy',wrong)).type,'COMBAT_COMMAND_REJECTED');
+  const closed=copy(packet);closed.weaponAttack33621.rainOfArrows1061.locationKey='1,-1';
+  assert.equal((await send('rain-closed',closed)).type,'COMBAT_COMMAND_REJECTED');
+ }
+ if(!empty){
+  const omit=copy(packet);omit.enemyEvents1074.pop();omit.changes.pop();
+  assert.equal((await send('rain-omitted-figure',omit)).type,'COMBAT_COMMAND_REJECTED');
+ }
+ if(floor){
+  const zero=copy(packet);
+  zero.enemyEvents1074[0].incoming=zero.enemyEvents1074[0].afterDamage=zero.changes[0].hpDelta=0;
+  assert.equal((await send('rain-no-armor-floor',zero)).type,'COMBAT_COMMAND_REJECTED');
+ }
+ const unchanged=await read(peer);
+ assert.equal(S.body(unchanged,hero).actions,leyline?2:3);
+ if(leyline)assert.equal(S.body(unchanged,hero).leylineDiscount32517,true);
+ assert.deepEqual(unchanged.tiles['2,0'].enemies.map(enemy=>enemy.hp),[15,15]);
+ const accepted=await send('rain-legal');
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ if(leyline)for(const client of [owner,peer]){
+  const settled=await client.wait(0,message=>message.type==='RESOURCE_STATE'&&message.data?.reason==='rain-of-arrows');
+  assert.equal(settled.data.rowanLeylineSpent1061,true);
+ }
+ assert.equal((await send('rain-legal')).data.duplicate,true);
+ for(const saved of [await read(owner),await read(peer)]){
+  const rowan=S.body(saved,hero);
+  assert.equal(rowan.actions,waived?1:0);
+  if(leyline){
+   assert.equal(rowan.leylineDiscount32517,false);
+   assert.equal(rowan.nextCardDiscount,0);
+  }
+  assert.deepEqual(rowan.hand.map(card=>card.uid),[other.uid]);
+  assert.deepEqual(rowan.discard.map(card=>card.uid),waived?[hunt.uid,rain.uid]:[rain.uid]);
+  assert.deepEqual(saved.tiles['2,0'].enemies.map(enemy=>enemy.hp),empty?[15,15]:[floor?14:9,11]);
+  assert.equal(saved.tiles['0,0'].enemies[0].hp,15);
+  assert.equal(saved.tiles['1,-1'].enemies[0].hp,15);
+  assert.equal(S.has(saved.tiles['2,0'].enemies[1],'Hidden'),true);
+ }
+});
+
+const breakFreeStartOfferType1061='GARRUK_BREAK_FREE_START_OFFER1061';
+async function breakFreeStartRoom1061(id,{slowed=false,held=true,burning=false}={}){
+ const hero='Garruk',cards=['start-break-free-one','start-break-free-two'].map(uid=>({
+  id:'H012-016',uid,name:'Break Free',cost:1,speed:'Action',category:'Utility',
+ }));
+ const draw=['start-draw-one','start-draw-two'].map(uid=>({id:'H012-001',uid,cost:1,speed:'Action',category:'Attack'}));
+ const room=await starterAttackRoom(id,g=>{
+  const conditionNames=['Stunned','Rooted','Poisoned',...(slowed?['Slowed']:[]),...(burning?['Burning']:[])];
+  const actor=S.body(g,hero);
+  Object.assign(actor,{actions:0,hp:8,conditions:conditionNames,hand:held?cards:[],deck:held?draw:[cards[0],...draw]});
+  Object.assign(g.roomAuthority3300,{turnHero:null,activationSeq:0,seq:0,started:{Garruk:false,Aldric:false},
+   startSeqByHero:{Garruk:0,Aldric:0},actions:{Garruk:0,Aldric:0}});
+ },hero);
+ const view=g=>{
+  const actor=S.body(g,hero),turn=g.roomAuthority3300;
+  return {hp:actor.hp,actions:actor.actions,conditions:actor.conditions.map(S.name),hand:actor.hand.map(card=>card.uid),
+   deck:actor.deck.map(card=>card.uid),discard:actor.discard.map(card=>card.uid),turnHero:turn.turnHero??null,
+   started:turn.started.Garruk,passed:!!g.passedHeroes32521?.Garruk};
+ };
+ return {...room,cards,draw,view};
+}
+
+for(const slowed of [false,true])test(`H012-016 authenticated start clears Stunned and spends one ${slowed?'Slowed':'usual'} Action`,async()=>{
+ const {a,b,name,file,cards,draw,view,canonical}=await breakFreeStartRoom1061(`BREAKFREE-${slowed?'SLOW':'YES'}`,{slowed});
+ const before=view(await canonical());
+ assert.deepEqual(before,{hp:8,actions:0,conditions:['Stunned','Rooted','Poisoned',...(slowed?['Slowed']:[])],
+  hand:cards.map(row=>row.uid),deck:draw.map(row=>row.uid),discard:[],turnHero:null,started:false,passed:false});
+ const claim={id:'break-free-start',op:'CLAIM_TURN',hero:'Garruk',round:1};
+ const offer=(await a.wait(a.send('TURN_COMMAND',claim),m=>m.type===breakFreeStartOfferType1061)).data;
+ assert.equal(typeof offer.requestId,'string');assert.deepEqual(offer.command,claim);
+ assert.deepEqual(offer.options.map(row=>row.cardUid??row.id),cards.map(row=>row.uid));
+ assert.deepEqual(view(await canonical()),before);
+ assert.equal(b.messages.some(m=>m.type===breakFreeStartOfferType1061),false);
+ const answer=(client,cardUid,requestId=offer.requestId,ambiguous={})=>client.rpc('TURN_COMMAND','CLAIM_TURN',{
+  ...claim,...ambiguous,breakFreeStart1061:{requestId,cardUid},
+ });
+ assert.equal((await answer(b,cards[1].uid)).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await answer(a,'not-held')).type,'TURN_COMMAND_REJECTED');
+ const stale=await a.wait(a.send('TURN_COMMAND',{...claim,breakFreeStart1061:{requestId:'stale-request',cardUid:cards[1].uid}}),
+  m=>m.type==='TURN_COMMAND_REJECTED'||m.type===breakFreeStartOfferType1061);
+ if(stale.type===breakFreeStartOfferType1061)assert.equal(stale.data.requestId,offer.requestId);
+ assert.deepEqual(view(await canonical()),before);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const returned=await connect(name,'Garruk');
+ await returned.wait(returned.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const repeat=(await returned.wait(returned.send('REQUEST_STATE',{}),m=>m.type===breakFreeStartOfferType1061)).data;
+ assert.deepEqual(repeat,offer);
+ assert.deepEqual(view(await canonical(returned)),before);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failure=await answer(returned,cards[1].uid);
+  assert.equal(failure.type,'TURN_COMMAND_REJECTED');assert.match(failure.data.reason,/could not be saved/);
+  assert.deepEqual(view(await canonical(b)),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await answer(returned,cards[1].uid);
+ assert.equal(accepted.type,'TURN_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.heroTurnStarted,true);
+ const after={hp:7,actions:slowed?1:2,conditions:['Rooted','Poisoned',...(slowed?['Slowed']:[])],
+  hand:[cards[0].uid,...draw.map(row=>row.uid)],deck:[],discard:[cards[1].uid],turnHero:'Garruk',started:true,passed:false};
+ assert.deepEqual(view(await canonical(b)),after);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ assert.equal((await answer(returned,cards[1].uid)).data.duplicate,true);
+ assert.deepEqual(view(await canonical(returned)),after);
+});
+
+for(const held of [false,true])test(`H012-016 authenticated Stunned start normally skips on ${held?'decline':'no held copy'}`,async()=>{
+ const {a,b,cards,view,canonical}=await breakFreeStartRoom1061(`BREAKFREE-${held?'SKIP':'EMPTY'}`,{held,burning:true});
+ const before=view(await canonical());
+ const claim={id:'break-free-skip',op:'CLAIM_TURN',hero:'Garruk',round:1};
+ let skipped;
+ if(held){
+  const offer=(await a.wait(a.send('TURN_COMMAND',claim),m=>m.type===breakFreeStartOfferType1061)).data;
+  assert.deepEqual(view(await canonical()),before);
+  skipped=await a.rpc('TURN_COMMAND','CLAIM_TURN',{...claim,breakFreeStart1061:{requestId:offer.requestId,cardUid:null}});
+ }else{
+  skipped=await a.rpc('TURN_COMMAND','CLAIM_TURN',claim);
+  assert.equal(a.messages.some(m=>m.type===breakFreeStartOfferType1061),false);
+ }
+ assert.equal(skipped.type,'TURN_COMMAND_ACK',skipped.data.reason);
+ assert.equal(skipped.data.heroTurnStarted,true);
+ const expected={...before,hp:6,conditions:['Rooted','Poisoned','Burning'],started:true,passed:true};
+ assert.deepEqual(view(await canonical(b)),expected);
+ if(held)assert.deepEqual(expected.hand,cards.map(card=>card.uid));
+});
+
+test('H012-016 authenticated Break Free resumes the same choice after an ally protects start-of-turn damage',async()=>{
+ const hero='Garruk',mordren='Mordren',Battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H012-016',uid:'break-free-after-bone',name:'Break Free',cost:1,speed:'Action',category:'Utility'};
+ const reaction={id:'H014-013',uid:'bone-protect-break-free',name:'Dead Interpose',cost:1,speed:'Reaction'};
+ const {a:owner,b:actor}=await room('E001',{owner:mordren,peer:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[mordren,hero];g.activeHero=mordren;g.levels[mordren]=2;g.levels[hero]=1;
+  g.equipped[mordren]={Accessory:[]};g.equipped[hero]={Accessory:[]};g.inventory[mordren]=[];g.inventory[hero]=[];
+  enemy.encounterToken='break-free-start-bone';g.activeEncounter320={id:'EN005',token:enemy.encounterToken};
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[reaction],discard:[]},
+   Garruk:{hp:1,maxHp:12,x:0,y:0,actions:0,conditions:['Stunned','Poisoned','Rooted'],
+    deck:['break-free-bone-draw-one','break-free-bone-draw-two'].map(uid=>({id:'H012-001',uid,cost:1,speed:'Action',category:'Attack'})),
+    hand:[card],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));
+ }});
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const command={id:'BONE-AND-BREAK-FREE',op:'CLAIM_TURN',hero,round:1};
+ const breakFree=(await actor.wait(actor.send('TURN_COMMAND',command),m=>m.type===breakFreeStartOfferType1061)).data;
+ const continuation={...command,breakFreeStart1061:{requestId:breakFree.requestId,cardUid:card.uid}};
+ const at=owner.messages.length;actor.send('TURN_COMMAND',continuation);
+ const bone=(await owner.wait(at,m=>m.type==='BONE_END_STATUS_OFFER1071')).data;
+ assert.equal(bone.victim,hero);assert.equal(bone.status,'Poisoned');
+ const resumeAt=actor.messages.length;
+ const chooseAt=owner.send('BONE_END_STATUS_CHOICE1071',{id:bone.id,optionId:bone.options[0].id});
+ assert.equal((await owner.wait(chooseAt,m=>m.type==='BONE_END_STATUS_CHOICE_ACK1071')).data.id,bone.id);
+ const resumed=(await actor.wait(resumeAt,m=>m.type==='BONE_END_STATUS_RESUME1071')).data.command;
+ assert.deepEqual(resumed,continuation);
+ const complete=await actor.rpc('TURN_COMMAND',resumed.op,resumed);
+ assert.equal(complete.type,'TURN_COMMAND_ACK',complete.data.reason);
+ const game=(await owner.canonical()).data.game,heroState=S.body(game,hero),mordrenState=S.body(game,mordren);
+ assert.deepEqual([heroState.actions,heroState.hp,heroState.conditions.map(S.name)],[2,1,['Poisoned','Rooted']]);
+ assert.deepEqual(heroState.hand.map(card=>card.uid),['break-free-bone-draw-one','break-free-bone-draw-two']);
+ assert.deepEqual(heroState.discard.map(card=>card.uid),[card.uid]);
+ assert.deepEqual(mordrenState.discard.map(card=>card.uid),[reaction.uid]);
+ assert.deepEqual(Battlefield.pieces(game),[]);
 });

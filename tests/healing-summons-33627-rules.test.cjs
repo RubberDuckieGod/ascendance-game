@@ -1947,3 +1947,61 @@ test('H010-010 Mechanical Trap triggers on forced entry and applies ordinary dir
  assert.equal(entry.mechanicalTrap[0].rooted,null);
  assert.equal(destination.enemies.includes(defeated),false);
 });
+
+test('H012-016 Break Free pays its physical card for exactly the selected current Status',()=>{
+ const g=game(),hero='Garruk',card={id:'H012-016',uid:'real-break-free',name:'Break Free',speed:'Action',cost:1,category:'Utility'};
+ g.partyHeroes.push(hero);g.activeHero=hero;
+ const actor=g.heroRuntimeStates[hero]={x:0,y:0,hp:8,actions:2,conditions:['Rooted',{name:'Weakened'},'Burning','Inspired'],
+  statusDurations33628:{Rooted:{source:'test-root'},Weakened:{source:'test-weakened'}},hand:[card],discard:[]};
+ const args={cardId:card.id,cardUid:card.uid};
+ const play=extra=>R.playCard(g,hero,{...args,...extra});
+ assert.deepEqual(R.breakFreeConditions(g),['Rooted','Weakened']);
+ const before=structuredClone(g);
+ for(const extra of [{},{condition:'Burning'},{condition:'Stunned'},{condition:'Rooted',targetHero:'Elara'},
+  {condition:'Rooted',cardUid:'another-copy'}])assert.ok(play(extra).error);
+ assert.deepEqual(g,before);
+ const accepted=play({condition:'Weakened'});
+ assert.deepEqual(accepted,{cardId:card.id,cardUid:card.uid,cost:1,removed:'Weakened',enemyEntries1074:[]});
+ assert.deepEqual(actor.conditions,['Rooted','Burning','Inspired']);
+ assert.deepEqual(actor.statusDurations33628,{Rooted:{source:'test-root'}});
+ assert.deepEqual([actor.hp,actor.actions,actor.hand,actor.discard],[8,1,[],[card]]);
+ assert.ok(play({condition:'Rooted'}).error);
+ actor.hand=[{...card,uid:'second-copy'}];
+ actor.conditions=['Burning','Inspired'];
+ const second={cardId:card.id,cardUid:'second-copy',condition:'Rooted'};
+ assert.deepEqual(R.breakFreeConditions(g),[]);
+ assert.match(R.playCard(g,hero,second).error,/current Status/);
+ actor.conditions=['Stunned','Rooted'];
+ assert.match(R.playCard(g,hero,{...second,condition:'Stunned'}).error,/Stunned.*cannot perform/);
+ actor.conditions=['Rooted'];actor.attackOnlyActions=1;
+ assert.match(R.playCard(g,hero,second).error,/needs 1 general Action/);
+ assert.deepEqual([actor.actions,actor.hand.length,actor.discard.length],[1,1,1]);
+ actor.attackOnlyActions=0;
+ assert.equal(R.playCard(g,hero,second).removed,'Rooted');
+ assert.deepEqual([actor.actions,actor.hand.length,actor.discard.length,actor.conditions],[0,0,2,[]]);
+});
+
+for(const mode of ['ordinary','slowed','action floor','decline','downed at start'])
+ test(`H012-016 Garruk’s Stunned start applies the normal Status and Action rules (${mode})`,()=>{
+  const S=require('../public/status-rules-33627.js'),g=game(),hero='Garruk';
+  const card={id:'H012-016',uid:'physical-start-break-free',name:'Break Free',speed:'Action',cost:1,category:'Utility'};
+  g.partyHeroes.push(hero);g.activeHero=hero;
+  const actor=g.heroRuntimeStates[hero]={x:0,y:0,hp:mode==='downed at start'?1:8,maxHp:12,actions:0,
+   conditions:['Stunned','Rooted','Poisoned',...(mode==='slowed'?['Slowed']:[])],hand:[card],discard:[]};
+  if(mode==='action floor')actor.encounterNextActionPenalty1070=6;
+  const valid=mode!=='decline'&&mode!=='downed at start';
+  assert.deepEqual(R.breakFreeStartCards(g,hero),[card]);
+  const token='normal-start-garruk',quote={token,breakFreeCardUid:mode==='decline'?null:card.uid};
+  const started=S.heroStart(g,hero,quote);
+  assert.equal(actor.hp,mode==='downed at start'?0:7);
+  assert.equal(started.stunned,!valid);
+  assert.equal(started.actions,mode==='ordinary'?2:mode==='slowed'?1:0);
+  assert.equal(S.has(actor,'Rooted'),true);
+  assert.deepEqual(actor.hand,valid?[]:[card]);
+  assert.deepEqual(actor.discard,valid?[card]:[]);
+  assert.equal(started.breakFreeStart?.cost,valid?1:undefined);
+  const replay=S.heroStart(g,hero,quote);
+  assert.equal(replay.duplicate,true);
+  assert.equal(actor.hp,mode==='downed at start'?0:7);
+  assert.deepEqual(actor.discard,valid?[card]:[]);
+ });

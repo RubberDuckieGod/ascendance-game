@@ -800,6 +800,15 @@ async function playChosenCard(card,h,choices){
   return result;
  }
  if(card.id==='H012-011')return send('PLAY_HEAL_SUMMON',args);
+ if(card.id==='H012-016'){
+  const blocked=globalThis.ascStatusRules33627.actionError(R.body(g,h));
+  if(blocked){log(blocked);return {error:blocked}}
+  const eligible=R.breakFreeConditions(g);
+  if(!eligible.length){const error='Break Free needs a Status it can remove from Garruk.';log(error);return {error}}
+  const condition=await choose(eligible,'Break Free: choose a Status to remove',status=>status,false,'Keep Card');
+  if(!condition)return {cancelled:true};
+  return send('PLAY_HEAL_SUMMON',{...args,condition});
+ }
  if(card.id==='H005-010'){
   const result=await send('PLAY_HEAL_SUMMON',args);
   if(!result?.error&&!result?.cancelled)await resolvePassives(h);
