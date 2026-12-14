@@ -33002,3 +33002,172 @@ for(const {startingActions,reinforced=false} of [{startingActions:3},{startingAc
  }
  t.diagnostic(JSON.stringify({cardUid:card.uid,targets,adjacent,startingActions,paid:2,damage:[primary,1,0,4],reinforced,hiddenKept:true,rollback:true,rejoined:true}));
 });
+
+for(const {xp,level,bonus,limit,priorPrevention=0} of [
+ {xp:0,level:1,bonus:2,limit:1},
+ {xp:900,level:4,bonus:3,limit:1},
+ {xp:900,level:4,bonus:3,limit:1,priorPrevention:1},
+ {xp:2000,level:6,bonus:3,limit:2},
+ {xp:2000,level:6,bonus:3,limit:2,priorPrevention:2},
+])test(`H011-002 authenticated Lightning Lance Overload uses its Level ${level} budget and paid physical copies${
+ priorPrevention?' with already used prevention':''}`,async t=>{
+ const hero='Malachar',cardId='H011-002',header='const EXTRA_CARDS=';
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8')
+  .split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(source.slice(header.length,-1))[hero].find(card=>card.id===cardId);
+ assert.equal(printed.copies,2);
+ const cards=Array.from({length:printed.copies},(_,index)=>({...printed,uid:`lightning-lance-copy-${index+1}`}));
+ const foe=(name,armor,conditions=[])=>({...copy(C.get('E001')),name,enemyId:'E001',enemyUid1074:name,
+  hp:30,max:30,armor,conditions,enemyState1074:{}});
+ const {a,b,name,file,canonical}=await starterAttackRoom(`LL-OVERLOAD-L${level}-DEF${priorPrevention}`,game=>{
+  game.xp[hero]=xp;game.levels[hero]=level;
+  game.equipped[hero]={Weapon:'EQ061',Armor:null,Accessory:[]};
+  S.body(game,hero).hand=cards;
+  for(let index=0;index<priorPrevention;index++)W.settleVolatileMagicRecoil1061(game,hero,S.body(game,hero),{});
+  game.roomAuthority3300.actions.Aldric=3;
+  game.tiles['0,0'].enemies=[foe('visible-armor',1),foe('wearing-protected',99,['Protected']),foe('hidden-lance-decoy',0,['Hidden'])];
+  game.tiles['2,0'].edges.W=false;
+  game.tiles['2,0'].enemies=[foe('blocked-lance-decoy',0)];
+ },hero);
+ let owner=a;
+ const read=() => canonical(owner);
+ const opening=await read(),hp=S.body(opening,hero).hp,round=opening.round;
+ const field='malacharOwnEffectDefense1061',defenseLimit=level>=5?2:Number(level>=2);
+ const firstRecoil=Number(priorPrevention>=defenseLimit),secondRecoil=Number(priorPrevention+1>=defenseLimit);
+ assert.equal(opening[field]?.used??0,priorPrevention);
+ assert.deepEqual(W.arcaneOverloadBudget1061(opening),{bonus,limit,remaining:limit,uses:[]});
+ const priorInferno=copy(opening);
+ W.state(priorInferno).receipts.infernoOverload1061={round,cardUid:'older-paid-inferno',commandId:'earlier-inferno'};
+ const inherited=W.arcaneOverloadBudget1061(priorInferno);
+ assert.equal(inherited.remaining,limit-1);
+ assert.deepEqual(inherited.uses,[{round,cardUid:'older-paid-inferno',commandId:'earlier-inferno',cardId:'H011-006'}]);
+ priorInferno.round++;
+ assert.deepEqual(W.arcaneOverloadBudget1061(priorInferno),{bonus,limit,remaining:limit,uses:[]});
+ const [visible,protectedFoe,hidden]=opening.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const disconnected=opening.tiles['2,0'].enemies[0].roomEnemyId3301;
+ const resolve=(id,state,card,enemyId)=> {
+  const enemy=W.find(state,enemyId,false).en,armor=W.effectiveEnemyArmor(state,enemy);
+  const minimum=W.malacharAttackMinimum1061(card.id),basis=6-armor;
+  const packet=damagePacket(state,Math.max(minimum,basis+bonus),{
+   attackerId:hero,attackerKind:'hero',isAttack:true,damageType:'Lightning',
+   equipmentCard1061:card.id,equipmentCardUid1061:card.uid,lightningLanceTarget1061:enemyId,
+   lightningLanceOverloadBasis1061:basis,deepQuiverDamage1061:{minimum,armor,withoutBonus:basis+bonus},
+  },enemyId);
+  packet.event.incoming=Math.max(minimum,basis);
+  return owner.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[packet.event],
+   weaponAttack33621:{lightningLanceOverload1061:{cardUid:card.uid,enemyId}}});
+ };
+ for(const [label,enemyId] of [['hidden',hidden],['blocked',disconnected]]){
+  const rejected=await resolve('lance-'+label,opening,cards[0],enemyId);
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/visible Enemy within three open connections/);
+ }
+ assert.deepEqual(await canonical(b),opening);
+ const command='first-lightning-lance-overload';
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const unsaved=await resolve(command,opening,cards[0],visible);
+  assert.equal(unsaved.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(unsaved.data.reason,/could not be saved/);
+  assert.deepEqual(await read(),opening);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const first=await resolve(command,opening,cards[0],visible);
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const firstReceipt={cardId,cardUid:cards[0].uid,enemyId:visible,commandId:command,round,bonus,actions:1,backlash:firstRecoil};
+ assert.deepEqual(first.data.lightningLanceOverload1061,firstReceipt);
+ assert.equal((await resolve(command,opening,cards[0],visible)).data.duplicate,true);
+ const view=game=>{
+  const caster=S.body(game,hero),foes=game.tiles['0,0'].enemies;
+  return {hp:caster.hp,actions:caster.actions,hand:caster.hand.map(card=>card.uid),discard:caster.discard.map(card=>card.uid),
+   budget:W.arcaneOverloadBudget1061(game),overloadRound:caster.overloadRound,prevention:game[field]?.used??0,
+   local:foes.map(enemy=>({hp:enemy.hp,hidden:S.has(enemy,'Hidden'),protected:S.has(enemy,'Protected')})),
+   outside:game.tiles['2,0'].enemies[0].hp};
+ };
+ const firstView=view(await canonical(b));
+ assert.deepEqual(firstView,{hp:hp-firstRecoil,actions:2,hand:[cards[1].uid],discard:[cards[0].uid],
+  prevention:Math.min(defenseLimit,priorPrevention+1),
+  budget:{bonus,limit,remaining:limit-1,uses:[firstReceipt]},overloadRound:round,
+  local:[{hp:25-bonus,hidden:false,protected:false},{hp:30,hidden:false,protected:true},{hp:30,hidden:true,protected:false}],outside:30});
+ const stale=(await b.canonical()).data;
+ delete stale.game.enemyRules1074.receipts.arcaneOverloadUses1061;
+ delete stale.game[field];
+ delete S.body(stale.game,hero).overloadRound;
+ assert.equal((await patch(b,stale)).type,'STATE');
+ assert.deepEqual(view(await canonical(b)),firstView);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const rejoined=await read();
+ assert.deepEqual(view(rejoined),firstView);
+ const secondId='second-lightning-lance-overload';
+ const second=await resolve(secondId,rejoined,cards[1],protectedFoe);
+ if(limit===1){
+  assert.equal(second.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(second.data.reason,/no Arcane Overload uses left/);
+  assert.deepEqual(view(await canonical(b)),firstView);
+ }else{
+  assert.equal(second.type,'COMBAT_COMMAND_ACK',second.data.reason);
+  const secondReceipt={cardId,cardUid:cards[1].uid,enemyId:protectedFoe,commandId:secondId,round,bonus,actions:2,backlash:secondRecoil};
+  assert.deepEqual(second.data.lightningLanceOverload1061,secondReceipt);
+  const final={...firstView,actions:0,hp:hp-firstRecoil-secondRecoil,hand:[],discard:cards.map(card=>card.uid),
+   prevention:Math.min(defenseLimit,priorPrevention+2),
+   budget:{bonus,limit,remaining:0,uses:[firstReceipt,secondReceipt]},local:firstView.local.map((row,index)=>
+    index===1?{...row,protected:false}:row)};
+  for(const game of [await canonical(b),JSON.parse(fs.readFileSync(file,'utf8')).state.game])
+   assert.deepEqual(view(game),final);
+ }
+ t.diagnostic(JSON.stringify({level,xp,bonus,limit,priorPrevention,first:firstReceipt,second:second.data.lightningLanceOverload1061??null,
+  rollback:true,duplicate:true,stalePatch:true,rejoin:true}));
+});
+
+
+test('Malachar printed own-effect defense uses the Hero timing priority and resets each Round',()=>{
+ const hero='Malachar',field='malacharOwnEffectDefense1061';
+ const own={ownEffectHero1061:hero,damageSource1061:'Volatile Magic'};
+ const game=fixture('E001',{setup(game){
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.levels[hero]=5;game.xp[hero]=1400;
+  game.heroRuntimeStates={[hero]:{hp:12,maxHp:12,conditions:[]}};
+  game.equipped[hero]={Armor:'EQ083',Accessory:['EQ140']};
+ }});
+ const caster=S.body(game,hero),round=game.round;
+ assert.equal(S.heroDamage(game,hero,0,own),0);
+ assert.equal(S.heroDamage(game,hero,1,{...own,unavoidable:true}),1);
+ assert.equal(S.heroDamage(game,hero,1,{...own,preventDamage:false}),1);
+ assert.equal(game[field],undefined);
+ assert.equal(S.heroDamage(game,hero,1,own),0);
+ assert.equal(S.heroDamage(game,hero,1,own),0);
+ assert.deepEqual([game[field].round,game[field].used,caster.hp],[round,2,10]);
+ assert.equal(caster.equipmentLoot33612?.['eq140:round'],undefined);
+ assert.equal(caster.armorDefense1061?.rounds.EQ083,undefined);
+ assert.equal(S.heroDamage(game,hero,1,own),0);
+ assert.equal(caster.equipmentLoot33612['eq140:round'],round);
+ assert.equal(caster.armorDefense1061?.rounds.EQ083,undefined);
+ assert.equal(S.heroDamage(game,hero,1,own),0);
+ assert.equal(caster.armorDefense1061.rounds.EQ083,round);
+ assert.equal(S.heroDamage(game,hero,1,own),1);
+ assert.equal(caster.hp,9);
+ const stale=copy(game);
+ delete stale[field];delete S.body(stale,hero).equipmentLoot33612;
+ S.preserveMalacharOwnEffectDefense1061(game,stale);
+ assert.deepEqual(stale[field],game[field]);
+ assert.equal(S.body(stale,hero).equipmentLoot33612['eq140:round'],round);
+ const nextRound=copy(game);nextRound.round++;
+ S.preserveMalacharOwnEffectDefense1061(game,nextRound);
+ assert.equal(nextRound[field],undefined);
+ nextRound.equipped[hero]={Armor:null,Accessory:[]};
+ assert.equal(S.heroDamage(nextRound,hero,1,{ownEffectHero1061:'Aldric'}),1);
+ assert.equal(S.heroDamage(nextRound,hero,1,{isAttack:true}),1);
+ assert.equal(nextRound[field],undefined);
+ assert.equal(S.heroDamage(nextRound,hero,2,own),1);
+ assert.deepEqual([nextRound[field].round,nextRound[field].used],[round+1,1]);
+ const boundary=copy(nextRound);
+ boundary.round++;boundary.xp[hero]=199;
+ assert.equal(S.heroDamage(boundary,hero,1,own),1);
+ boundary.xp[hero]=200;
+ assert.equal(S.heroDamage(boundary,hero,1,own),0);
+ assert.equal(S.heroDamage(boundary,hero,1,own),1);
+ assert.equal(boundary[field].used,1);
+});

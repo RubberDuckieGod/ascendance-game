@@ -25019,3 +25019,139 @@ for(const hosted of [false,true]){
   }finally{await room.close()}
  });
 }
+
+for(const hosted of [false,true])test(`H011-002 ${hosted?'hosted':'solo'} Master Arcane Overload uses two named Lightning Lance casts in one Round`,async({browser},info)=>{
+ const hero='Malachar',card='H011-002',near='Lance Overload: visible Raider',far='Lance Overload: Protected Raider';
+ const concealed='Lance Overload: Hidden Raider',blocked='Lance Overload: blocked Raider';
+ // Solo applies the printed Hasted grant as the turn opens; the hosted snapshot starts after that grant.
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:hosted?4:3,Aldric:3},
+  heroLevels:{[hero]:6},heroXp:{[hero]:2000},heroes:{[hero]:{hp:7,maxHp:7,conditions:['Hasted']}},
+  equipped:{[hero]:{Weapon:null,Armor:null,Accessory:[]}},cards:{[hero]:[card,card]},
+  tiles:{'2,0':{edges:{W:true,E:false}}},
+  enemies:[
+   {id:'E001',key:'1,0',patch:{name:near,hp:30,max:30,armor:1}},
+   {id:'E001',key:'2,0',patch:{name:far,hp:30,max:30,armor:99,conditions:['Protected']}},
+   {id:'E001',key:'0,0',patch:{name:concealed,hp:30,max:30,conditions:['Hidden']}},
+   {id:'E001',key:'3,0',patch:{name:blocked,hp:30,max:30}},
+  ]},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ const watch=async()=>{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(!hosted&&dialog.type()==='prompt'&&dialog.message()==='Name this save game:')return dialog.accept('Master Lightning Lance');
+   dialogs.push(dialog.message());return dialog.dismiss();
+  });
+  if(!hosted)await owner.evaluate(()=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.masterLanceHits=[];
+   world.damageEnemy=function(game,enemy,incoming,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId==='Malachar'&&attack.equipmentCard1061==='H011-002')
+     enemyAudit1074.masterLanceHits.push({enemyId:world.uid(game,enemy),incoming,damage:result.damage,damageType:attack.damageType});
+    return result;
+   };
+  });
+ };
+ await watch();
+ const view=(game=g)=>{
+  const world=ascEnemyWorld1074,caster=game.heroRuntimeStates.Malachar;
+  const copies=zone=>zone.filter(card=>card.id==='H011-002').map(card=>card.uid);
+  const targets=Object.fromEntries(world.all(game).filter(({en})=>en.name.startsWith('Lance Overload:')).map(({en})=>
+   [en.name,{id:en.roomEnemyId3301||en.enemyUid1074,hp:en.hp,armor:world.effectiveEnemyArmor(game,en),protected:world.S.has(en,'Protected')}]));
+  return {round:game.round,actions:caster.actions,health:caster.hp,hand:copies(caster.hand),discard:copies(caster.discard),
+   budget:world.arcaneOverloadBudget1061(game),prevention:game.malacharOwnEffectDefense1061??null,targets};
+ };
+ const read=page=>page.evaluate(view),hand=owner.locator('#runtimeHeroHand');
+ const hits=()=>owner.evaluate(()=>enemyAudit1074.masterLanceHits);
+ async function reloadSavedSolo(){
+  const downloaded=owner.waitForEvent('download');
+  await owner.evaluate(()=>saveGameFile());
+  const file=await downloaded,filePath=await file.path();
+  expect(file.suggestedFilename()).toBe('Master-Lightning-Lance.ascendance.json');
+  const saved=JSON.parse(fs.readFileSync(filePath,'utf8'));
+  expect(saved).toMatchObject({format:'ascendance-save',name:'Master Lightning Lance',room:null});
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
+  await observe(owner);
+  const chooser=owner.waitForEvent('filechooser');
+  await owner.evaluate(hero=>{
+   lobbySetMultiplayerControls('local','LOCALENEMIES1074',hero);lobbyClose();loadGameFile();
+  },hero);
+  await (await chooser).setFiles(filePath);
+  await expect(owner.locator('#syncStatus')).toContainText('Loaded · Master Lightning Lance');
+  return owner.evaluate(view,saved.state.game);
+ }
+ const targets=owner.getByRole('dialog',{name:'Lightning Lance: choose an Enemy',exact:true});
+ const overload=owner.getByRole('dialog',{name:'Lightning Lance: Arcane Overload',exact:true});
+ async function select(name){
+  await hand.getByRole('button',{name:'Lightning Lance · 2',exact:true}).first().click();
+  await expect(targets.getByRole('button',{name:near,exact:true})).toBeVisible();
+  await expect(targets.getByRole('button',{name:far,exact:true})).toBeVisible();
+  for(const invalid of [concealed,blocked])await expect(targets.getByRole('button',{name:invalid,exact:true})).toHaveCount(0);
+  await targets.getByRole('button',{name,exact:true}).click();
+ }
+ async function accepted(uid){
+  const command=await owner.evaluate(uid=>enemyAudit1074.commands.map(entry=>entry.message).find(message=>
+   message.type==='COMBAT_COMMAND'&&message.data.weaponAttack33621?.lightningLanceOverload1061?.cardUid===uid)?.data,uid);
+  expect(command).toBeTruthy();
+  await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id),command.id);
+  const receipt=await owner.evaluate(id=>enemyAudit1074.packets.find(packet=>
+   packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id).data.lightningLanceOverload1061,command.id);
+  expect(receipt).toMatchObject({cardUid:uid,bonus:3,actions:2,backlash:0});
+  return {command,receipt};
+ }
+ try{
+  const before=await read(owner),[firstUid,secondUid]=before.hand,base=await owner.evaluate(hero=>extraAttack(hero),hero);
+  expect(before).toMatchObject({actions:4,health:7,budget:{bonus:3,limit:2,remaining:2,uses:[]},prevention:null,
+   hand:[expect.any(String),expect.any(String)],discard:[]});
+  expect(firstUid).not.toBe(secondUid);
+  await select(near);
+  await expect(overload.getByText(/Give this Attack \+3 Attack/)).toBeVisible();
+  await overload.getByRole('button',{name:'Keep Card',exact:true}).click();
+  expect(await read(owner)).toEqual(before);
+  await select(near);
+  await overload.getByRole('button',{name:'Overload Lightning Lance',exact:true}).click();
+  const nearDamage=Math.max(1,base+4+3-before.targets[near].armor),nearTarget={...before.targets[near],hp:30-nearDamage};
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,health:7,hand:[secondUid],discard:[firstUid],prevention:{round:before.round,used:1},
+   budget:{bonus:3,limit:2,remaining:1},targets:{[near]:nearTarget}});
+  const first=await read(owner);
+  let firstWire=null,secondWire=null,firstHits=null,secondHits=null,saved=null;
+  if(hosted){
+   firstWire=await accepted(firstUid);
+   expect(firstWire.command.enemyEvents1074).toMatchObject([{enemyId:nearTarget.id,afterDamage:nearDamage}]);
+   await reload(room);
+  }else{
+   firstHits=await hits();
+   expect(firstHits).toEqual([{enemyId:nearTarget.id,incoming:nearDamage,damage:nearDamage,damageType:'Lightning'}]);
+   expect(first.budget.uses).toEqual([{cardId:card,cardUid:firstUid,targetId:nearTarget.id}]);
+   saved=await reloadSavedSolo();
+   expect(saved).toEqual(first);
+  }
+  await watch();
+  expect(await read(owner)).toEqual(first);
+  await select(far);
+  await overload.getByRole('button',{name:'Overload Lightning Lance',exact:true}).click();
+  const targetsAfter={...before.targets,[near]:nearTarget,[far]:{...before.targets[far],protected:false}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:0,health:7,prevention:{round:before.round,used:2},
+   hand:[],discard:[firstUid,secondUid],round:before.round,budget:{bonus:3,limit:2,remaining:0},targets:targetsAfter});
+  const after=await read(owner);
+  if(hosted){
+   secondWire=await accepted(secondUid);
+   expect(secondWire.command.enemyEvents1074).toMatchObject([{
+    enemyId:before.targets[far].id,incoming:1,afterDamage:0,attack:{equipmentCardUid1061:secondUid},
+   }]);
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,disk)).toEqual(after);
+   await reload(room,0,{claimTurn:false});
+   expect(await read(peer)).toEqual(after);
+   expect(await read(owner)).toEqual(after);
+  }else{
+   secondHits=await hits();
+   expect(secondHits).toEqual([{enemyId:before.targets[far].id,incoming:1,damage:0,damageType:'Lightning'}]);
+   expect(after.budget.uses).toEqual([...first.budget.uses,{cardId:card,cardUid:secondUid,targetId:before.targets[far].id}]);
+  }
+  expect(dialogs).toEqual([]);
+  await info.attach('h011-002-lightning-lance-named-overload',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,first,after,firstWire,secondWire,firstHits,secondHits,saved,restored:await read(owner),dialogs})});
+ }finally{await room.close()}
+});

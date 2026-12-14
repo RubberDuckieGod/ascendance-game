@@ -21,7 +21,7 @@ function setPos(h,x,y){let gg=G();if(!gg)return;if(h==='Aldric'){gg.hero=gg.hero
 function actions(h){try{return Number(globalThis.heroActionCount?.(h)??st(h)?.actions??0)}catch(_){return Number(st(h)?.actions||0)}}
 function display(h){try{return globalThis.heroDisplayName?.(h)||h}catch(_){return h}}
 function ownEffectDamage(hero,amount,label){
- return globalThis.ascStatusRules33627.heroDamage(G(),hero,amount,{ownEffectHero1061:hero},
+ return globalThis.ascStatusRules33627.heroDamage(G(),hero,amount,{ownEffectHero1061:hero,damageSource1061:label,log:logx},
   pending=>globalThis.damageHeroBy(hero,pending,label));
 }
 function hconds(h){let s=st(h);if(h==='Aldric')return (G().conditions||(G().conditions=[]));return s?(s.conditions||(s.conditions=[])):[]}
