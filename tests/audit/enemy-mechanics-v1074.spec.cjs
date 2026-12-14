@@ -15663,7 +15663,7 @@ function ordinaryRoadblockView(game){
  const pending=game?null:pEnc?.card?.id==='EN001'?pEnc:null;
  const divide=(rows=[])=>rows.map(card=>card.uid);
  return {gold:live.gold,visited:!!tile.visited,positions:[live.hero.x,live.lyra.x],
-  pending:pending&&{uid:pending.card.uid,source:pending.source,hero:pending.origin.hero,
+  pending:pending&&{uid:pending.card.uid,source:pending.source,hero:pending.origin.hero,serial:pending.encounterSerial33621,
    severity:pending.severity??pending.roll,baseRoll:pending.baseRoll,modifier:pending.worldModifier},
   active:live.activeEncounter320?.id??null,
   held:battle&&{uid:battle.card?.uid??null,stage:battle.stage,ids:battle.enemyIds,elites:battle.eliteEnemyIds,
@@ -15736,6 +15736,7 @@ for(const hosted of [false,true])for(const {severity,roster,gold} of roadblockBa
 
 for(const hosted of [false,true])for(const event of ['WE001','WE004'])test(
  `EN001 ${hosted?'hosted':'solo'} ordinary Roadblock First Visit honors ${event}`,async({browser})=>{
+ test.setTimeout(65000);
  const room=await setup(browser,roadblockFixture({event}),hosted),[owner]=room.pages;
  const uid='printed-ordinary-roadblock',read=()=>owner.evaluate(ordinaryRoadblockView);
  try{
@@ -15745,13 +15746,29 @@ for(const hosted of [false,true])for(const event of ['WE001','WE004'])test(
     active:null,enemies:[],ledger:[]});
    await expect(owner.locator('#resolveEnc')).toBeHidden();
   }else{
-   await expect.poll(read).toMatchObject({gold:37,positions:[1,0],deck:[],discard:[],
-    pending:{uid,hero:'Aldric',modifier:1,baseRoll:expect.any(Number)}});
-   const {pending}=await read();
-   expect(pending.baseRoll).toBeGreaterThanOrEqual(1);
-   expect(pending.baseRoll).toBeLessThanOrEqual(6);
-   expect(pending.severity).toBe(pending.baseRoll+1);
-   await owner.locator('#resolveEnc').click();
+   let pending;
+   const reserved={gold:37,positions:[1,0],deck:[],discard:[],enemies:[]};
+   await expect.poll(async()=>{
+    const state=await read();
+    pending=state.pending;
+    return {...state,rolledWE001:Number.isInteger(pending?.baseRoll)&&pending.baseRoll>=1&&
+     pending.baseRoll<=6&&pending.severity===pending.baseRoll+1};
+   }).toMatchObject({...reserved,rolledWE001:true,
+    pending:{uid,source:'First Visit',hero:'Aldric',modifier:1}});
+
+   const panel=owner.locator('#encPanel');
+   const resolve=panel.getByRole('button',{name:'Resolve Encounter',exact:true});
+   if(hosted){
+    const stored=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8'))
+     .state.explorationAuthority3305.pendingByHero.Aldric;
+    expect(stored).toMatchObject({source:'First Visit',hero:'Aldric',card:{id:'EN001',uid},
+     encounterSerial33621:pending.serial,severity:pending.severity,baseRoll:pending.baseRoll,worldModifier:1});
+    await reload(room);
+    await expect.poll(read).toMatchObject({...reserved,pending});
+   }
+   await expect(panel.getByRole('heading',{name:'Goblin Roadblock',exact:true})).toBeVisible();
+   await expect(resolve).toBeEnabled();
+   await resolve.click();
    const {roster}=roadblockBands.find(({severity})=>pending.severity<=severity);
    await expect.poll(async()=>(await read()).enemies.map(enemy=>enemy.id)).toEqual(roster);
    expect(await read()).toMatchObject({gold:37,discard:[],held:{uid,stage:'combat'}});
