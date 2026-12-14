@@ -22720,6 +22720,64 @@ for(const hosted of [false,true])test(`Q012 ${hosted?'hosted':'solo'} native fou
  }finally{await room.close()}
 });
 
+test('H009-017 hosted Q066 Deflect pays one saved Action against the Vizier',async({browser},info)=>{
+ const hero='Kael',hall='0,2',palace='0,1',ward='L224#0',cardId='H009-017';
+ const room=await setup(browser,{quest:'Q066',party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:2,Aldric:3},
+  heroes:{[hero]:{key:hall,hp:9,maxHp:9},Aldric:{key:'-2,0'}},equipped:{[hero]:{Armor:'EQ092'}},
+  cards:{[hero]:[cardId],Aldric:[]},
+  tiles:{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   [palace]:{id:'L223',name:'Palace of Noon',terrain:'Ruins',edges:{N:1,S:1},revealed:true},
+   [hall]:{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',edges:{N:1},revealed:true}},
+  enemies:[{id:'E120',key:palace}],questState:{activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},[ward]:{loc:'L224',hp:1,max:2},
+   }}}},true);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const project=(game=g)=>{
+  const kael=game.heroRuntimeStates.Kael,enemy=game.tiles['0,1'].enemies[0];
+  return {round:game.round,health:kael.hp,actions:kael.actions,armor:game.equipped.Kael.Armor,
+   enemyId:enemy.roomEnemyId3301,enemyHp:enemy.hp,ward:game.campaign.c56Quest.objectives['L224#0'].hp,
+   hand:kael.hand.map(({id,uid})=>({id,uid})),discard:kael.discard.map(({id,uid})=>({id,uid}))};
+ };
+ const read=page=>page.evaluate(project);
+ try{
+  const before=await read(owner),[card]=before.hand;
+  expect(before).toMatchObject({round:3,health:9,actions:2,armor:'EQ092',enemyHp:32,enemyId:expect.any(String),
+   ward:1,hand:[{id:cardId,uid:expect.any(String)}],discard:[]});
+  expect(await owner.evaluate(()=>heroArmorValue('Kael'))).toBe(5);
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const play=owner.getByRole('button',{name:'Play Deflect (1 Action)',exact:true});
+  await expect(play).toBeVisible();
+  await expect(peer.getByRole('button',{name:'Play Deflect (1 Action)',exact:true})).toHaveCount(0);
+  const pending={...before,ward:0,actions:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(pending);
+  await play.click();
+  await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  const resolution=await owner.evaluate(()=>({
+   approved:enemyAudit1074.packets.filter(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.kaelDeflect1061)
+    .map(message=>message.data.kaelDeflect1061),
+   log:g.adventureLog.filter(line=>line.includes('ENEMY ATTACK — Vizier Sahmet')&&line.includes('Pre-Reaction Damage')),
+  }));
+  expect(resolution.approved).toHaveLength(1);
+  expect(resolution.approved[0]).toEqual({cardUid:card.uid,cost:1,enemyId:before.enemyId,hitId:expect.stringMatching(/\/1$/)});
+  expect(resolution.log).toHaveLength(1);
+  const [die,attack,armor,incoming]=resolution.log[0].match(/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/)
+   .slice(1).map(Number);
+  expect([attack,armor,incoming]).toEqual([6,5,Math.max(1,die+6-5)]);
+  const damage=Math.max(0,incoming-2),expected={...pending,health:before.health-damage,actions:0,hand:[],discard:[card]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const disk=project(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game);
+  expect(disk).toEqual(expected);
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  expect(dialogs).toEqual([]);
+  await info.attach('h009-017-hosted-paid-deflect',{contentType:'application/json',
+   body:JSON.stringify({before,pending,resolution,die,attack,armor,incoming,damage,disk,restored:await read(owner)})});
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])for(const reaction of ['Deflect','Counter Strike'])
 test(`H009-013 ${hosted?'hosted':'solo'} native Inner Focus ${reaction} during the paid objective Attack`,async({browser},info)=>{
  const hero='Kael',deflect=reaction==='Deflect',quest=deflect?'Q066':'Q012',site=deflect?'0,2':'0,0';
@@ -23566,6 +23624,103 @@ for(const hosted of [false,true])for(const scope of ['Attack','Perfect Form','Wi
  }finally{await room.close()}
 });
 
+for(const accept of [false,true])test('H009-017 solo Q066 Deflect '+(accept?'accepts':'declines')+
+ ' the paid Vizier Attack after Armor',async({browser},info)=>{
+ const hero='Kael',hall='0,2',palace='0,1',ward='L224#0',cardId='H009-017';
+ const room=await setup(browser,{quest:'Q066',party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:2,Aldric:3},
+  heroes:{[hero]:{key:hall,hp:9,maxHp:9,conditions:['Guarded']},Aldric:{key:'-2,0'}},
+  equipped:{[hero]:{Armor:'EQ093'}},cards:{[hero]:[cardId],Aldric:[]},
+  tiles:{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   [palace]:{id:'L223',name:'Palace of Noon',terrain:'Ruins',edges:{N:1,S:1},revealed:true},
+   [hall]:{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',edges:{N:1},revealed:true}},
+  enemies:[{id:'E120',key:palace}],questState:{activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},[ward]:{loc:'L224',hp:1,max:2},
+   }}}});
+ const [owner]=room.pages,systemDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{systemDialogs.push(dialog.message());return dialog.dismiss()});
+ const read=()=>owner.evaluate(({hero,ward,cardId})=>{
+  const unit=runtimeHeroState(hero),W=ascEnemyWorld1074,boss=W.all(g).find(row=>W.enemyId(row.en)==='E120');
+  return {round:g.round,health:unit.hp,armor:heroArmorValue(hero),armorCard:g.equipped[hero].Armor,
+   actions:unit.actions,ward:g.campaign.c56Quest.objectives[ward].hp,bossKey:boss.key,bossHealth:boss.en.hp,
+   hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),
+   hits:g.adventureLog.filter(line=>line.includes('Q066 final Mirror Ward:'))};
+ },{hero,ward,cardId});
+ try{
+  await owner.evaluate(()=>{Math.random=()=>0.05});
+  const before=await read(),[uid]=before.hand;
+  // Kael's 1 Armor, equipped Fortress Plate's 5 and Guarded's 1 give 7 Armor.
+  expect(before).toMatchObject({armor:7,armorCard:'EQ093',health:9,actions:2,ward:1,bossKey:palace,bossHealth:32,
+   hand:[expect.any(String)],discard:[],hits:[]});
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const offer=owner.getByRole('dialog',{name:'Deflect',exact:true});
+  await expect(offer).toContainText('Vizier Sahmet');
+  await expect(offer).toContainText('Ranged Attack');
+  const pending={...before,ward:0,actions:1};
+  await expect.poll(read).toEqual(pending);
+  const announced=await owner.evaluate(()=>enemyAudit1074.attacks.filter(hit=>hit.enemy==='E120'&&hit.hero==='Kael'));
+  expect(announced).toEqual([expect.objectContaining({key:palace,die:1,attackValue:6,rawDamage:1})]);
+  await offer.getByRole('button',{name:accept?'Play Deflect (1 Action)':'Decline Reaction',exact:true}).click();
+  await expect.poll(async()=>(await read()).hits.length).toBe(1);
+  const after=await read(),[hit]=after.hits;
+  const measured=hit.match(/rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage/).slice(1).map(Number);
+  expect(measured).toEqual([1,6,7,accept?0:1]);
+  expect(after).toEqual({...pending,health:accept?9:8,actions:accept?0:1,
+   hand:accept?[]:[uid],discard:accept?[uid]:[],hits:[hit]});
+  const reactions=await owner.evaluate(()=>enemyAudit1074.reactions.filter(row=>row.id==='H009-017'));
+  expect(reactions).toEqual(accept?[{hero,id:cardId,accepted:true,before:1,after:0,inHand:false,inDiscard:true}]:[]);
+  await reload(room);
+  await expect.poll(read).toEqual(after);
+  expect(systemDialogs).toEqual([]);
+  await info.attach('h009-017-q066-deflect-floor',{contentType:'application/json',
+   body:JSON.stringify({accept,before,pending,announced,measured,reactions,restored:await read()})});
+ }finally{await room.close()}
+});
+
+test('H009-017 solo Q066 Deflect does not offer against the Sunforged Golem melee Attack',async({browser},info)=>{
+ const hero='Kael',palace='0,1',hall='0,2',cardId='H009-017';
+ const room=await setup(browser,{quest:'Q066',party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:2,Aldric:3},
+  heroes:{[hero]:{key:palace,hp:9,maxHp:9},Aldric:{key:'-2,0'}},cards:{[hero]:[cardId],Aldric:[]},
+  tiles:{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   [palace]:{id:'L223',name:'Palace of Noon',terrain:'Ruins',edges:{N:1,S:1},revealed:true},
+   [hall]:{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',edges:{N:1},revealed:true}},
+  enemies:[{id:'E117',key:palace}],questState:{activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2},
+   }}}});
+ const [owner]=room.pages;
+ const read=()=>owner.evaluate(()=>{
+  const unit=runtimeHeroState('Kael');
+  return {round:g.round,health:unit.hp,hand:unit.hand.filter(card=>card.id==='H009-017').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H009-017').map(card=>card.uid)};
+ });
+ try{
+  await owner.evaluate(()=>{
+   Math.random=()=>0.05;
+   const chooser=ascGameChoice;
+   enemyAudit1074.deflectOffers=[];
+   window.ascGameChoice={...chooser,confirm(offer){
+    if(offer.title==='Deflect'){enemyAudit1074.deflectOffers.push(offer.title);return Promise.resolve(false);}
+    return chooser.confirm(offer);
+   }};
+  });
+  const before=await read();
+  expect(before).toMatchObject({health:9,hand:[expect.any(String)],discard:[]});
+  await finishRound(room);
+  const attacks=await owner.evaluate(()=>enemyAudit1074.attacks.filter(hit=>hit.enemy==='E117'&&hit.hero==='Kael'));
+  expect(attacks).toEqual([expect.objectContaining({key:palace,round:before.round})]);
+  const after=await read();
+  expect(after).toMatchObject({round:before.round+1,hand:before.hand,discard:[]});
+  expect(after.health).toBeLessThan(before.health);
+  const deflectOffers=await owner.evaluate(()=>enemyAudit1074.deflectOffers);
+  expect(deflectOffers).toEqual([]);
+  await info.attach('h009-017-e117-melee-control',{contentType:'application/json',
+   body:JSON.stringify({before,attacks,deflectOffers,after})});
+ }finally{await room.close()}
+});
+
 for(const accept of [false,true])test(`H010-017 solo native Q066 Energy Shield ${accept?'accepts':'declines'} the paid Vizier Attack`,async({browser},info)=>{
  const hero='Rowan',mira='Mira',hall='0,2',palace='0,1',ward='L224#0';
  const room=await setup(browser,{quest:'Q066',party:[hero,mira],actor:hero,turnActions:{[hero]:2,[mira]:1},
@@ -24310,6 +24465,87 @@ for(const accept of [true,false])test(`H004-011 hosted Q007 Hero start Fire offe
   await expect.poll(()=>read(lyra)).toEqual(expected);
   expect(errors).toEqual([]);
   await info.attach('temporal-stasis-hosted-hero-claim',{body:JSON.stringify({accept,before,fire:held.plan.fire,after:await read(lyra)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const accept of [true,false])test(
+ `H004-011 hosted Q007 paid map Move into Fire offers Vaelis the named Temporal Stasis ${accept?'acceptance':'decline'}`,
+ async({browser},info)=>{
+ const victim='Lyra',hero='Vaelis',reserve='Seraphine',cardId='H004-011',sourceUid='fixture-E014-0';
+ const origin='0,0',destination='1,0',casterSite='2,0',fireId='q007-hosted-move-fire-bomb';
+ const room=await setup(browser,{quest:'Q007',round:3,party:[victim,hero,reserve],actor:victim,threeClients:true,
+  heroes:{[victim]:{key:origin,hp:2,maxHp:8},[hero]:{key:casterSite},[reserve]:{key:origin}},
+  cards:{[hero]:[cardId],[victim]:['H002-003'],[reserve]:[]},turnActions:{[victim]:3,[hero]:2},
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},
+  tiles:{[origin]:{id:'L047',name:'Merchant Caravan',terrain:'Road',edges:{E:true},visited:true,revealed:true,revealResolved:true},
+   [destination]:{id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:true,E:true},visited:true,revealed:true,revealResolved:true},
+   [casterSite]:{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},visited:true,revealed:true,revealResolved:true}},
+  enemies:[{id:'E014',key:casterSite}],enemyPieces:[{id:fireId,key:destination,kind:'Fire',sourceId:'E014',sourceUid,
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'}]},true);
+ const [mover,caster,observer]=room.pages,errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,victim,sourceUid,cardId}){
+  const W=ascEnemyWorld1074,S=W.S,actor=S.body(game,hero),target=S.body(game,victim),source=W.find(game,sourceUid).en;
+  const uids=zone=>zone.filter(card=>card.id===cardId).map(card=>card.uid);
+  return {round:game.round,turn:game.roomAuthority3300.turnHero,hp:target.hp,key:W.key(S.position(game,victim)),
+   actions:target.actions,stasis:target[ascTemporalStasis1061.field]??null,vaelisActions:actor.actions,
+   hand:uids(actor.hand),discard:uids(actor.discard),casterTurn:actor.statusActivation33627?.start??null,
+   sourceRoomId:source.roomEnemyId3301,recipient:source.heroDamageRecipients1061??null,
+   markers:W.state(game).pieces.filter(piece=>piece.ability==='E014.FireBomb').map(piece=>({id:piece.id,key:piece.key,sourceUid:piece.sourceUid}))};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,victim,sourceUid,cardId});
+ const file=path.join(server.dir,room.code+'.json'),disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const chooser=caster.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+ try{
+  const before=await read(mover);
+  expect(before).toMatchObject({round:3,turn:victim,hp:2,key:origin,actions:3,stasis:null,
+   vaelisActions:2,hand:[expect.any(String)],discard:[],sourceRoomId:expect.any(String),recipient:null,
+   markers:[{id:fireId,key:destination,sourceUid}]});
+  await mover.evaluate(()=>{
+   const send=WebSocket.prototype.send;
+   window.temporalMoveWire1061=[];
+   WebSocket.prototype.send=function(payload){
+    if(typeof payload==='string'){
+     const message=JSON.parse(payload);
+     if(['TURN_COMMAND','HERO_COMMAND'].includes(message.type))temporalMoveWire1061.push(message);
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  const tile=mover.locator('#board .tile[data-key="1,0"]');
+  await expect(tile.locator('.tname')).toHaveText('Forest Path');
+  await tile.click();
+  await expect(chooser).toContainText('Fire Bomb would defeat Lyra Nightshade.');
+  for(const page of [mover,observer])await expect(page.getByRole('dialog',{name:'Temporal Stasis',exact:true})).toHaveCount(0);
+  const held=disk().temporalStasisHeroClaim1061;
+  expect(held).toMatchObject({kind:'move',owner:hero,plan:{target:victim,from:destination,cardUid:before.hand[0],cost:2,
+   sourceRoomId:before.sourceRoomId,move:{from:origin,to:destination,fire:{id:fireId,sourceUid}}}});
+  expect(await read(caster,disk().game)).toEqual({...before,actions:2});
+  const wire=await mover.evaluate(commandId=>temporalMoveWire1061.filter(message=>
+   message.type==='HERO_COMMAND'&&message.data.id===commandId||
+   message.type==='TURN_COMMAND'&&message.data.op==='ADJUST_ACTIONS'&&message.data.delta<0),held.commandId);
+  expect(wire).toEqual([
+   expect.objectContaining({type:'TURN_COMMAND',data:expect.objectContaining({id:held.plan.move.paymentId,reason:'move',delta:-1})}),
+   expect.objectContaining({type:'HERO_COMMAND',data:expect.objectContaining({id:held.commandId,
+    enemyMoves1074:[expect.objectContaining({fromKey:origin,toKey:destination,ordinaryPaid1061:true,entryHpDelta:-2})]})}),
+  ]);
+  if(accept){
+   await reload(room,1,{claimTurn:false});
+   await expect(chooser).toBeVisible();
+   expect(disk().temporalStasisHeroClaim1061.requestId).toBe(held.requestId);
+  }
+  await chooser.getByRole('button',{name:accept?'Play Temporal Stasis (2 Actions)':'Decline Reaction',exact:true}).click();
+  const expected={...before,turn:null,hp:accept?1:0,key:accept?'9999,9999':destination,actions:accept?0:2,
+   stasis:accept?{from:destination,scope:expect.any(String),draw:false,cardUid:before.hand[0],casterTurn:before.casterTurn}:null,
+   vaelisActions:accept?0:2,hand:accept?[]:before.hand,discard:accept?before.hand:[],recipient:{round:before.round,heroes:[victim]}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  expect(await read(caster,disk().game)).toEqual(expected);
+  expect(disk().temporalStasisHeroClaim1061).toBeUndefined();
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(mover)).toEqual(expected);
+  expect(errors).toEqual([]);
+  await info.attach('temporal-stasis-hosted-paid-move',{body:JSON.stringify({accept,before,held,wire,restored:await read(mover)}),
    contentType:'application/json'});
  }finally{await room.close()}
 });

@@ -1707,7 +1707,12 @@ for(const op of ['SET_AWAY','LEAVE_PARTY'])test(`actual room: stale ${op} cannot
   assert.deepEqual(after.tiles['1,0']?.enemies?.find(enemy=>enemy.workbookId==='E010'),chief);
  }finally{host?.close();guest?.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true})}
 });
-test('actual room: a Q002 Captain defeat earns one Strongbox key and only the paid Caravan action spends it',{timeout:25000},async()=>{
+for(const rewardId of ['LT052','LT114'])test(rewardId==='LT114'?
+ 'LT114 authenticated Q002 Captain and paid Caravan Strongbox transfer one physical Merchant Ledger':
+ 'actual room: a Q002 Captain defeat earns one Strongbox key and only the paid Caravan action spends it',
+ {timeout:25000},async t=>{
+ const untouchedStock=rewardId==='LT114'?['LT123']:[];
+ const afterOpenStock=[...untouchedStock,'LT119'];
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-caravan-strongbox-'));
  const room='Q002-CAPTAIN-STRONGBOX',p=await port(),clients=[];
  let proc;
@@ -1725,7 +1730,7 @@ test('actual room: a Q002 Captain defeat earns one Strongbox key and only the pa
     {type:'Captain',name:'Goblin Captain',workbookId:'E006',hp:1,max:8,conditions:[]},
     {type:'Captain',name:'Goblin Captain',workbookId:'E006',hp:1,max:8,conditions:[],encounterToken:'other-captain'}
    ]};
-  initial.lootDeck=['LT119','LT052'];
+  initial.lootDeck=['LT119',rewardId,...untouchedStock];
   proc=await start(dir,p);
   const host=await client(p,room,'Aldric');clients.push(host);
   let at=host.send('NEW_GAME_JOIN',{game:initial});await host.wait(at,m=>m.type==='PARTY_LOBBY');
@@ -1771,7 +1776,7 @@ test('actual room: a Q002 Captain defeat earns one Strongbox key and only the pa
   await kill(captain,'Q002-QUEST-CAPTAIN');
   current=(await host.canonical()).data.game;
   assert.deepEqual(current.partyQuestItems,['LT119']);
-  assert.deepEqual(current.lootDeck,['LT052']);
+  assert.deepEqual(current.lootDeck,[rewardId,...untouchedStock]);
   assert.equal(current.campaign.q002.strongboxKeyReceipt1061.enemyId,captain.roomEnemyId3301);
   assert.equal((await guest.rpc('COMBAT_COMMAND',null,{id:'Q002-QUEST-CAPTAIN'})).data.duplicate,true);
   let revision=await host.canonical(),stale=structuredClone(revision.data);
@@ -1786,25 +1791,63 @@ test('actual room: a Q002 Captain defeat earns one Strongbox key and only the pa
   assert.equal(fakeOpen.type,'RESOURCE_COMMAND_REJECTED');
   assert.match(fakeOpen.data.reason,/Strongbox action/);
 
+  const file=path.join(dir,room+'.json');
+  if(rewardId==='LT114'){
+   const eligible=(await host.canonical()).data.game;
+   assert.equal(eligible.heroRuntimeStates.Rowan.actions,1);
+   assert.deepEqual(eligible.inventory.Rowan,[]);
+   assert.equal((await host.rpc('MECHANICS_COMMAND','OPEN_Q002_STRONGBOX')).type,'MECHANICS_COMMAND_REJECTED');
+   const before=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const uncommitted=await open();
+    assert.equal(uncommitted.type,'MECHANICS_COMMAND_REJECTED',uncommitted.data.reason);
+    assert.match(uncommitted.data.reason,/could not be saved/i);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    assert.deepEqual(saved,before);
+    const recovered=(await host.canonical()).data.game;
+    for(const field of ['inventory','lootDeck','lootDiscard','partyQuestItems','q002'])
+     assert.deepEqual(field==='q002'?recovered.campaign[field]:recovered[field],field==='q002'?before.campaign[field]:before[field]);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
   const opened=await open();
   assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
-  assert.deepEqual(opened.data.result,{itemId:'LT052',cost:1,strongboxOpened:true});
+  assert.deepEqual(opened.data.result,{itemId:rewardId,cost:1,strongboxOpened:true});
   assert.equal((await guest.rpc('MECHANICS_COMMAND','OPEN_Q002_STRONGBOX',{id:'Q002-SECOND-OPEN'})).type,'MECHANICS_COMMAND_REJECTED');
   current=(await host.canonical()).data.game;
   assert.equal(current.heroRuntimeStates.Rowan.actions,0);
   assert.equal(current.campaign.q002.strongboxOpened,true);
   assert.deepEqual(current.partyQuestItems,[]);
-  assert.deepEqual(current.lootDeck,['LT119']);
-  assert.deepEqual(current.inventory.Rowan,[{key:'loot:LT052',kind:'loot',id:'LT052',qty:1}]);
+  assert.deepEqual(current.lootDeck,afterOpenStock);
+  assert.deepEqual(current.inventory.Rowan,[{key:'loot:'+rewardId,kind:'loot',id:rewardId,qty:1}]);
   revision=await host.canonical();stale=structuredClone(revision.data);
   stale.game.partyQuestItems=['LT119'];
   stale.game.campaign.q002.strongboxOpened=false;
   at=host.send('GAME_PATCH_3322',{baseRevision:revision.revision,state:stale});
   await host.wait(at,m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
-  const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   assert.equal(saved.campaign.q002.strongboxOpened,true);
   assert.deepEqual(saved.partyQuestItems,[]);
-  assert.deepEqual(saved.lootDeck,['LT119']);
+  assert.deepEqual(saved.lootDeck.toSorted(),afterOpenStock.toSorted());
+  assert.deepEqual(saved.inventory.Rowan,current.inventory.Rowan);
+  if(rewardId==='LT114'){
+   const rejoinToken3321=guest.messages.find(packet=>packet.type==='REJOIN_CREDENTIAL').data.token;
+   for(const socket of clients)socket.close();
+   await stop(proc);proc=await start(dir,p);
+   const restored=await client(p,room,'Rowan');clients.push(restored);
+   await restored.wait(restored.send('JOIN',{rejoinToken3321}),packet=>packet.type==='ROOM_STATE');
+   const latest=(await restored.canonical()).data.game;
+   assert.equal(latest.campaign.q002.strongboxOpened,true);
+   assert.equal(latest.campaign.q002.strongboxKeyReceipt1061.enemyId,captain.roomEnemyId3301);
+   assert.deepEqual(latest.inventory.Rowan,saved.inventory.Rowan);
+   assert.deepEqual(latest.lootDeck.toSorted(),afterOpenStock.toSorted());
+   assert.deepEqual(latest.lootDiscard,saved.lootDiscard);
+   assert.deepEqual(latest.partyQuestItems,[]);
+   assert.equal(latest.campaign.questStatus.Q002,'Available');
+   t.diagnostic(JSON.stringify({quest:'Q002',location:'L047',questCaptain:captain.roomEnemyId3301,
+    otherCaptain:encounterCaptain.roomEnemyId3301,key:'LT119',reward:opened.data.result.itemId,cost:opened.data.result.cost,
+    carried:latest.inventory.Rowan,stock:latest.lootDeck,failedSaveRolledBack:true,restartAndRejoin:true}));
+  }
  }finally{
   for(const c of clients)c.close();
   await stop(proc);fs.rmSync(dir,{recursive:true,force:true});
