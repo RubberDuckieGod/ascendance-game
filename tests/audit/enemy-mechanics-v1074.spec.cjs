@@ -23605,7 +23605,10 @@ test('H006-019 hosted Q012 Avenging Light follows the Goblin King’s real allie
  }finally{await room.close()}
 });
 
-for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the actual ${self?'self':'allied'} hit from its named Enemy`,async({browser},info)=>{
+for(const mode of ['allied','self','bodyguard'])test(mode==='bodyguard'?
+ 'H006-003 hosted Q012 Smite Evil judges the Bodyguard that takes the Attack':
+ `H006-003 hosted Q012 Smite Evil uses the actual ${mode} hit from its named Enemy`,async({browser},info)=>{
+ const self=mode==='self',intercept=mode==='bodyguard';
  const hero='Seraphine',ally='Lyra',reserve='Aldric',victim=self?hero:ally;
  const cardId='H006-003',throne='0,0',prison='1,0';
  const party=self?[hero,ally,reserve]:[ally,hero,reserve];
@@ -23617,7 +23620,7 @@ for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the ac
   questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:1}}},
   tiles:{[throne]:{id:'L021',name:'Goblin Throne Room',terrain:'Fortress',edges:{E:true},revealed:true,revealResolved:true},
    [prison]:{id:'L023',name:'Prison Pens',terrain:'Fortress',edges:{W:true,E:true},revealed:true,revealResolved:true}},
-  enemies:[{id:'E032',key:throne}]},true);
+  enemies:[{id:'E032',key:throne},...(intercept?[{id:'E018',key:throne}]:[])]},true);
  const bannerOwner=room.pages[0],seraphine=room.pages[party.indexOf(hero)],errors=[];
  for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
  function view({game=g,hero,victim,reserve,cardId,throne}){
@@ -23635,7 +23638,8 @@ for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the ac
  try{
   const before=await read(bannerOwner);
   expect(before).toMatchObject({phase:'Hero Phase',banners:1,actions:3,reservePassed:false,hand:[expect.any(String),expect.any(String)],
-   discard:[],enemies:[{id:'E032',serial:0,hitRound:null,recipient:null}]});
+   discard:[],enemies:[{id:'E032',serial:0,hitRound:null,recipient:null},
+    ...(intercept?[{id:'E018',serial:0,hitRound:null,recipient:null}]:[])]});
   expect(new Set(before.hand).size).toBe(2);
   await bannerOwner.locator('#questObjectiveStatus').getByRole('button',{name:/^Destroy Banner/}).click();
   const decline=bannerOwner.locator('#reactionOverlay:visible #declineReaction');
@@ -23644,6 +23648,7 @@ for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the ac
   await bannerOwner.waitForFunction(()=>enemyAudit1074.packets.some(m=>m.type==='ENEMY_ACTIVATION_ACK1074'));
   await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,banners:0,position:prison,
    enemies:[{id:'E032',uid:before.enemies[0].uid,serial:1,hitRound:before.round,recipient:victim},
+    ...(intercept?[{id:'E018',uid:before.enemies[1].uid,serial:0,hitRound:null,recipient:null}]:[]),
     {id:'E001',name:'Elite Goblin Raider',hitRound:null,recipient:null}]});
   const hit=await read(seraphine);
   expect(hit.victimHp).toBeLessThan(before.victimHp);
@@ -23657,20 +23662,21 @@ for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the ac
   await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,actions:self?1:2,position:throne});
   const moved=await read(seraphine),armor=moved.enemies[0].armor;
   expect(armor).toBeGreaterThan(0);
-  const selected=self?[0]:[1,0],outcomes=[];
+  const selected=self||intercept?[0]:[1,0],outcomes=[];
   let current=moved;
-  for(const index of selected){
-   const target=current.enemies[index],copyUid=current.hand[0];
+  for(const chosenIndex of selected){
+   const index=intercept?1:chosenIndex;
+   const chosen=current.enemies[chosenIndex],target=current.enemies[index],copyUid=current.hand[0];
    const base=await seraphine.evaluate(({hero,throne})=>ascEnemyHeroAttack1074.preview(g,hero,{key:throne}).attackValue,{hero,throne});
    const bonus=Number(index===0),damage=base+bonus-target.armor;
    expect(damage).toBeGreaterThan(0);
    expect(target.hp).toBeGreaterThan(damage);
    await seraphine.locator('#seraphineHand').getByRole('button',{name:/^Smite Evil\b/}).first().click();
-   await chooseAttackTarget(seraphine,'Smite Evil: Choose an Enemy',target.name);
+   await chooseAttackTarget(seraphine,'Smite Evil: Choose an Enemy',chosen.name);
    const expected={...current,actions:current.actions-1,hand:current.hand.slice(1),discard:[...current.discard,copyUid],
     enemies:current.enemies.map((en,i)=>i===index?{...en,hp:en.hp-damage}:en)};
    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
-   outcomes.push({target,copyUid,base,bonus,damage});
+   outcomes.push({target,copyUid,base,bonus,damage,...(intercept?{chosen}:{})});
    current=await read(seraphine);
   }
   const attacks=await seraphine.evaluate(cardId=>enemyAudit1074.commands.map(entry=>entry.message)
@@ -23683,7 +23689,8 @@ for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the ac
   await reload(room,party.indexOf(hero),{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(current);
   expect(errors).toEqual([]);
-  await info.attach('smite-evil-q012-physical-retaliation',{body:JSON.stringify({self,before,hit,moved,attacks,outcomes,after:current}),contentType:'application/json'});
+  await info.attach(intercept?'smite-evil-bodyguard-target':'smite-evil-q012-physical-retaliation',
+   {body:JSON.stringify({self,before,hit,moved,attacks,outcomes,after:current}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
