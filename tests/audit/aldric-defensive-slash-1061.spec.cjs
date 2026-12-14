@@ -186,9 +186,9 @@ function throwingKnifeState(){
   targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,exposed:S.has(enemy,'Exposed')}]))};
 }
 
-function hitAndRunFixture({online,lethal,id='H002-016'}){
- const hitAndRun=id==='H002-016',death=id==='H002-020',actions=hitAndRun?(online&&lethal?1:2):(online?2:3);
- init('Q003',online?['Lyra','Aldric']:['Lyra']);
+function hitAndRunFixture({online,lethal,id='H002-016',caveIn=false}){
+ const hitAndRun=id==='H002-016',death=id==='H002-020',actions=caveIn?3:hitAndRun?(online&&lethal?1:2):(online?2:3);
+ init(caveIn?'Q009':'Q003',online?['Lyra','Aldric']:['Lyra']);
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
  Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions,opportunistUsedThisTurn:false,stealth:true,conditions:['Hidden','Stealth']});
  g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
@@ -206,6 +206,24 @@ function hitAndRunFixture({online,lethal,id='H002-016'}){
   '2,0':{...structuredClone(origin),id:'L001',name:'Far Path',edges:{W:1},enemies:[enemy('Remote Raider',5)]},
   '0,-1':{...structuredClone(origin),id:'L001',name:'Sealed Path',edges:{S:1},sealed:true,enemies:[]},
  };
+ if(caveIn){
+  // Prepare the next combat after a paid SD058 Search. Keep the one real Search card in discard.
+  const placed=id=>{
+   const tile=g.pool.find(tile=>tile.id===id);
+   if(!tile)throw Error(`Expected ${id} in the fresh Q009 pool.`);
+   return {...structuredClone(tile),revealed:true,visited:true,revealResolved:true,enemies:[]};
+  };
+  const mine=placed('L018'),cavern=placed('L026');
+  if(!mine.edges.E||!cavern.edges.W)throw Error('Expected the printed Mine–Cave connection.');
+  g.pool=g.pool.filter(tile=>tile.id!==mine.id&&tile.id!==cavern.id);
+  const search=g.searchDeck.find(card=>card.id==='SD058');
+  if(!search)throw Error('Expected the physical Cave-In card.');
+  g.searchDeck=g.searchDeck.filter(card=>card!==search);
+  (g.partySearchDiscard1058??=[]).push(search);
+  Object.assign(mine,{searchCount:1,rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,enemies:[chosen]});
+  if(!mine.traits.includes('Difficult Terrain'))mine.traits.push('Difficult Terrain');
+  g.tiles={'0,0':mine,'1,0':cavern};
+ }
  if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Lyra',seq:4,activationSeq:1,
   started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},actions:{Lyra:actions,Aldric:3}};
  else lobbySetMultiplayerControls('local','HIT-AND-RUN-SOLO','Lyra');
@@ -287,6 +305,77 @@ for(const [online,mode] of [[false,'move'],[true,'move'],[false,'decline'],[true
   }))));
   await info.attach('hit-and-run-transport',{body:JSON.stringify({disk,actors,frames:frames.slice(-60)}),contentType:'application/json'});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`SD058 ${online?'room':'solo'}: paid Hit and Run clears shared Cave-In Rubble after rejoin`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const room='CAVE-IN-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[],requests=[],receipts=[];
+ owner.on('websocket',socket=>{
+  socket.on('framesent',({payload})=>{
+   const {type,data}=JSON.parse(payload);
+   if(type==='MECHANICS_COMMAND'&&data?.op==='RESOLVE_HEAL_PASSIVE')requests.push(data);
+  });
+  socket.on('framereceived',({payload})=>{
+   const {type,data}=JSON.parse(payload);
+   if(type==='MECHANICS_COMMAND_ACK')receipts.push(data);
+  });
+ });
+ const read=page=>page.evaluate(()=>{
+  const mine=g.tiles['0,0'],unit=g.lyra;
+  const rules=ascHealingSummonsRules33627;
+  return {x:unit.x,actions:unit.actions,hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+   choice:rules.passiveChoices(g,'Lyra').find(rules.isLyraStrikeMove1061)?.id??null,
+   rubble:[mine.rubbleSearch??null,mine.rubble1058??null],difficult:mine.traits.includes('Difficult Terrain'),
+   enemies:mine.enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.name),
+   searchCount:mine.searchCount,caveInCopies:[g.searchDeck,g.partySearchDiscard1058].map(cards=>
+    (cards||[]).filter(card=>card.id==='SD058').length)};
+ });
+ const check=(page,expected)=>expect.poll(()=>read(page)).toMatchObject(expected);
+ const resolver=page=>page.getByRole('button',{name:'Resolve Hit and Run',exact:true});
+ const menu=page=>page.getByRole('dialog',{name:'Hit and Run: choose a connected revealed Location',exact:true});
+ try{
+  if(peer)await open(peer);
+  await open(owner,dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  const seed=await owner.evaluate(hitAndRunFixture,{online,lethal:true,caveIn:true});
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(owner,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toEqual({x:0,actions:3,hand:[expect.any(String)],discard:[],choice:null,
+   rubble:[true,1],difficult:true,enemies:['Chosen Raider'],searchCount:1,caveInCopies:[0,1]});
+  if(peer)await check(peer,before);
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Hit and Run/}).click();
+  await check(owner,{...before,actions:2,hand:[],discard:[uid],enemies:[],choice:expect.any(String)});
+  const paid=await read(owner);
+  if(peer){
+   await check(peer,paid);await expect(resolver(peer)).toHaveCount(0);
+   await owner.reload({waitUntil:'domcontentloaded'});await connect(owner,room,'Lyra');
+  }else await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Paid Hit and Run at the Cave-In')));
+  await check(owner,paid);
+  await resolver(owner).click();
+  await expect(menu(owner).getByRole('button',{name:'Stay here',exact:true})).toBeVisible();
+  if(peer)await expect(menu(peer)).toHaveCount(0);
+  await menu(owner).getByRole('button',{name:'Crystal Cavern · 1 extra Action',exact:true}).click();
+  const settled={...paid,x:1,actions:1,choice:null,rubble:[null,null],difficult:false};
+  await check(owner,settled);
+  if(peer){
+   await check(peer,settled);
+   expect(requests).toEqual([expect.objectContaining({choiceId:paid.choice,tileKey:'1,0'})]);
+   await expect.poll(()=>receipts.find(receipt=>receipt.id===requests[0].id)?.result).toMatchObject({cost:1,tileKey:'1,0'});
+   await owner.reload({waitUntil:'domcontentloaded'});await connect(owner,room,'Lyra');
+   await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');
+   await check(peer,settled);
+  }else await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Resolved Hit and Run at the Cave-In')));
+  await check(owner,settled);
+  await expect(resolver(owner)).toHaveCount(0);
+  expect(prompts).toEqual([]);
+  await info.attach('sd058-hit-and-run-cave-in',{contentType:'application/json',
+   body:JSON.stringify({hosted:online,before,paid,settled:await read(owner),requests,receipts})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

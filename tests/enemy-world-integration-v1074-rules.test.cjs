@@ -484,6 +484,59 @@ test('EQ058 hostile piece Attack bypasses modeled Armor only when the Hero fires
  assert.equal(A.arcaneBallistaExhausted(g,hero),true);
 });
 
+const volatileHero1061='Malachar';
+const fortressGate1061={tileKey:'0,0',targetId:'gate'};
+function volatileFortress1061({armor=null,accessory=[],health=7}={}){
+ const {g}=fixture('E016','Q010'),hero=volatileHero1061;
+ const card={id:'H011-015',uid:'physical-volatile-1',name:'Volatile Magic',cost:1,speed:'Action',category:'Support'};
+ const unit={hp:health,maxHp:7,x:0,y:0,actions:3,conditions:[],hand:[card],deck:[],discard:[]};
+ Object.assign(g,{activeHero:hero,partyHeroes:[hero],levels:{[hero]:1},heroRuntimeStates:{[hero]:unit},
+  equipped:{[hero]:{Weapon:'EQ121',Armor:armor,Accessory:accessory}}});
+ g.tiles['0,0'].id='L020';
+ g.campaign.genericQuest={id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,gateDefense:4}};
+ W.S.heroStart(g,hero,{token:'fortress-test-start'});
+ return {g,hero,unit};
+}
+function payVolatileFortress1061(g,hero,unit){
+ assert.ok(W.S.armVolatileMagic1061(g,hero));
+ unit.actions--;
+ unit.discard.push(unit.hand.shift());
+}
+test('H011-015 Q010 Fortress Gate pays +3 Attack and one post-hit recoil on the same accepted Attack',()=>{
+ const {g,hero,unit}=volatileFortress1061();
+ payVolatileFortress1061(g,hero,unit);
+ const before=structuredClone(g);
+ assert.match(W.q010AttackFortress(g,hero,{...fortressGate1061,targetId:'missing'}).error,/standing Fortress/);
+ assert.deepEqual(g,before);
+ const messages=[];
+ const attack=W.q010AttackFortress(g,hero,fortressGate1061,{log:line=>messages.push(line)});
+ assert.deepEqual([attack.attack,attack.damage,attack.afterHp,unit.hp,unit.actions],[7,3,9,6,1]);
+ assert.deepEqual(unit.discard.map(card=>card.uid),['physical-volatile-1']);
+ assert.equal(unit.volatileMagic1061,undefined);
+ assert.equal(unit.nextAttackBonus,0);
+ assert.match(messages[0],/attacks Fortress Gate/);
+ assert.match(messages.at(-1),/Volatile Magic.*1 damage/);
+ const normal=W.q010AttackFortress(g,hero,fortressGate1061);
+ assert.deepEqual([normal.attack,normal.damage,normal.afterHp,unit.hp,unit.actions],[4,1,8,6,0]);
+});
+for(const heatSink of [false,true])test(`H011-015 Q010 recoil respects ${heatSink?'Heat Sink before Reinforced':'Reinforced'}`,()=>{
+ const {g,hero,unit}=volatileFortress1061({armor:'EQ083',accessory:heatSink?['EQ140']:[]});
+ payVolatileFortress1061(g,hero,unit);
+ const hit=W.q010AttackFortress(g,hero,fortressGate1061);
+ assert.deepEqual([hit.attack,hit.afterHp,unit.hp,unit.actions],[7,9,7,1]);
+ assert.equal(unit.armorDefense1061?.rounds.EQ083,heatSink?undefined:g.round);
+ assert.equal(unit.equipmentLoot33612?.['eq140:round'],heatSink?g.round:undefined);
+ assert.equal(unit.volatileMagic1061,undefined);
+});
+test('H011-015 Q010 lethal recoil preserves the Fortress hit and ends Malachar’s remaining Actions',()=>{
+ const {g,hero,unit}=volatileFortress1061({health:1});
+ payVolatileFortress1061(g,hero,unit);
+ const hit=W.q010AttackFortress(g,hero,fortressGate1061);
+ assert.deepEqual([hit.afterHp,unit.hp,unit.actions],[9,0,0]);
+ assert.equal(g.campaign.heroFates[hero].status,'Lost');
+ assert.equal(unit.volatileMagic1061,undefined);
+});
+
 for(const targetId of ['gate','ballista-1'])test(`EQ058 Q010 ${targetId} uses the equipped Ballista and skips only Armor`,()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),{g,enemy}=fixture('E016','Q010');
  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
@@ -1692,4 +1745,41 @@ test('H005-002 Quick Shot applies the normal Armor minimum before prevention',()
  enemy.conditions=['Barrier'];
  assert.equal(W.damageEnemy(g,enemy,incoming,attack).damage,0);
  assert.equal(enemy.hp,C.get('E018').hp-1);
+});
+
+test('H005-002 Quick Shot finds only visible Enemies across open, revealed connections',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ const hero='Rowan';
+ g.partyHeroes=[hero];g.activeHero=hero;
+ g.heroRuntimeStates={[hero]:{x:0,y:0,hp:9,conditions:[]}};
+ const hidden={...enemy,name:'Hidden Raider',conditions:['Hidden']};
+ const stealthed={...enemy,name:'Stealthed Raider',conditions:['Stealth']};
+ const distant={...enemy,name:'Third open connection'};
+ const blocked={...enemy,name:'Blocked Raider'};
+ const closed={...enemy,name:'Closed Raider'};
+ const fourth={...enemy,name:'Fourth open connection'};
+ const unrevealed={...enemy,name:'Raider behind an unrevealed Location'};
+ const light={...enemy,name:'Raider inside Dense Fog'};
+ g.tiles={
+  '0,0':{id:'L001',edges:{E:1,N:1,S:{open:false}},enemies:[hidden,stealthed]},
+  '0,-1':{id:'L001',edges:{S:1,N:1},enemies:[]},
+  '0,-2':{id:'L001',edges:{S:1},enemies:[blocked]},
+  '0,1':{id:'L001',edges:{N:1,S:1},enemies:[closed]},
+  '0,2':{id:'L001',edges:{N:1,S:1},revealed:false,enemies:[]},
+  '0,3':{id:'L001',edges:{N:1},enemies:[unrevealed]},
+  '1,0':{id:'L001',edges:{W:1,E:1},enemies:[enemy]},
+  '2,0':{id:'L001',edges:{W:1,E:1,S:1},enemies:[]},
+  '3,0':{id:'L001',edges:{W:1,E:1},enemies:[distant]},
+  '4,0':{id:'L001',edges:{W:1},enemies:[fourth]},
+  '2,1':{id:'L043',edges:{N:1},enemies:[light]},
+ };
+ g.blockedConnections={'0,-1>0,-2':true};
+ const targets=()=>W.quickShotTargets1061(g,hero).map(({en,key,dist})=>[en.name,key,dist]);
+ assert.deepEqual(targets(),[[enemy.name,'1,0',1],[distant.name,'3,0',3]]);
+ g.tiles['0,0'].edges.S.open=true;
+ delete g.blockedConnections['0,-1>0,-2'];
+ assert.equal(targets().some(([name,key,dist])=>name===closed.name&&key==='0,1'&&dist===1),true);
+ assert.equal(targets().some(([name,key,dist])=>name===blocked.name&&key==='0,-2'&&dist===2),true);
+ assert.equal(targets().some(([name])=>name===unrevealed.name),false);
+ assert.deepEqual(W.quickShotTargets1061(g,'Aldric'),[]);
 });

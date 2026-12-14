@@ -9199,3 +9199,64 @@ test('EN001 authenticated ordinary Roadblock pays 20 Gold after the three printe
  child=await start(dir,port,{confirmListeningChild:true});
  verify(await read((await join('Lyra',lyra.token)).socket));
 });
+
+test('EN030 Quiet Road from paid SD065 heals each Hero without earning the separate Goblin Gold',{timeout:16000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-quiet-road-smoke-')),port=await freePort(),peers=[];
+ const room='EN030-CAMPFIRE-SMOKE',file=path.join(dir,room+'.json'),g=fixture();
+ const quiet={...regionalEncounterCards.catalog(g).find(card=>card.id==='EN030'),uid:'quiet-road-smoke-physical',fixedSeverity:2};
+ const search={id:'SD065',uid:'smoke-search-physical',name:'Goblin Campfire Smoke',elig:['Forest','Hills','Road']};
+ Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+ Object.assign(g,{hp:10,maxHp:14,gold:37,actions:3,activeEncounter320:null,searchDeck:[search],encDeck:[quiet],encDiscard:[]});
+ Object.assign(g.lyra,{hp:4,maxHp:8,actions:3});
+ g.tiles={'0,0':{...regionalEncounterSites.FOREST,visited:true,revealed:true,searchCount:0,searchLimit:1,enemies:[]}};
+ const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const join=async(hero,token)=>{
+  const player=await connect(port,room,hero);peers.push(player);
+  const at=player.send('JOIN',token?{rejoinToken3321:token}:{});
+  await player.wait(at,m=>m.type==='ROOM_STATE');
+  return {player,token:(await player.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port,{confirmListeningChild:true});
+  const {player:owner,token}=await join('Aldric'),{player:peer}=await join('Lyra');
+  const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  const draw=await owner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD065']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,search.uid);
+  assert.equal(draw.data.turn.actions.Aldric,claim.data.turn.actions.Aldric-1);
+  const searched=await owner.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(searched.type,'EXPLORATION_COMMAND_ACK',searched.data.reason);
+  const held=searched.data.result.pending;
+  assert.deepEqual([held.card.uid,held.source,held.severityMode,held.severity],[quiet.uid,'Search Card','fixed',2]);
+  assert.deepEqual([disk().hp,disk().lyra.hp,disk().gold],[10,4,37]);
+  const cmd={id:'settle-quiet-road-from-sd065',encounterSerial33621:held.encounterSerial33621};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
+  const settle=()=>owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd);
+  const original=disk();fs.mkdirSync(file+'.tmp');
+  try{
+   const blocked=await settle();
+   assert.match(blocked.data.reason,/could not be saved/);
+   assert.deepEqual(disk(),original);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const done=await settle();
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal((await settle()).data.duplicate,true);
+  const live=(await peer.canonical()).data.game;
+  for(const player of peers)player.close();
+  await stop(child);child=await start(dir,port,{confirmListeningChild:true});
+  const {player:restored}=await join('Aldric',token);
+  for(const state of [live,disk(),(await restored.canonical()).data.game]){
+   assert.deepEqual([state.hp,state.lyra.hp,state.gold,state.actions],[11,5,37,2]);
+   assert.deepEqual(state.encDiscard.map(c=>c.uid),[quiet.uid]);
+   assert.deepEqual(state.lootDeck,g.lootDeck);
+   assert.deepEqual(state.tiles['0,0'].enemies,[]);
+   assert.equal(state.tiles['0,0'].searchCount,1);
+   assert.equal((state.goldLedger1067?.entries||[]).some(row=>row.cardId==='SD065'),false);
+  }
+  t.diagnostic(JSON.stringify({search:search.id,location:'L001',physical:quiet.uid,severity:2,hp:[live.hp,live.lyra.hp],
+   gold:live.gold,actions:live.actions,failedWriteRolledBack:true,replayed:true,rejoined:true}));
+ }finally{for(const player of peers)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
