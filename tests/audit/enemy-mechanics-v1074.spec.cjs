@@ -339,6 +339,31 @@ function fixture(options={}){
  // phase tests above/below verify how the Enemy earns them during an Attack.
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
+ if(options.q011ShamanCore){
+  const room=g.tiles['0,0'];
+  if(room.id!=='L021')throw Error('Expected the authored Goblin Throne Room.');
+  const quest=genericQuestState();
+  quest.counters.reinforce=2;
+  if(options.q011ShamanCore.order==='before')genericQuestReveal(room,0,0);
+  else g.tiles['0,0']={...room,id:'L020',name:'Goblin Fortress Gate',enemies:[]};
+  const reinforcement=g.tiles['1,0'];
+  Object.assign(reinforcement,{id:'L025',name:'Treasure Vault',traits:['Fortress']});
+  genericQuestReveal(reinforcement,1,0);
+  if(options.q011ShamanCore.order==='after'){
+   g.tiles['0,0']=room;
+   genericQuestReveal(room,0,0);
+  }
+  const shaman=room.enemies.find(enemy=>enemyId322(enemy)==='E019');
+  if(!shaman||quest.counters.reinforce!==3||quest.flags.shamanWaiting)
+   throw Error('The third Q011 reinforcement must place the authentic E019.');
+  shaman.hp=1;
+  const copy=g.lootDeck.indexOf('LT095');
+  if(copy<0||g.lootDeck.filter(id=>id==='LT095').length!==1)throw Error('Expected one printed Core.');
+  if(options.q011ShamanCore.priorAltar){
+   g.lootDeck.splice(copy,1);
+   addInventoryItem('Lyra','LT095','loot',1);
+  }
+ }
  g.gold=options.gold??0;g.heroKills3259={};
  if(options.reputation!==undefined)g.reputation=options.reputation;
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
@@ -809,6 +834,46 @@ async function canonical(page){
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
 
+
+function q011ShamanCoreView(game=g){
+ const held=hero=>(game.inventory[hero]||[]).filter(row=>row.id==='LT095').reduce((n,row)=>n+row.qty,0);
+ return {
+  quest:game.campaign.currentQuest,actions:game.roomAuthority3300?.actions.Aldric??game.actions,
+  remaining:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),
+  stock:game.lootDeck.filter(id=>id==='LT095').length,aldric:held('Aldric'),lyra:held('Lyra'),
+  award:game.q011ShamanCore1061??null,gold:game.gold,questState:game.campaign.questStatus.Q011,
+ };
+}
+
+for(const hosted of [false,true])for(const priorAltar of [false,true])test(
+ `LT095 ${hosted?'hosted':'solo'} Q011 High Shaman ${priorAltar?'preserves the Core already earned by another Hero':'awards the one stocked Core'}`,async({browser},info)=>{
+  const room=await setup(browser,{quest:'Q011',party:['Aldric','Lyra'],actor:'Aldric',searchLocation:'L021',
+   questState:{activeEvent:'WE004',questStatus:{Q011:'Available'}},heroes:{Lyra:{key:'-2,0'}},
+   q011ShamanCore:{priorAltar,order:hosted?'after':'before'}},hosted);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(q011ShamanCoreView);
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({quest:'Q011',actions:3,remaining:['E001','E002','E019'],
+    stock:Number(!priorAltar),aldric:0,lyra:Number(priorAltar),award:null,questState:'Available'});
+   await owner.locator('#attack').click();
+   await chooseAttackTarget(owner,'Choose attack target','Goblin High Shaman');
+   const expected={...before,actions:2,remaining:['E001','E002'],stock:0,aldric:Number(!priorAltar),
+    award:priorAltar?null:{itemId:'LT095',hero:'Aldric',enemyId:expect.any(String)}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   const earned=await read(owner);
+   if(hosted){
+    const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+    expect(q011ShamanCoreView(saved)).toEqual(earned);
+    await reload(room,peer?1:0,{claimTurn:false});
+   }else{
+    await owner.evaluate(()=>{const save=serializableGameState();applySerializedGameState(save);render()});
+   }
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(earned);
+   await info.attach('lt095-q011-high-shaman-core',{contentType:'application/json',
+    body:JSON.stringify({hosted,priorAltar,before,earned,restored:await read(owner)})});
+  }finally{await room.close()}
+ });
 
 function q006Cr156HostedView(game=g){
  const campaign=game.campaign,circle=game.tiles['0,0'];
@@ -18628,23 +18693,16 @@ function ordinaryRoadblockView(game){
    .map(({source,detail,delta})=>({source,detail,delta}))};
 }
 
-for(const {hosted,different,failedShot} of [
- {hosted:false,different:false},{hosted:false,different:true},{hosted:true,different:false},{hosted:true,different:true},
- {hosted:true,different:true,failedShot:1},{hosted:true,different:true,failedShot:2},
-])test(failedShot===1?'EQ055 hosted native Q028 retries the named first Rapid Fire shot after rejoin':
- failedShot===2?'EQ055 hosted native Q028 resumes only the second Rapid Fire shot after rejoin':
- `EQ055 ${hosted?'hosted':'solo'} native Q028 names ${different?'different':'the same'} targets for Rapid Fire and pays Reload`,async({browser},info)=>{
- const room=await setup(browser,{quest:'Q028',party:['Aldric','Lyra'],actor:'Aldric',turnActions:{Aldric:3,Lyra:1},
+function setupRepeatingCrossbow(browser,hosted,actions=3){
+ return setup(browser,{quest:'Q028',party:['Aldric','Lyra'],actor:'Aldric',turnActions:{Aldric:actions,Lyra:1},
   equipped:{Aldric:{Weapon:'EQ055'}},stockedRepeatingCrossbow:'Aldric',heroes:{Aldric:{hp:12,maxHp:12},Lyra:{hp:8,maxHp:8}},
   questState:{activeEvent:'WE010',questStatus:{Q027:'Completed',Q028:'Available'},history:[{event:'WE009',quest:'Q027',outcome:'Completed',day:2}]},
   tiles:{'0,0':{id:'L101',name:'Deep Gate',terrain:'Deep Road',edges:{E:1},revealed:true},
    '1,0':{id:'L102',name:'Deep Road Threshold',terrain:'Deep Road',edges:{W:1},revealed:true}},
   enemies:[{id:'E057',key:'0,0'},{id:'E058',key:'1,0'}]},hosted);
- const [owner,peer=owner]=room.pages;
- const options=owner.locator('#mechanicsActions33621'),rapid=options.getByRole('button',{name:'Rapid Fire · 1 Action',exact:true});
- const first=owner.getByRole('dialog',{name:'Rapid Fire — first target',exact:true});
- const second=owner.getByRole('dialog',{name:'Rapid Fire — second target',exact:true});
- const view=page=>page.evaluate(()=>{
+}
+function repeatingCrossbowState(page){
+ return page.evaluate(()=>{
   const W=ascEnemyWorld1074,magazine=ascMechanicsRules33621.hero(g,'Aldric');
   return {round:g.round,actions:g.actions,uses:magazine.rapidUses||0,pending:magazine.rapidPendingId??null,
    volley:magazine.rapidVolley1061??null,
@@ -18652,16 +18710,30 @@ for(const {hosted,different,failedShot} of [
    reserve:g.equipmentDecks.Rare.filter(id=>id==='EQ055').length,
    enemies:W.all(g).map(({en,key})=>({id:W.enemyId(en),key,hp:en.hp,armor:en.armor}))};
  });
+}
+
+for(const {hosted,different,failedShot} of [
+ {hosted:false,different:false},{hosted:false,different:true},{hosted:true,different:false},{hosted:true,different:true},
+ {hosted:true,different:true,failedShot:1},{hosted:true,different:true,failedShot:2},
+])test(failedShot===1?'EQ055 hosted native Q028 retries the named first Rapid Fire shot after rejoin':
+ failedShot===2?'EQ055 hosted native Q028 resumes only the second Rapid Fire shot after rejoin':
+ `EQ055 ${hosted?'hosted':'solo'} native Q028 names ${different?'different':'the same'} targets for Rapid Fire and pays Reload`,async({browser},info)=>{
+ const room=await setupRepeatingCrossbow(browser,hosted);
+ const [owner,peer=owner]=room.pages;
+ const options=owner.locator('#mechanicsActions33621'),rapid=options.getByRole('button',{name:'Rapid Fire · 1 Action',exact:true});
+ const first=owner.getByRole('dialog',{name:'Rapid Fire — first target',exact:true});
+ const second=owner.getByRole('dialog',{name:'Rapid Fire — second target',exact:true});
+
  try{
   const offering=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L101"]');
   await offering.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
   await expect(offering).toBeHidden();
-  const before=await view(owner);
+  const before=await repeatingCrossbowState(owner);
   expect(before).toEqual({round:3,actions:3,uses:0,pending:null,volley:null,weapon:'EQ055',carried:0,reserve:0,
    enemies:[{id:'E057',key:'0,0',hp:12,armor:2},{id:'E058',key:'1,0',hp:10,armor:1}]});
   await rapid.click();
   await first.getByRole('button',{name:'Cancel',exact:true}).click();
-  await expect.poll(()=>view(owner)).toEqual(before);
+  await expect.poll(()=>repeatingCrossbowState(owner)).toEqual(before);
   const readWire=()=>owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
    message.data.reason?.startsWith('rapid-fire-')).map(({message})=>({reason:message.data.reason,changes:message.data.changes,
     shot:message.data.rapidFireShot1061})));
@@ -18685,32 +18757,32 @@ for(const {hosted,different,failedShot} of [
     await rapid.click();
     await first.getByRole('button',{name:'Stonebound Miner',exact:true}).click();
     if(failedShot===2){
-     await expect.poll(async()=>(await view(peer)).enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
+     await expect.poll(async()=>(await repeatingCrossbowState(peer)).enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
      await second.getByRole('button',{name:'Deep Road Stalker',exact:true}).click();
     }
     const packet=await owner.waitForFunction(()=>enemyAudit1074.packets.find(packet=>packet.type==='COMBAT_COMMAND_REJECTED'&&
       /Rapid Fire shot could not be saved/.test(packet.data?.reason)));
     rejection=await packet.evaluate(packet=>({type:packet.type,reason:packet.data.reason}));
     await expect(second).toHaveCount(0);
-    rejected=await view(owner);
+    rejected=await repeatingCrossbowState(owner);
     expect(rejected).toMatchObject({actions:2,uses:1,pending:expect.any(String),
      volley:{id:rejected.pending,firstTarget:expect.any(String),shots:failedShot-1}});
     expect(rejected.enemies.map(enemy=>enemy.hp)).toEqual(failedShot===1?[12,10]:[10,10]);
-    await expect.poll(()=>view(peer)).toEqual(rejected);
+    await expect.poll(()=>repeatingCrossbowState(peer)).toEqual(rejected);
     beforeReconnect=await readWire();
    }finally{if(fs.existsSync(blocked))fs.rmdirSync(blocked);}
    await reload(room,0,{claimTurn:false});
    const retry=options.getByRole('button',{name:failedShot===1?'Retry Rapid Fire → Stonebound Miner':'Resume Rapid Fire',exact:true});
    await expect(retry).toBeEnabled();
-   const restored=await view(owner);
+   const restored=await repeatingCrossbowState(owner);
    expect(restored).toEqual(rejected);
    await retry.click();
    await expect(first).toHaveCount(0);
    await expect(second).toBeVisible();
-   await expect.poll(async()=>(await view(peer)).enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
+   await expect.poll(async()=>(await repeatingCrossbowState(peer)).enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
    await second.getByRole('button',{name:'Deep Road Stalker',exact:true}).click();
    const final={...before,actions:2,uses:1,enemies:[{...before.enemies[0],hp:10},{...before.enemies[1],hp:7}]};
-   for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(final);
+   for(const page of room.pages)await expect.poll(()=>repeatingCrossbowState(page)).toEqual(final);
    const afterReconnect=await readWire();
    expect(beforeReconnect.map(({shot,changes})=>[shot.index,changes.map(hit=>hit.hpDelta)])).toEqual(
     failedShot===1?[[0,[-2]]]:[[0,[-2]],[1,[-3]]]);
@@ -18719,7 +18791,7 @@ for(const {hosted,different,failedShot} of [
    expect(afterReconnect[0]).toEqual(beforeReconnect.at(-1));
    expect(afterReconnect.at(-1).shot.targetId).not.toBe(beforeReconnect[0].shot.targetId);
    await reload(room,0,{claimTurn:false});
-   await expect.poll(()=>view(owner)).toEqual(final);
+   await expect.poll(()=>repeatingCrossbowState(owner)).toEqual(final);
    await info.attach(failedShot===1?'eq055-failed-first-shot-held':'eq055-failed-second-shot-held',
     {body:JSON.stringify({before,rejected,restored,final,rejection,wire:{beforeReconnect,afterReconnect}}),contentType:'application/json'});
    return;
@@ -18727,16 +18799,16 @@ for(const {hosted,different,failedShot} of [
   await rapid.click();
   await first.getByRole('button',{name:'Stonebound Miner',exact:true}).click();
   await expect(second).toBeVisible();
-  const held=await view(owner);
+  const held=await repeatingCrossbowState(owner);
   expect(held).toMatchObject({actions:2,uses:1});
-  if(hosted)await expect.poll(async()=>(await view(peer)).enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
+  if(hosted)await expect.poll(async()=>(await repeatingCrossbowState(peer)).enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
   else expect(held.enemies.map(enemy=>enemy.hp)).toEqual([10,10]);
   await second.getByRole('button',{name:different?'Deep Road Stalker':'Stonebound Miner',exact:true}).click();
   const volley={...before,actions:2,uses:1,enemies:[{...before.enemies[0],hp:different?10:8},{...before.enemies[1],hp:different?7:10}]};
-  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(volley);
+  for(const page of room.pages)await expect.poll(()=>repeatingCrossbowState(page)).toEqual(volley);
   await options.getByRole('button',{name:'Reload · 1 Action',exact:true}).click();
   const reloaded={...volley,actions:1,uses:0};
-  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(reloaded);
+  for(const page of room.pages)await expect.poll(()=>repeatingCrossbowState(page)).toEqual(reloaded);
   const wire=hosted?await readWire():[];
   if(hosted){
    expect(wire.map(({reason,changes})=>[reason,changes.map(hit=>hit.hpDelta)])).toEqual([
@@ -18747,9 +18819,52 @@ for(const {hosted,different,failedShot} of [
    expect(wire[0].changes[0].enemyId===wire[1].changes[0].enemyId).toBe(!different);
   }
   await reload(room,hosted?1:0,{claimTurn:false});
-  await expect.poll(()=>view(peer)).toEqual(reloaded);
-  await info.attach('eq055-two-named-shots-and-reload',{body:JSON.stringify({hosted,different,before,held,volley,reloaded,restored:await view(peer),wire}),
+  await expect.poll(()=>repeatingCrossbowState(peer)).toEqual(reloaded);
+  await info.attach('eq055-two-named-shots-and-reload',{body:JSON.stringify({hosted,different,before,held,volley,reloaded,restored:await repeatingCrossbowState(peer),wire}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ055 ${hosted?'hosted':'solo'} native Q028 fires all six magazine shots before a one-Action Reload`,async({browser},info)=>{
+ const room=await setupRepeatingCrossbow(browser,hosted,5);
+ const [owner,peer=owner]=room.pages;
+ const options=owner.locator('#mechanicsActions33621');
+ const rapid=options.getByRole('button',{name:'Rapid Fire · 1 Action',exact:true});
+ const first=owner.getByRole('dialog',{name:'Rapid Fire — first target',exact:true});
+ const offering=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L101"]');
+ try{
+  await offering.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
+  await expect(offering).toBeHidden();
+  const before=await repeatingCrossbowState(owner);
+  expect(before).toMatchObject({actions:5,uses:0,weapon:'EQ055',reserve:0});
+  expect(await owner.evaluate(()=>equipmentById('EQ055').ability2)).toBe(
+   'Magazine — a full magazine holds three Rapid Fire uses (six shots). Reload costs 1 Action.');
+  const volleys=[];
+  for(let uses=1;uses<=3;uses++){
+   await rapid.click();
+   await chooseAttackTarget(owner,'Rapid Fire — first target','Stonebound Miner');
+   await chooseAttackTarget(owner,'Rapid Fire — second target','Deep Road Stalker');
+   const checkpoint={...before,actions:5-uses,uses,
+    enemies:[{...before.enemies[0],hp:12-2*uses},{...before.enemies[1],hp:10-3*uses}]};
+   for(const page of room.pages)await expect.poll(()=>repeatingCrossbowState(page)).toEqual(checkpoint);
+   volleys.push(checkpoint);
+  }
+  const empty=volleys.at(-1);
+  await reload(room);
+  await expect.poll(()=>repeatingCrossbowState(owner)).toEqual(empty);
+  await rapid.click();
+  await expect(owner.locator('#log')).toContainText('Reload before using Rapid Fire again.');
+  await expect(first).toHaveCount(0);
+  for(const page of room.pages)await expect.poll(()=>repeatingCrossbowState(page)).toEqual(empty);
+  await options.getByRole('button',{name:'Reload · 1 Action',exact:true}).click();
+  const reloaded={...empty,actions:1,uses:0};
+  for(const page of room.pages)await expect.poll(()=>repeatingCrossbowState(page)).toEqual(reloaded);
+  await rapid.click();
+  await expect(first).toBeVisible();
+  await first.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await repeatingCrossbowState(peer)).toEqual(reloaded);
+  await info.attach('eq055-three-uses-six-shots',{body:JSON.stringify({hosted,before,volleys,reloaded,
+   fourthUseRejected:true,restoredEmptyMagazine:true}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

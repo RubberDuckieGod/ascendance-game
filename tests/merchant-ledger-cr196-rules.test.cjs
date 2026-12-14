@@ -28,6 +28,42 @@ function fixture() {
   return g;
 }
 
+test('LT114 solo Stonebrook hand-in requires a successful Q002 escort and one authorized held physical copy', () => {
+  const board = require('../public/masterworks-downtime-rules-1061.js');
+  const game = fixture();
+  game.reputation = 2;
+  game.campaign.questStatus.Q002 = 'Available';
+  game.campaign.history = [{ quest: 'Q002', day: 1, outcome: 'Retreated' }];
+  const offer = () => board.questBoardOffer(game, hero, board.ledgerTurnInType);
+  const submit = token => board.turnInMerchantLedger(game, hero, { token });
+  assert.match(offer().error, /Escort the Merchant Caravan successfully/);
+  const before = structuredClone(game);
+  assert.match(submit('stale').error, /Escort the Merchant Caravan successfully/);
+  assert.deepEqual(game, before);
+  game.campaign.questStatus.Q002 = 'Completed';
+  game.campaign.history.push({ quest: 'Q002', day: 2, outcome: 'Completed' });
+  assert.ok(offer().token);
+  assert.match(submit('stale').error, /offer changed/);
+  game.campaign.questBoardAvailable = false;
+  assert.equal(offer(), null);
+  assert.match(submit('stale').error, /open Stonebrook Quest Board/);
+  game.campaign.questBoardAvailable = true;
+  game.reputation = 6;
+  assert.match(offer().error, /at its limit/);
+  game.reputation = 2;
+  const physical = game.inventory[hero].find(row => row.id === 'LT114');
+  physical.questControlled = true;
+  assert.match(offer().error, /no Merchant Ledger/);
+  delete physical.questControlled;
+  assert.deepEqual(submit(offer().token), { itemId: 'LT114', quantity: 1, reputationGain: 1, reputation: 3 });
+  assert.deepEqual(game.inventory[hero], before.inventory[hero].filter(row => row.id !== 'LT114'));
+  assert.deepEqual(game.lootDeck, before.lootDeck);
+  assert.deepEqual(game.lootDiscard, [...before.lootDiscard, 'LT114']);
+  assert.equal(game.actions, before.actions);
+  assert.equal(game.gold, before.gold);
+  assert.match(offer().error, /no Merchant Ledger/);
+});
+
 test('CR196 at Stonebrook consumes one physical Hoard, Merchant Ledger and Runic Ink with no Gold or Hero Actions', () => {
   const recipe = downtime.recipe('CR196');
   assert.deepEqual([recipe.profession, recipe.tier, recipe.tool, recipe.actions, recipe.gold, recipe.unlock],

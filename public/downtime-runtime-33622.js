@@ -97,8 +97,9 @@ function announce(hero,type,profession,result={}){
   const message=`${name(hero)} buys ${result.name} for ${result.price} Party Gold.`;
   if(typeof log==='function')log(`Night Market: ${message}`);
   notice('Night Market purchase complete',message);
- }else if(type==='GoblinBannerScrap'){
-  if(typeof log==='function')log(`Stonebrook Quest Board: ${name(hero)} turns in one Goblin Banner Scrap. +1 General Reputation.`);
+ }else if(preparation()?.questBoardItems&&Object.hasOwn(preparation().questBoardItems,type)){
+  const item=preparation().questBoardItems[type];
+  if(typeof log==='function')log(`Stonebrook Quest Board: ${name(hero)} turns in one ${item.name}. +1 General Reputation.`);
  }else if(type==='Craft'){
   if(typeof log==='function')log(`DOWNTIME: ${hero} chooses Craft. Downtime crafting is enabled for this Hero.`);
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
@@ -306,23 +307,24 @@ function useVillageService(hero,service){
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
-function turnInBannerScrap(hero,token){
+function turnInQuestBoardItem(hero,type,token){
  resetRoom();
  const game=G(),rules=preparation();
- if(!rules?.questBoardBannerOffer||typeof mpCanControl==='function'&&!mpCanControl(hero))return {error:'Use the Quest Board with your own Hero.'};
+ if(!rules?.questBoardOffer||typeof mpCanControl==='function'&&!mpCanControl(hero))return {error:'Use the Quest Board with your own Hero.'};
  if([...requests.values()].some(entry=>entry.hero===hero))return {error:'Wait for your current choice to finish.'};
  const remote=remoteMode();
  if(remote&&!connected())return {error:'Reconnect to the party before using the Quest Board.'};
  if(remote&&inventoryPending(window.ascendance3312?.()))return {error:'Wait for your inventory changes to finish.'};
- const context=remote?{turnHero:window.ascRoomTurn33618?.turnHero()??''}:{turnHero:controlledHero()};
- const offer=rules.questBoardBannerOffer(game,hero,context);
+ const context={hosted:remote,turnHero:remote?window.ascRoomTurn33618?.turnHero()??'':controlledHero()};
+ const offer=rules.questBoardOffer(game,hero,type,context);
  if(!offer||!token||offer.token!==token)return {error:offer?.error||'The Quest Board offer changed. Review the current turn-in.'};
- if(remote)return request(hero,rules.bannerTurnInType,'',{op:rules.bannerTurnInOp,token});
+ if(remote)return request(hero,type,'',{op:rules.bannerTurnInOp,token});
  if(!game.campaign.downtime&&typeof busy==='function'&&busy())return {error:'Resolve the current effect before using the Quest Board.'};
- const result=rules.turnInBannerScrap(game,hero,{token},context);
- if(!result.error){announce(hero,rules.bannerTurnInType,'',result);redraw()}
+ const result=rules.turnInQuestBoardItem(game,hero,type,{token},context);
+ if(!result.error){announce(hero,type,'',result);redraw()}
  return result;
 }
+function turnInBannerScrap(hero,token){return turnInQuestBoardItem(hero,preparation()?.bannerTurnInType,token)}
 async function craft(recipeId,{useIronwood=false,targetReference}={}){
  resetRoom();
  const hero=typeof inventoryHero==='function'?inventoryHero():controlledHero();
@@ -737,7 +739,7 @@ function install(){
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,buyNightMarket,requestEpitaph,requestStashAllocation,requestClericResurrection,turnInBannerScrap,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,buyNightMarket,requestEpitaph,requestStashAllocation,requestClericResurrection,turnInQuestBoardItem,turnInBannerScrap,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

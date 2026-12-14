@@ -57,12 +57,12 @@ test.after(async()=>{
  if(storage)fs.rmSync(storage,{force:true,recursive:true});
 });
 
-function board(){
+function board(actions=3){
  const enemy=(id,index)=>{
   const printed=world.C.get(id);
   return {...clone(printed),enemyId:id,enemyUid1074:`rapid-auth-${index}`,name:printed.name,hp:printed.hp,max:printed.hp,conditions:[]};
  };
- return {round,phase:'Hero Phase',activeHero:hero,partyHeroes:[hero,peer],hp:12,maxHp:12,hero:{x:0,y:0},actions:3,conditions:[],
+ return {round,phase:'Hero Phase',activeHero:hero,partyHeroes:[hero,peer],hp:12,maxHp:12,hero:{x:0,y:0},actions,conditions:[],
   heroDeck:[],heroHand:[],heroDiscard:[],lyra:{hp:8,maxHp:8,actions:1,x:0,y:0,conditions:[]},lyraDeck:[],lyraHand:[],lyraDiscard:[],
   equipped:{Aldric:{Weapon:'EQ055',Offhand:null,Shield:null,Armor:null,Accessory:[]},Lyra:{Accessory:[]}},
   inventory:{Aldric:[],Lyra:[]},equipmentDecks:{Rare:['EQ031']},partyQuestItems:[],levels:{Aldric:1,Lyra:1},xp:{Aldric:0,Lyra:0},gold:15,reputation:0,
@@ -72,7 +72,7 @@ function board(){
   campaign:{instanceId32537:'eq055-rapid-canonical',currentQuest:'Q028',activeEvent:'WE010',day:3,downtime:false,
    questStatus:{Q027:'Completed',Q028:'Available'},history:[{event:'WE009',quest:'Q027',outcome:'Completed',day:2}],heroFates:{}},
   roomAuthority3300:{version:'3.36.21',round,phase:'Hero Phase',turnHero:hero,started:{Aldric:true,Lyra:true},
-   actions:{Aldric:3,Lyra:1},passed:{Aldric:false,Lyra:false},startSeqByHero:{Aldric:1,Lyra:1},activationSeq:1,seq:1}};
+   actions:{Aldric:actions,Lyra:1},passed:{Aldric:false,Lyra:false},startSeqByHero:{Aldric:1,Lyra:1},activationSeq:1,seq:1}};
 }
 function summary(game){
  const magazine=game.mechanics33621?.heroes?.Aldric;
@@ -192,4 +192,55 @@ test('EQ055 rejects either named shot on failed save and resumes exactly that pa
  const settled={...secondSettled,pending:null,volley:null};
  await check(settled);
  t.diagnostic(JSON.stringify({held,failures,firstSettled,secondSettled,settled,rejoins:2,protectedFirstTarget:true,protectedCommittedFirst:true}));
+});
+
+test('EQ055 rejects a fourth volley with Actions left and restores three uses on a paid Reload',async t=>{
+ const room='EQ055-MAGAZINE-CAPACITY',disk=path.join(storage,room+'.json');
+ fs.writeFileSync(disk,JSON.stringify({room,state:{adventureStarted32723:true,game:board(5)}}));
+ const owner=await connect(room,hero),guest=await connect(room,peer);
+ const saved=()=>summary(JSON.parse(fs.readFileSync(disk,'utf8')).state.game);
+ const before=summary(await owner.state()),[miner,stalker]=before.enemies.map(enemy=>enemy.uid);
+ const checkpoints=[];
+ const check=async expected=>{
+  assert.deepEqual(summary(await guest.state()),expected);
+  assert.deepEqual(saved(),expected);
+ };
+ for(let uses=1;uses<=3;uses++){
+  const id=`capacity-volley-${uses}`;
+  const opened=await owner.command('MECHANICS_COMMAND','RAPID_FIRE',id,{rapidFirstTarget1061:miner});
+  assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
+  assert.deepEqual(opened.data.result,{shots:2,cost:1});
+  for(const [index,targetId,hpDelta] of [[0,miner,-2],[1,stalker,-3]]){
+   const result=await owner.command('COMBAT_COMMAND',null,`${id}-${index}`,{
+    reason:index?'rapid-fire-finished':'rapid-fire-first-shot',rapidFireShot1061:{id,index,targetId},changes:[{enemyId:targetId,hpDelta}],
+   });
+   assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  }
+  const finished=await owner.command('MECHANICS_COMMAND','FINISH_RAPID',`${id}-finish`);
+  assert.equal(finished.type,'MECHANICS_COMMAND_ACK',finished.data.reason);
+  const expected={...before,actions:5-uses,uses,enemies:[{...before.enemies[0],hp:12-2*uses},{...before.enemies[1],hp:10-3*uses}]};
+  await check(expected);
+  checkpoints.push(expected);
+ }
+ const empty=checkpoints.at(-1),fourth='capacity-fourth';
+ const exceeded=await owner.command('MECHANICS_COMMAND','RAPID_FIRE',fourth,{rapidFirstTarget1061:miner});
+ assert.equal(exceeded.type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(exceeded.data.reason,'Reload the magazine first.');
+ await check(empty);
+ const disconnected=once(owner.ws,'close');owner.ws.terminate();await disconnected;
+ const rejoined=await connect(room,hero,owner.credential);
+ assert.deepEqual(summary(await rejoined.state()),{...empty,turn:null});
+ const resumed=await rejoined.command('TURN_COMMAND','CLAIM_TURN','capacity-reclaim');
+ assert.equal(resumed.type,'TURN_COMMAND_ACK',resumed.data.reason);
+ await check(empty);
+ const paid=await rejoined.command('MECHANICS_COMMAND','RELOAD','capacity-reload');
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual(paid.data.result,{cost:1});
+ const reloaded={...empty,actions:1,uses:0};
+ await check(reloaded);
+ const reopened=await rejoined.command('MECHANICS_COMMAND','RAPID_FIRE',fourth,{rapidFirstTarget1061:miner});
+ assert.equal(reopened.type,'MECHANICS_COMMAND_ACK',reopened.data.reason);
+ const confirmed={...reloaded,actions:0,uses:1,pending:fourth,volley:{id:fourth,firstTarget:miner,shots:0}};
+ await check(confirmed);
+ t.diagnostic(JSON.stringify({before,checkpoints,reloaded,confirmed,exceeded:exceeded.data.reason}));
 });

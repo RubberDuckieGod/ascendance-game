@@ -216,3 +216,31 @@ test('The approved Brace counter spends Sundering after a surviving, prevented o
  assert.equal(lethal.result.sunderingBlow.applied,false);
  assert.equal(settle(5,[],[lethal.result]).result.sunderingBlow,undefined);
 });
+
+test('Lethal Set Snare gives Rowan the defeat credit while preserving Sundering Blow for direct damage',()=>{
+ const Snare=require('../public/snare-rules-33622.js');
+ const trapped=enemy('snared','crypt',2),target=enemy('direct-target'),g=game(trapped,target);
+ g.partyHeroes=['Rowan'];g.equipped={Rowan:{Weapon:'EQ015'}};
+ const handCard={id:'H005-009',uid:'paid-snare',cost:1};
+ const rowan={x:0,y:0,hp:12,actions:3,conditions:[],hand:[handCard],discard:[]};
+ g.heroRuntimeStates={Rowan:rowan};
+ const site=g.tiles['1,0'];
+ const placed=Snare.placeCard(g,'Rowan',{tileKey:'1,0',cardUid:handCard.uid},
+  {body:rowan,neighbors:[{key:'1,0',t:site}]});
+ assert.equal(placed.placed,true);
+ assert.equal(rowan.actions,2);
+ assert.deepEqual(rowan.discard,[handCard]);
+ const before=Snare.capture(g);
+ g.tiles['0,0'].enemies.shift();
+ site.enemies.push(trapped);
+ assert.deepEqual(Snare.resolveEntries(g,before),[{triggered:true,snareId:placed.snareId,enemyId:Snare.identity(g,trapped),
+  owner:'Rowan',tileKey:'1,0',beforeHp:2,afterHp:0,killed:true}]);
+ assert.equal(trapped._killOwner32521,'Rowan');
+ assert.equal(g.heroKills3259.Rowan,1);
+ assert.deepEqual(site.enemies,[]);
+ assert.equal(site.snare32526,undefined);
+ assert.equal(receipt(g),undefined);
+ assert.deepEqual(Snare.resolveEntries(g,before),[]);
+ assert.equal(g.heroKills3259.Rowan,1);
+ assert.equal(hit(g,target,2,{attackerId:'Rowan'}).sunderingBlow.applied,true);
+});

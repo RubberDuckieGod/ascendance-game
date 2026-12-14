@@ -106,6 +106,57 @@ test('EQ026 Protector’s Oath ends when the wielder takes the actual hosted Cut
  assert.equal(W.normalHero(saved,'Aldric').armor,baseArmor);
 });
 
+test('LT095 Q011 verified High Shaman attack rolls back a failed save and awards the shared Core once',{timeout:20000},async t=>{
+ const W=require('../public/enemy-world-v1074.js'),itemId='LT095',deck=[itemId,'LT100'];
+ const r=await cacheRoom(t,'L021',[],deck,[],null,g=>{
+  Object.assign(g.campaign,{currentQuest:'Q011',activeEvent:'WE004',questStatus:{Q011:'Available'}});
+  Object.assign(g.tiles['1,0'],{id:'L021',name:'Goblin Throne Room',enc:false,revealed:true,
+   enemies:[{workbookId:'E019',name:'Goblin High Shaman',hp:1,max:12,armor:1,conditions:[]},
+    {workbookId:'E001',name:'Goblin Raider',hp:6,max:6,armor:1,conditions:[]}]});
+  Object.assign(g.heroRuntimeStates.Rowan,{x:1,y:0});
+ });
+ const {rowan,aldric}=r,initial=(await rowan.canonical()).data.game;
+ const target=initial.tiles['1,0'].enemies.find(en=>en.workbookId==='E019'),enemyId=target.roomEnemyId3301;
+ const id='Q011-SHAMAN-CORE';
+ const changes=[{enemyId,hpDelta:-1,remove:true}];
+ const command=owner=>owner.rpc('COMBAT_COMMAND',null,{id,changes});
+ assert.equal((await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ assert.match((await command(rowan)).data.reason,/current rules receipt/);
+ const attack={eventId:id,attackerId:'Rowan',attackerKind:'hero',isAttack:true,ranged:false,melee:true,damageType:'Physical'};
+ const event={enemyId,incoming:1,attack,beforeState:structuredClone(target.enemyState1074||{}),afterDamage:1};
+ const defeat=owner=>owner.rpc('COMBAT_COMMAND',null,{id,changes,enemyEvents1074:[event],sourceHash1074:W.C.source.sha256});
+ assert.equal((await defeat(aldric)).type,'COMBAT_COMMAND_REJECTED');
+ const blocker=r.file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  assert.match((await defeat(rowan)).data.reason,/High Shaman Attack could not be saved/);
+  const live=(await aldric.canonical()).data.game;
+  assert.deepEqual(live.lootDeck,deck);
+  assert.deepEqual(live.inventory.Rowan,[]);
+  assert.equal(live.tiles['1,0'].enemies.find(en=>en.roomEnemyId3301===enemyId).hp,1);
+  assert.equal(live.heroRuntimeStates.Rowan.actions,2);
+ }finally{fs.rmdirSync(blocker)}
+ const committed=await defeat(rowan);
+ assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+ const checkpoint={itemId,hero:'Rowan',enemyId},read=game=>{
+  assert.deepEqual(game.q011ShamanCore1061,checkpoint);
+  assert.deepEqual(game.lootDeck,['LT100']);
+  assert.deepEqual(game.inventory.Rowan,[loot(itemId,1)]);
+  assert.deepEqual(game.inventory.Aldric,[]);
+  assert.equal(game.heroRuntimeStates.Rowan.actions,2);
+  assert.equal(game.tiles['1,0'].enemies.some(en=>en.roomEnemyId3301===enemyId),false);
+  assert.equal(game.campaign.questStatus.Q011,'Available');
+ };
+ await aldric.wait(0,m=>m.type==='RESOURCE_STATE'&&m.data.reason==='q011-shaman-core');
+ read((await aldric.canonical()).data.game);
+ assert.equal((await defeat(rowan)).data.duplicate,true);
+ const token=await rowan.wait(0,m=>m.type==='REJOIN_CREDENTIAL');
+ await r.restart();
+ const rejoined=await r.join('Rowan',token.data.token);
+ read((await rejoined.canonical()).data.game);
+ assert.equal((await defeat(rejoined)).data.duplicate,true);
+ read(r.read().game);
+});
+
 test('Loot the Camp grants two matched physical Loot cards and 50 Gold once after its actual room combat clears',{timeout:20000},async t=>{
  const sealed={id:'LT073',qty:1,sealed:true};
  const stock=['LT073','LT044','LT119','LT100',sealed];

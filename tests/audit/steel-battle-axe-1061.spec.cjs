@@ -165,3 +165,126 @@ test('Steel Battle Axe changes Armor on exactly the first damaged enemy in multi
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+function seedRowanSnare(room){
+ init('Q013',room?['Rowan','Aldric']:['Rowan']);lobbyClose();
+ lobbySetMultiplayerControls('local','STEELSNAREFIXTURE','Rowan');
+ g.campaign.instanceId32537='steel-battle-axe-set-snare';
+ Object.assign(g,{activeHero:'Rowan',turnHero:'Rowan',phase:'Hero Phase',round:1,adventureLog:[]});
+ const tiles=['L051','L052','L053','L054'].map(id=>LOCS.find(tile=>tile.id===id));
+ g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index-1},0`,{...tile,
+  edges:{W:index>0,E:index<3},enc:false,revealed:true,revealResolved:true,visited:true,
+  firstVisitUsed:true,firstVisitTriggered:true,enemies:[]}]));
+ const stock=g.equipmentDecks.Uncommon,index=stock.indexOf('EQ015');
+ if(index<0)throw Error('Expected the physical Steel Battle Axe in stock.');
+ stock.splice(index,1);addInventoryItem('Rowan','EQ015','equipment',1);
+ const axe=g.inventory.Rowan.find(item=>item.id==='EQ015');
+ equipInventoryItem('Rowan',axe.key,axe.instanceId);
+ if(!ascEnemyWorld1074.steelBattleAxe(g,'Rowan'))throw Error('The physical Steel Battle Axe did not equip.');
+ const body=ascStatusRules33627.body(g,'Rowan');
+ const deck=[...body.hand,...body.deck,...body.discard].sort((a,b)=>a.id.localeCompare(b.id));
+ const snareIndex=deck.findIndex(card=>card.id==='H005-009');
+ if(snareIndex<0)throw Error('Expected a physical Set Snare in Rowan’s deck.');
+ const [snare]=deck.splice(snareIndex,1);
+ Object.assign(body,{x:0,y:0,actions:3,conditions:[],hand:[{...snare,uid:'steel-axe-physical-set-snare'}],deck,discard:[]});
+ const token='steel-axe-set-snare-gravebound-patrol';
+ g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token,origin:{x:2,y:0}};
+ g.tiles['2,0'].enemies=[{...encounterEnemy320('E040'),enemyUid1074:'steel-axe-gravebound-soldier',encounterToken:token}];
+ if(room){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Rowan',
+   started:{Rowan:true,Aldric:false},actions:{Rowan:3,Aldric:0},startSeqByHero:{Rowan:1,Aldric:0},
+   passed:{Rowan:false,Aldric:false},activationSeq:1,seq:4};
+ }
+ render();
+ return serializableGameState();
+}
+
+function viewRowanSnare(){
+ const world=ascEnemyWorld1074,rowan=ascStatusRules33627.body(g,'Rowan');
+ const soldier=world.all(g).find(({en})=>world.enemyId(en)==='E040');
+ const uid='steel-axe-physical-set-snare';
+ return {round:g.round,actions:rowan.actions,position:[rowan.x,rowan.y],weapon:g.equipped.Rowan.Weapon,
+  stock:g.equipmentDecks.Uncommon.filter(id=>id==='EQ015').length,encounter:g.activeEncounter320?.token,
+  held:rowan.hand.some(card=>card.uid===uid),discarded:rowan.discard.filter(card=>card.uid===uid).length,
+  trap:g.tiles['1,0'].snare32526?.owner??null,soldier:soldier&&{id:soldier.en.roomEnemyId3301||soldier.uid,
+   location:soldier.key,hp:soldier.en.hp,armor:world.effectiveEnemyArmor(g,soldier.en),baseArmor:soldier.en.armor,
+   rooted:ascStatusRules33627.has(soldier.en,'Rooted')},uses:Object.values(g[world.steelBattleAxeField]?.uses||{})};
+}
+
+for(const online of [false,true])test(`EQ015 ${online?'hosted':'solo'} Set Snare leaves Sundering Blow for Rowan’s direct paid hit`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [rowan,peer]=await Promise.all(contexts.map(context=>context.newPage())),observer=peer||rowan,legacyDialogs=[];
+ const clients=[rowan,peer].filter(Boolean),room='AXESNARE'+Date.now();
+ try{
+  for(const page of clients){
+   await open(page);
+   page.on('dialog',dialog=>legacyDialogs.push(dialog.message()));
+   await page.waitForFunction(()=>window.ascSnare33622&&window.ascPhaseSync33625?.ready());
+  }
+  const state=await rowan.evaluate(seedRowanSnare,online);
+  if(peer){
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(rowan,room,'Rowan');await join(peer,room,'Aldric');
+  }
+  const before=await observer.evaluate(viewRowanSnare);
+  expect(await rowan.evaluate(()=>equipmentById('EQ015').ability1)).toContain(
+   'Rowan’s Set Snare damage does not use Sundering Blow.');
+  expect(before).toMatchObject({round:1,actions:3,position:[0,0],weapon:'EQ015',stock:0,held:true,discarded:0,trap:null,uses:[],
+   soldier:{id:expect.any(String),location:'2,0',hp:12,armor:2,baseArmor:2,rooted:false}});
+  await rowan.locator('#runtimeHeroHand').getByRole('button',{name:/^Set Snare/}).click();
+  const picker=rowan.getByRole('dialog',{name:'Set Snare',exact:true});
+  await picker.getByRole('button',{name:'Waystone Crossing',exact:true}).click();
+  const armed={...before,actions:2,held:false,discarded:1,trap:'Rowan'};
+  for(const page of clients)await expect.poll(()=>page.evaluate(viewRowanSnare)).toEqual(armed);
+  await rowan.locator('#pass32521').click();
+  if(peer){
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await peer.locator('#pass32521').click();
+  }
+  const trapped={round:2,encounter:before.encounter,trap:null,discarded:1,
+   soldier:{...before.soldier,location:'1,0',hp:10,rooted:true},uses:[]};
+  for(const page of clients)await expect.poll(()=>page.evaluate(viewRowanSnare),{timeout:20000}).toMatchObject(trapped);
+  if(peer&&await rowan.evaluate(()=>ascRoomTurn33618.state()?.turnHero!=='Rowan')){
+   await rowan.evaluate(()=>ascRoomTurn33618.claim());
+   await rowan.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  }
+  await rowan.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>observer.evaluate(viewRowanSnare)).toMatchObject({actions:2,position:[1,0],uses:[]});
+  await rowan.getByRole('button',{name:'Skip Pathfinder',exact:true}).click();
+  const attack=await rowan.evaluate(()=>activeAttackValue());
+  await basic(rowan);
+  await expect.poll(()=>observer.evaluate(viewRowanSnare)).toMatchObject({actions:1,position:[1,0],trap:null,
+   soldier:{id:before.soldier.id,armor:1,baseArmor:2,rooted:true},uses:[{hero:'Rowan',enemyId:before.soldier.id,applied:true}]});
+  const struck=await observer.evaluate(viewRowanSnare);
+  expect(struck.soldier.hp).toBe(10-Math.max(1,attack-2));
+  expect(struck.uses).toHaveLength(1);
+  for(const page of clients)await expect.poll(()=>page.evaluate(viewRowanSnare)).toEqual(struck);
+  if(peer){
+   const saved=JSON.parse(await fs.readFile(path.join(server.dir,room+'.json'),'utf8')).state.game;
+   const [[scope,receipt]]=Object.entries(saved.steelBattleAxe1061.uses);
+   expect(JSON.parse(scope).at(-1)).toBe(before.encounter);
+   expect(receipt).toEqual(struck.uses[0]);
+   await rowan.reload({waitUntil:'domcontentloaded'});await join(rowan,room,'Rowan');
+  }else{
+   const saved=await rowan.evaluate(()=>buildSaveFile('Set Snare and Sundering Blow'));
+   await rowan.reload({waitUntil:'domcontentloaded'});
+   await rowan.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+   await rowan.evaluate(raw=>applyLoadedSave(raw),saved);
+  }
+  await expect.poll(()=>rowan.evaluate(viewRowanSnare)).toEqual(struck);
+  expect(legacyDialogs).toEqual([]);
+  await info.attach('eq015-set-snare-direct-damage',{contentType:'application/json',
+   body:JSON.stringify({online,before,armed,trapped,struck,restored:await rowan.evaluate(viewRowanSnare)})});
+ }catch(error){
+  await info.attach('eq015-set-snare-diagnostics',{contentType:'application/json',body:JSON.stringify(
+   await Promise.all(clients.map(page=>page.evaluate(()=>({phase:g.phase,round:g.round,turn:g.roomAuthority3300,
+    log:g.adventureLog.slice(0,20),axe:g.steelBattleAxe1061,tiles:g.tiles,
+    attackUI:{blocked:busy(),hero:controlledHero(),actions:heroActionCount(controlledHero()),
+     targets:basicAttackTargetOptions('Rowan').map(target=>target.en.name),
+     pathfinder:window.ascScoutCompassRuntime1061?.pending()}})).catch(()=>null))))});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
