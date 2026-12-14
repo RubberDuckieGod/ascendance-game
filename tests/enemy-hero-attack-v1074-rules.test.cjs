@@ -946,3 +946,25 @@ test('EQ042 Shadowfang gives the equipped Basic Attack Shadow damage',()=>{
  g.equipped[hero].Weapon='EQ002';
  assert.equal(A.basicDamageType(g,hero),'Physical');
 });
+
+function craneStanceBoard(){
+ const hero='Kael',enemy={...structuredClone(W.C.get('E001')),enemyId:'E001',enemyUid1074:'local-crane-raider',
+  hp:8,max:8,armor:0,conditions:[]};
+ const state={round:4,phase:'Hero Phase',activeHero:hero,partyHeroes:[hero],inventory:{Kael:[]},
+  heroRuntimeStates:{Kael:{x:0,y:0,hp:8,maxHp:8,actions:2,conditions:['Guarded'],connectedAttackThisTurn:true}},
+  equipped:{Kael:{Weapon:null,Accessory:[]}},roomAuthority3300:{turnHero:hero},
+  campaign:{currentQuest:'Q003'},tiles:{'0,0':{id:'L003',revealed:true,enemies:[enemy],edges:{}}}};
+ return {state,enemy,hero,unit:state.heroRuntimeStates.Kael};
+}
+
+for(const attackDamage of [0,2])test(`H009-010 consumes the allowance on a local Attack dealing ${attackDamage} Damage`,()=>{
+ const {state,enemy,hero,unit}=craneStanceBoard();
+ const effect={attackerId:hero,attackerKind:'hero',damageType:'Physical',eventId:'local-crane-first'};
+ const direct=W.damageEnemy(state,enemy,1,{...effect,isAttack:false});
+ assert.equal(direct.damage,1);
+ assert.equal(unit.connectedAttackThisTurn,true);
+ const actual=W.damageEnemy(state,enemy,attackDamage,{...effect,isAttack:true,melee:true,ranged:false});
+ assert.equal(actual.damage,attackDamage);
+ assert.equal(unit.connectedAttackThisTurn,undefined);
+ assert.equal(W.S.has(unit,'Guarded'),true);
+});

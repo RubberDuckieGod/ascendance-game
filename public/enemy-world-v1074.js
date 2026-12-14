@@ -3034,6 +3034,13 @@ function dragonLanceWeaponAttack(g,enemy,attack){
 function dragonLanceBasicAttack(g,enemy,attack){
  return attack.equipmentCard1061==='BASIC'&&!attack.equipmentCardUid1061&&!attack.grant&&dragonLanceWeaponAttack(g,enemy,attack);
 }
+function takeCraneStanceAttack1061(g,hero){
+ const active=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ if(hero==='Kael'&&g.phase==='Hero Phase'&&active===hero){
+  const unit=body(g,hero);
+  if(unit)delete unit.connectedAttackThisTurn;
+ }
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
  const arcaneBallista=heroAttacks()?.usesArcaneBallista(g,attack.attackerId,attack);
@@ -3045,8 +3052,10 @@ function damageEnemy(g,en,amount,attack={},options={}){
  }
  if(!recordWargHunterAttack(g,attack,options.wargHunterAttackId??options.equipmentAttackId))
   return {damage:0,defeated:false,error:wargHunterSlowReload};
- if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero'))
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')){
   takeMilitiaSpearBrace(g,attack.attackerId,en);
+  takeCraneStanceAttack1061(g,attack.attackerId);
+ }
  const hero=attack.attackerId,target=C.byId[enemyId(en)];
  if(attack.isAttack===true&&!attack.equipmentRider1061&&attack.attackerKind==='hero'){
   if(g.equipped?.[hero]?.Armor==='EQ084')S.breakConcealment(body(g,hero));
@@ -5909,6 +5918,7 @@ function interact(g,h,args={},options={}){
    if(armed)Object.assign(b,armed);
    return {error:rejected};
   }
+  takeCraneStanceAttack1061(g,h);
   gear?.fireHeavyCrossbow(g,h,attack);
   if(arcaneBallista)gear.exhaustArcaneBallista(g,h);
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});

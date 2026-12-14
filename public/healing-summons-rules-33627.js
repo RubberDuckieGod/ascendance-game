@@ -51,6 +51,7 @@ const CARDS={
  'H002-013':{hero:'Lyra',name:'Create Opening',cost:1},
  'H005-007':{hero:'Rowan',name:'Predator’s Mark',cost:1},
  'H005-010':{hero:'Rowan',name:'Camouflage',cost:1},
+ 'H009-010':{hero:'Kael',name:'Crane Stance',cost:1},
  'H009-012':{hero:'Kael',name:'Meditate',cost:1},
  'H009-020':{hero:'Kael',name:'Perfect Form',cost:3},
  'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
@@ -556,6 +557,14 @@ function preview(g,h,args={}){
   const condition=typeof args.condition==='string'?conditionName(args.condition):null;
   if(!breakFreeConditions(g).includes(condition))return {error:'Choose one current Status that Break Free can remove.'};
   return {card,index,cost,condition};
+ }
+ if(args?.cardId==='H009-010'){
+  const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
+  const {b,cost,index}=payment,card=b.hand[index];
+  if(b.hand.filter(held=>held.uid===card.uid).length!==1||card.speed!=='Action'||Number(card.cost)!==1)
+   return {error:'Choose the exact Crane Stance card in Kael’s hand.'};
+  if(args.targetHero!=null&&args.targetHero!==h)return {error:'Crane Stance only affects Kael.'};
+  return {card,index,cost};
  }
  if(args?.cardId==='H009-012'){
   const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
@@ -2645,6 +2654,12 @@ function playCard(g,h,args={},context={}){
    log(g,'Camouflage: Rowan gains Hidden until his next turn starts or he attacks.',context);
   }
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,hidden,pendingChoices:passiveChoices(g,h).length>0});
+ }
+ if(args.cardId==='H009-010'){
+  grant(g,h,'Guarded',context);
+  b.connectedAttackThisTurn=true;
+  log(g,'Crane Stance: Kael’s next Attack this turn can target an Enemy in a connected Location.',context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,pendingChoices:passiveChoices(g,h).length>0});
  }
  if(args.cardId==='H009-012'){
   const healed=heal(g,h,2,context,h);
