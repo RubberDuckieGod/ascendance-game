@@ -26323,12 +26323,15 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  t.diagnostic(JSON.stringify({paired:events.map(event=>event.attack.eventId),entry,after:after.lyra.x}));
 });
 
-for(const [scenario,freeWeapon] of [
+for(const [scenario,freeWeapon,lens=true] of [
  ['Arcane source'],['Arcane target only'],['spent Staff'],
  ['Arcane source','EQ061'],['Arcane target only','EQ061'],['Arcane source','EQ067'],['Arcane source','EQ074'],
-])test(`EQ106 ${freeWeapon?`free ${freeWeapon}`:'paid'} Arcane Missile in a saved room (${scenario})`,async()=>{
+ ['Arcane source',null,false],['Arcane target only',null,false],['Skip',null,false],['Fully defended opening',null,false],
+])test(
+ `${lens?'EQ106':'H004-002'} ${freeWeapon?`free ${freeWeapon}`:'paid'} Arcane Missile in a saved room (${scenario})`,async()=>{
  const hero='Vaelis',card={id:'H004-002',uid:'lens-missile-exact',name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
- const spare={...card,uid:'lens-missile-spare'},arcane=scenario!=='Arcane target only';
+ const spare={...card,uid:'lens-missile-spare'},arcane=scenario!=='Arcane target only',follow=arcane&&scenario!=='Skip';
+ const defended=scenario==='Fully defended opening';
  const encounter=['EQ061','EQ074'].includes(freeWeapon)?'lens-first-live-encounter':null;
  const bodyField=freeWeapon==='EQ061'?'apprenticeStaffUsedEncounter32611':freeWeapon==='EQ074'?'wandTimeEncounter32612':'archmageStaffRound32612';
  const receiptField=freeWeapon==='EQ061'?'runicApprenticeCasts1061':'runicWandCasts1061';
@@ -26337,7 +26340,8 @@ for(const [scenario,freeWeapon] of [
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   (game.heroRuntimeStates??={})[hero]={x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card,spare],deck:[],discard:[],
    ...(scenario==='spent Staff'?{archmageStaffRound32612:game.round}:{})};
-  game.equipped[hero]={Weapon:freeWeapon??(scenario==='spent Staff'?'EQ067':'EQ001'),Accessory:['EQ106']};
+  game.equipped[hero]={Weapon:freeWeapon??(scenario==='spent Staff'?'EQ067':'EQ001'),Accessory:lens?['EQ106']:[]};
+  if(defended)enemy.armor=9;
   game.inventory[hero]=[];
   game.tiles[arcane?'0,0':'1,0'].arcaneUntilRound=game.round;
   if(encounter){
@@ -26350,16 +26354,18 @@ for(const [scenario,freeWeapon] of [
  const initial=(await a.canonical()).data.game;
  const primary=initial.tiles['1,0'].enemies[0],secondary=initial.tiles['0,0'].enemies[0];
  const primaryEventId='lens-primary-hit',secondaryEventId='lens-secondary-hit';
- const power=freeWeapon?require('../public/enemy-hero-attack-v1074.js').attackValue(initial,hero,{key:'1,0'})+1:2;
- const packet=({uid=card.uid,extra=0,splash=arcane,token=encounter,secondaryDamage=2}={})=>{
-  const hits=[{enemyId:primary.roomEnemyId3301,incoming:power,afterDamage:power+Number(arcane)+extra,beforeState:primary.enemyState1074||{},
+ const power=freeWeapon?require('../public/enemy-hero-attack-v1074.js').attackValue(initial,hero,{key:'1,0'})+1:defended?0:2;
+ const bonus=Number(arcane&&lens);
+ const packet=({uid=card.uid,extra=0,splash=follow,token=encounter,secondaryDamage=1+bonus,sameTarget=false,paid=!lens}={})=>{
+  const hits=[{enemyId:primary.roomEnemyId3301,incoming:power,afterDamage:power+bonus+extra,beforeState:primary.enemyState1074||{},
    attack:{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',
     equipmentCard1061:card.id,arcaneMissileCardUid1061:uid,eventId:primaryEventId}}];
-  if(splash)hits.push({enemyId:secondary.roomEnemyId3301,incoming:1,afterDamage:secondaryDamage,beforeState:secondary.enemyState1074||{},
-   attack:{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:false,damageType:'Physical',
+  const chosen=sameTarget?primary:secondary;
+  if(splash)hits.push({enemyId:chosen.roomEnemyId3301,incoming:1,afterDamage:secondaryDamage,beforeState:chosen.enemyState1074||{},
+   attack:{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:sameTarget,damageType:'Physical',
     arcaneMissileSecond1061:true,eventId:secondaryEventId}});
   return {changes:hits.map(({enemyId,afterDamage})=>({enemyId,hpDelta:-afterDamage})),enemyEvents1074:hits,weaponAttack33621:{
-   arcaneMissile1061:{cardUid:uid,primaryEventId,...(token?{encounter:token}:{}),...(splash?{secondaryEventId}:{})}}};
+   arcaneMissile1061:{cardUid:uid,primaryEventId,...(paid?{paid:true}:{}),...(token?{encounter:token}:{}),...(splash?{secondaryEventId}:{})}}};
  };
  const read=game=>({actions:S.body(game,hero).actions,hand:S.body(game,hero).hand.map(row=>row.uid),
   discard:S.body(game,hero).discard.map(row=>row.uid),primary:game.tiles['1,0'].enemies[0].hp,secondary:game.tiles['0,0'].enemies[0].hp,
@@ -26369,9 +26375,13 @@ for(const [scenario,freeWeapon] of [
  const submit=(id,options,client=a)=>client.rpc('COMBAT_COMMAND','',{id,...packet(options)});
  assert.equal((await submit('lens-foreign',undefined,b)).type,'COMBAT_COMMAND_REJECTED');
  assert.match((await submit('lens-unknown',{uid:'unheld-lens-copy'})).data.reason,/exact held card/);
+ if(!lens)assert.match((await submit('missile-missing-paid-proof',{paid:false})).data.reason,/exact held card/);
  assert.equal((await submit('lens-extra-damage',{extra:1})).type,'COMBAT_COMMAND_REJECTED');
  if(!arcane)assert.match((await submit('lens-illegal-splash',{splash:true})).data.reason,/second Enemy.*Arcane Location/);
- if(arcane)assert.equal((await submit('lens-underreported-splash',{secondaryDamage:1})).type,'COMBAT_COMMAND_REJECTED');
+ if(follow){
+  assert.equal((await submit('lens-overreported-splash',{secondaryDamage:2+bonus})).type,'COMBAT_COMMAND_REJECTED');
+  assert.match((await submit('same-missile-target',{sameTarget:true})).data.reason,/legal Enemy targets/);
+ }
  if(encounter)assert.match((await submit('lens-wrong-encounter',{token:'old-lens-encounter'})).data.reason,/current Action or Staff discount/);
  assert.deepEqual(read((await b.canonical()).data.game),base);
  const file=path.join(dir,name+'.json');
@@ -26384,7 +26394,7 @@ for(const [scenario,freeWeapon] of [
  const accepted=await submit('lens-valid');
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
  assert.equal(accepted.data.arcaneMissile1061?.cardUid,card.uid);
- const saved={actions:base.actions-Number(!freeWeapon),hand:[spare.uid],discard:[card.uid],primary:12-power-Number(arcane),secondary:arcane?10:12,
+ const saved={actions:base.actions-Number(!freeWeapon),hand:[spare.uid],discard:[card.uid],primary:12-power-bonus,secondary:12-(follow?1+bonus:0),
   equipmentUse:freeWeapon?encounter??initial.round:null,receipt:encounter?{cardId:card.id,cardUid:card.uid,encounter,attack:true}:null};
  assert.deepEqual(read((await b.canonical()).data.game),saved);
  assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),saved);
@@ -27606,17 +27616,97 @@ test('EQ030 room Brace reads the exact paid Shield Charge entry, never the old o
  assert.equal(W.steelSpearForcedPending1061(saved),null);
 });
 
-test('EQ030 room Reach commits exactly one Action for a melee Basic Attack through one open connection',async()=>{
+test('EQ132 room Keep Back saves its paid Q039 entry, exact selected Push and a reusable decline',async()=>{
+ const hero='Malachar',den='1,0',approach='2,0',rootId='L139#2',route=[approach,den];
+ const Attack=require('../public/enemy-hero-attack-v1074.js'),rule=require('../public/fighting-spear-1061.js');
+ const {a,b,name,file,canonical}=await starterAttackRoom('Q039-FIGHTING-SPEAR-KEEP-BACK',g=>{
+  Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q039:'Available'},c34Quest:{id:'Q039',flags:{},objectives:{}}});
+  g.equipped[hero]={Weapon:'EQ132',Armor:'EQ093',Shield:'EQ079',Accessory:[]};
+  Object.assign(S.body(g,hero),{hp:7,maxHp:7,x:1,conditions:['Guarded']});
+  g.hero.x=0;
+  Object.assign(g.tiles['0,0'],{id:'L138',name:'Moonherb Glade',terrain:'Grove',edges:{N:1,E:1,S:1,W:0},enemies:[]});
+  Object.assign(g.tiles[den],{id:'L139',name:'Blightheart Den',terrain:'Forest',edges:{N:1,E:1,S:0,W:1},enemies:[]});
+  Object.assign(g.tiles[approach],{id:'L137',name:'Fungal Hollow',terrain:'Forest',edges:{N:1,E:0,S:1,W:1},enemies:[]});
+  g.tiles['1,-1']={id:'L140',name:'Unrevealed Forest Site',revealed:false,edges:{S:1},enemies:[]};
+  assert.equal(W.q039RevealDen(g,den).changed,true);
+  const matron=W.all(g).find(row=>W.enemyId(row.en)==='E074');
+  const roots=g.campaign.c34Quest.objectives;
+  roots['L139#0'].hp=0;roots['L139#1'].hp=0;roots[rootId].hp=1;
+  assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:matron.uid,fromKey:den,toKey:approach,forced:true}),true);
+  matron.en.conditions=['Weakened','Staggered'];
+ },hero);
+ const paid=await a.rpc('MECHANICS_COMMAND','Q039_ROOT_VEIN_1074',{rootId});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const job=(await a.wait(a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256}),m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),game=state.game,row=W.find(game,job.enemyId),matron=row.en,enemyId=matron.roomEnemyId3301;
+ assert.equal(W.enemyId(matron),'E074');assert.equal(row.key,approach);assert.equal(game[rule.field],undefined);
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(game,matron);
+ const context=W.context(game,matron),selected=W.B.chooseTarget(context);
+ assert.equal(selected.id,hero);
+ assert.deepEqual(W.B.movePlan(context,selected).path,route);
+ assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:enemyId,fromKey:approach,toKey:den}),true);
+ assert.equal(S.heroDamage(game,hero,1,{isAttack:true,meleeAttack:true}),1);
+ W.activationEnd(game,matron);
+ const commit=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,sourceHash1074:C.source.sha256,state}),
+  m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Keep Back Enemy entry could not be saved/);}finally{fs.rmdirSync(file+'.tmp');}
+ const failedEntry=await canonical();assert.equal(W.find(failedEntry,enemyId).key,approach);assert.equal(failedEntry[rule.field],undefined);
+ const accepted=await commit();assert.equal(accepted.type,'ENEMY_ACTIVATION_ACK1074',accepted.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ const arrived=await canonical(),entered=W.find(arrived,enemyId);
+ assert.deepEqual(arrived[rule.field].entries,{[entered.uid]:{[den]:true}});
+ assert.equal(W.equipmentMeleeReachRange(arrived,hero),1);
+ const strike=async id=>{
+  const board=await canonical(),enemy=W.find(board,enemyId),damage=Math.max(1,Attack.preview(board,hero,{key:enemy.key}).attackValue-enemy.en.armor);
+  const packet=damagePacket(board,damage,{attackerId:hero,attackerKind:'hero',weaponAttack:true,weaponId:'EQ132',equipmentBasic1061:'EQ132',equipmentCard1061:'BASIC'},enemyId);
+  return a.rpc('COMBAT_COMMAND',null,{id,sourceHash1074:C.source.sha256,changes:packet.changes,enemyEvents1074:[packet.event]});
+ };
+ assert.match((await strike('KEEP-BACK-UNPAID')).data.reason,/committed Action/);
+ const pay=async()=>assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'equipment-basic-attack-payment'})).type,'TURN_COMMAND_ACK');
+ await pay();assert.equal((await strike('KEEP-BACK-FIRST-ATTACK')).type,'COMBAT_COMMAND_ACK');
+ const beforeDecline=await canonical(),[offer]=rule.pending(beforeDecline,hero);
+ assert.deepEqual([offer.hero,offer.target,offer.moves, W.find(beforeDecline,enemyId).en.hp],[hero,entered.uid,
+  [{tileKey:approach,name:'Fungal Hollow'},{tileKey:'0,0',name:'Moonherb Glade'}],23]);
+ const choose=(client,id,destination,offerId=offer.id)=>client.rpc('MECHANICS_COMMAND',rule.op,{id,offerId,destination});
+ assert.equal((await choose(b,'KEEP-BACK-FOREIGN',approach)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,'KEEP-BACK-UNREVEALED','1,-1')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,'KEEP-BACK-STALE',approach,'unconfirmed-entry')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,'KEEP-BACK-DECLINE','decline')).type,'MECHANICS_COMMAND_ACK');
+ const declined=await canonical();assert.deepEqual(declined[rule.field].used,{});assert.deepEqual(rule.pending(declined,hero),[]);
+ await pay();assert.equal((await strike('KEEP-BACK-SECOND-ATTACK')).type,'COMBAT_COMMAND_ACK');
+ const held=await canonical(),[second]=rule.pending(held,hero);
+ assert.notEqual(second.id,offer.id);assert.equal(S.body(held,hero).actions,0);assert.equal(W.find(held,enemyId).en.hp,22);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const wearer=await connect(name,hero);
+ await wearer.wait(wearer.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(rule.pending(await canonical(wearer),hero),[second]);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await choose(wearer,'KEEP-BACK-ACCEPT',approach,second.id)).data.reason,/Keep Back choice could not be saved/);}finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual((await canonical())[rule.field],held[rule.field]);
+ const pushed=await choose(wearer,'KEEP-BACK-ACCEPT',approach,second.id);
+ assert.equal(pushed.type,'MECHANICS_COMMAND_ACK',pushed.data.reason);
+ assert.equal((await choose(wearer,'KEEP-BACK-ACCEPT',approach,second.id)).data.duplicate,true);
+ for(const board of [await canonical(),await canonical(wearer),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual([W.find(board,enemyId).key,W.find(board,enemyId).en.hp,S.body(board,hero).actions],[approach,22,0]);
+  assert.deepEqual(board[rule.field].used,{[hero]:{id:second.id,enemyId:entered.uid,tileKey:approach}});
+  assert.deepEqual(rule.pending(board,hero),[]);
+ }
+});
+
+for(const weapon of ['EQ030','EQ132'])test(`${weapon} room Reach commits exactly one Action for a melee Basic Attack through one open connection`,async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a:wearer,b:peer}=await room('E001',{enemy:{hp:20,max:20,armor:1},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.equipped.Lyra.Weapon='EQ030';
+  g.equipped.Lyra.Weapon=weapon;
   g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
  }});
  const read=async client=>(await client.canonical()).data.game,initial=await read(wearer);
  const target=one(initial),id=target.roomEnemyId3301;
  const damage=Math.max(1,Attack.preview(initial,'Lyra',{key:'1,0'}).attackValue-target.armor);
- const packet=damagePacket(initial,damage,{attackerId:'Lyra',weaponAttack:true,weaponId:'EQ030',equipmentBasic1061:'EQ030'},id);
+ const packet=damagePacket(initial,damage,{attackerId:'Lyra',weaponAttack:true,attackerKind:'hero',weaponId:weapon,equipmentBasic1061:weapon},id);
  const strike=(client,id)=>client.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[packet.event]});
  assert.equal((await strike(wearer,'NO-REACH-ACTION')).type,'COMBAT_COMMAND_REJECTED');
  const paid=await wearer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'equipment-basic-attack-payment'});

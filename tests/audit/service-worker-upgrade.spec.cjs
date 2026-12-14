@@ -97,6 +97,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   newModules.push('./game-choice.js','./game-choice.css','./search-forgotten-armory-1061.js','./garruk-reckless-momentum-1061.js','./search-travel-gold-1061.js','./search-traveling-tinker-1061.js');
   newModules.push('./apprentice-staff-1061.js','./apprentice-wand-1061.js','./spell-reflection-1061.js','./blink-1061.js');
   newModules.push('./dragon-lance-skewer-1061.js','./dragon-lance-skewer-runtime-1061.js');
+  newModules.push('./fighting-spear-1061.js');
   await expect.poll(()=>page.evaluate(async({cacheName,urls})=>{const cache=await caches.open(cacheName);return Promise.all(urls.map(async url=>!!await cache.match(url)))},{cacheName:CACHE,urls:newModules})).toEqual(newModules.map(()=>true));
   measurements.cachedEffectModules=newModules;
   measurements.unsaved=await page.evaluate(()=>({gold:g.gold,guard:globalThis.pwaUnsavedGuard33624,hero:controlledHero()}));
@@ -138,6 +139,8 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   measurements.reopenedOffline.dragonLanceSkewer=await page.evaluate(()=>({
    rules:typeof window.ascDragonLanceSkewer1061?.offer,choice:typeof window.ascDragonLanceSkewerRuntime1061?.render}));
   expect(measurements.reopenedOffline.dragonLanceSkewer).toEqual({rules:'function',choice:'function'});
+  measurements.reopenedOffline.fightingSpear=await page.evaluate(()=>typeof window.ascFightingSpear1061?.decide);
+  expect(measurements.reopenedOffline.fightingSpear).toBe('function');
   measurements.reopenedOffline.hasEnemyRules=true;measurements.reopenedOffline.hasPhoneLayout=true;
   mark('complete');
  }finally{

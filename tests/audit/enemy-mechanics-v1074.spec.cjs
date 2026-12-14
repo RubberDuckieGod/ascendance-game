@@ -156,7 +156,7 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ042','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
+  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ042','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ132','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
      options.pikePhalanx&&['EQ029','EQ031'].includes(weapon)){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
@@ -14051,6 +14051,70 @@ for(const multi of [false,true])test(`H011-015 EQ004 Q039 ${multi?'hosted':'solo
   await reload(room,multi?1:0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   await info.attach('q039-volatile-steel-riposte-native',{body:JSON.stringify({before,armed,after,witness}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ132 ${multi?'hosted':'solo'} Fighting Spear may decline Keep Back and then push the same Round entrant once`,async({browser},info)=>{
+ const hero='Malachar',den='0,0',approach='1,0',last='L139#2';
+ const room=await setup(browser,{quest:'Q039',party:[hero,'Aldric'],actor:hero,
+  heroes:{Malachar:{key:den,hp:7,maxHp:7,conditions:['Guarded']},Aldric:{key:'-1,0'}},
+  equipped:{Malachar:{Weapon:'EQ132',Armor:'EQ093',Shield:'EQ079'}},stockedSpearRiposteEquipment:hero,
+  tiles:{'-1,0':{id:'L138',name:'Moonherb Glade',terrain:'Grove',edges:{N:1,E:1,S:1,W:0}},
+   '0,-1':{id:'L140',name:'Unrevealed Forest Site',terrain:'Forest',revealed:false,edges:{N:0,E:0,S:1,W:0}},
+   [den]:{id:'L139',name:'Blightheart Den',terrain:'Forest',revealed:true,revealResolved:true,edges:{N:1,E:1,S:0,W:1}},
+   [approach]:{id:'L137',name:'Fungal Hollow',terrain:'Forest',revealed:true,revealResolved:true,edges:{N:1,E:0,S:1,W:1}}},
+  enemies:[{id:'E074',key:approach,patch:{conditions:['Weakened','Staggered']}},{id:'E072',key:den},{id:'E069',key:den}],
+  questState:{activeEvent:'WE013',questStatus:{Q039:'Available'},c34Quest:{id:'Q039',resolved:false,counters:{},
+   flags:{revealed:{L139:true},q039Den:den,q039MatronUid:'fixture-E074-0',optional:{}},
+   objectives:{'L139#0':{loc:'L139',hp:0,max:2},'L139#1':{loc:'L139',hp:0,max:2},[last]:{loc:'L139',hp:1,max:2}}}}},multi);
+ const [owner,peer]=room.pages;
+ const read=()=>owner.evaluate(()=>{
+  const unit=ascStatusRules33627.body(g,'Malachar'),W=ascEnemyWorld1074;
+  const matron=W.all(g).find(({en})=>W.enemyId(en)==='E074');
+  return {id:matron?.uid,key:matron?.key,hp:matron?.en.hp,actions:unit.actions,round:g.round,weapon:g.equipped.Malachar.Weapon,
+   entered:matron?.en.enteredLocKey33612??null,entryRound:matron?.en.enteredLocRound33612??null,
+   roomEntries:g.fightingSpear1061?.entries??null,roomOffers:g.fightingSpear1061?.offers??null,
+   roomUse:g.fightingSpear1061?.used?.Malachar??null,used:unit.equipmentLoot33612?.['eq132:round']??null,vein:g.campaign.c34Quest.objectives['L139#2'].hp};
+ });
+ const attack=async()=>{
+  await owner.locator('#attack').click();
+  await chooseAttackTarget(owner,'Choose attack target','Blightheart Matron');
+ };
+ try{
+  const prior=await read();
+  expect(prior).toMatchObject({key:approach,hp:24,actions:3,weapon:'EQ132',used:null,vein:1});
+  await owner.getByRole('button',{name:/^Damage Root Vein 3/}).click();
+  await expect.poll(read).toMatchObject({key:den,actions:2,used:null,vein:0,
+   ...(multi?{roomEntries:{[prior.id]:{[den]:true}}}:{entered:den,entryRound:prior.round})});
+  const entered=await read(),picker=owner.getByRole(multi?'group':'dialog',{name:'Fighting Spear — Keep Back',exact:true});
+  await attack();
+  if(multi){
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(packet.type)));
+   const trace=await owner.evaluate(()=>({sent:enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND').map(row=>row.message.data.enemyEvents1074),
+    replies:enemyAudit1074.packets.filter(packet=>['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','TURN_COMMAND_REJECTED'].includes(packet.type)).map(packet=>({type:packet.type,reason:packet.data?.reason})),
+    offer:g.fightingSpear1061?.offers?.Malachar??null,turn:ascRoomTurn33618.state()?.turnHero}));
+   await info.attach('fighting-spear-room-attack-trace',{body:JSON.stringify(trace),contentType:'application/json'});
+  }
+  await expect(picker).toBeVisible({timeout:8000});
+  if(multi)await expect(peer.getByRole('group',{name:'Fighting Spear — Keep Back',exact:true})).toHaveCount(0);
+  await expect(picker.getByRole('button',{name:'Unrevealed Forest Site',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Decline Push',exact:true}).click();
+  await expect.poll(read).toMatchObject({key:den,actions:1,used:null,roomUse:null,...(multi?{roomOffers:{}}:{})});
+  const declined=await read();
+  expect(declined.hp).toBeLessThan(entered.hp);
+  await attack();
+  await picker.getByRole('button',{name:'Fungal Hollow',exact:true}).click();
+  await expect.poll(read).toMatchObject({id:entered.id,key:approach,actions:0,
+   ...(multi?{roomUse:{enemyId:entered.id,tileKey:approach},roomOffers:{}}:{used:entered.round})});
+  const after=await read();
+  expect(after.hp).toBeLessThan(declined.hp);
+  if(multi){
+   const canonicalGame=await canonical(peer);
+   expect(canonicalGame.fightingSpear1061.used.Malachar).toEqual(after.roomUse);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(read).toEqual(after);
+  await info.attach('fighting-spear-keep-back-entry',{body:JSON.stringify({prior,entered,declined,after}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

@@ -35,7 +35,8 @@ function seed(options){
  const online=typeof options==='boolean'?options:options.online,archmage=options?.archmage===true;
  const encounterWeapon=options?.encounterWeapon,freeMissile=archmage||!!encounterWeapon;
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
- const hero='Vaelis',lens=options?.lens===true,weapon=encounterWeapon??(archmage?'EQ067':lens?'EQ045':'EQ007');
+ const hero='Vaelis',lens=options?.lens===true,plain=options?.plain===true;
+ const weapon=encounterWeapon??(archmage?'EQ067':lens||plain?'EQ045':'EQ007'),actions=options?.actions??3;
  const id=options?.frost?'H004-003':'H004-002',cost=options?.frost?2:1;
  if(g.equipped.Vaelis.Weapon!==weapon){
   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
@@ -70,8 +71,8 @@ function seed(options){
  if(arcane)origin.arcaneUntilRound=g.round;
  if(options?.arcaneTarget)destination.arcaneUntilRound=g.round;
  destination.enemies=[
-  {...encounterEnemy320(freeMissile||lens?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
-  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile||lens?20:1,maxHp:freeMissile||lens?20:1,armor:0},
+  {...encounterEnemy320(freeMissile||lens||plain?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
+  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile||lens||plain?20:1,maxHp:freeMissile||lens||plain?20:1,armor:0},
  ];
  const encounter=encounterWeapon?`native-missile-${encounterWeapon}`:null;
  if(encounter){
@@ -80,7 +81,7 @@ function seed(options){
  }
  g.tiles={'0,0':origin,'1,0':destination};
  g.pool=g.pool.filter(location=>location.id!==origin.id&&location.id!==destination.id);
- Object.assign(held,{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:encounter?[card,spare]:[card],discard:[],deck:[]});
+ Object.assign(held,{x:0,y:0,hp:5,maxHp:10,actions,conditions:[],hand:encounter?[card,spare]:[card],discard:[],deck:[]});
  Object.assign(g.campaign,{instanceId32537:'native-vampiric-missile',downtime:false});
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,adventureStarted32723:true,adventureLog:[]});
  if(options?.frost){
@@ -92,7 +93,7 @@ function seed(options){
   held.playedSpellRound=g.round;
  }
  if(online)g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Vaelis:true,Aldric:false},
-  actions:{Vaelis:3,Aldric:0},startSeqByHero:{Vaelis:1,Aldric:0},passed:{Vaelis:false,Aldric:false},activationSeq:1,seq:4};
+  actions:{Vaelis:actions,Aldric:0},startSeqByHero:{Vaelis:1,Aldric:0},passed:{Vaelis:false,Aldric:false},activationSeq:1,seq:4};
  else lobbySetMultiplayerControls('local','LOCAL-VAMPIRIC-MISSILE',hero);
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
@@ -159,9 +160,10 @@ function freeMissileView(game,uid){
 }
 const freeMissileState=(page,uid)=>page.evaluate(({view,uid})=>(0,eval)('('+view+')')(g,uid),{view:freeMissileView.toString(),uid});
 
-for(const [online,arcane,encounterWeapon] of [[false,false],[true,false],[true,true],
- [false,false,'EQ061'],[true,false,'EQ061'],[false,false,'EQ074'],[true,true,'EQ074']])test(
- `LT147 ${online?'Room':'Solo'} ${encounterWeapon??'Archmage'} Arcane Missile settles at 0 Actions ${arcane?'with a separate Arcane follow-up':'from an ordinary Location'}`,async({browser},info)=>{
+for(const [online,arcane,encounterWeapon,follow=true] of [[false,false],[true,false],[true,true],
+ [false,false,'EQ061'],[true,false,'EQ061'],[true,true,'EQ061'],[true,true,'EQ061',false],
+ [false,false,'EQ074'],[true,true,'EQ074'],[true,true,'EQ074',false]])test(
+ `LT147 ${online?'Room':'Solo'} ${encounterWeapon??'Archmage'} Arcane Missile settles at 0 Actions ${!arcane?'from an ordinary Location':follow?'with a separate Arcane follow-up':'after skipping its Arcane follow-up'}`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
@@ -181,15 +183,24 @@ for(const [online,arcane,encounterWeapon] of [[false,false],[true,false],[true,t
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
   }
   const hand=owner.locator('#runtimeHeroHand'),free=hand.getByRole('button',{name:'Arcane Missile · 0',exact:true});
-  expect(await freeMissileState(owner,uid)).toEqual({actions:3,discount:null,receipt:null,hand:spareUid?[uid,spareUid]:[uid],discard:0,mark:null,ember:1,health:[20,20]});
+  const before={actions:3,discount:null,receipt:null,hand:spareUid?[uid,spareUid]:[uid],discard:0,mark:null,ember:1,health:[20,20]};
+  expect(await freeMissileState(owner,uid)).toEqual(before);
   await expect(free).toHaveCount(encounter?2:1);
   await free.first().click();
-  await selectTargets(owner,arcane);
+  await selectTargets(owner,arcane,follow,async()=>{
+   const waiting=await freeMissileState(owner,uid);
+   expect(waiting.health[0]).toBeLessThan(19);
+   expect(waiting.health[1]).toBe(20);
+   if(peer){
+    expect(await freeMissileState(peer,uid)).toEqual(before);
+    expect(wire.filter(({direction})=>direction==='framesent')).toEqual([]);
+   }
+  });
   await expect.poll(()=>freeMissileState(owner,uid)).toMatchObject({actions:3,discount:encounter??1,hand:spareUid?[spareUid]:[],
    discard:1,mark:{round:1,enemyUid:'missile-primary'},ember:1});
   const after=await freeMissileState(owner,uid);
   expect(after.health[0]).toBeLessThan(19);
-  expect(after.health[1]).toBe(arcane?19:20);
+  expect(after.health[1]).toBe(arcane&&follow?19:20);
   expect(prompts).toEqual([]);
   if(peer){
    const cast=wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061);
@@ -203,7 +214,7 @@ for(const [online,arcane,encounterWeapon] of [[false,false],[true,false],[true,t
    }
    expect(first.attack).toMatchObject({arcaneMissileCardUid1061:uid,dragonfireEmber1061:true,eventId:after.mark.eventId});
    expect(after.health[0]).toBe(20-first.afterDamage);
-   if(arcane)expect(second.attack).toMatchObject({isAttack:false,arcaneMissileSecond1061:true});
+   if(arcane&&follow)expect(second.attack).toMatchObject({isAttack:false,arcaneMissileSecond1061:true});
    else expect(second).toBeUndefined();
    expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='TURN_COMMAND')).toEqual([]);
    await expect.poll(()=>freeMissileState(peer,uid)).toEqual(after);
@@ -283,8 +294,11 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-for(const [online,follow] of [[false,false],[false,true],[true,false],[true,true],[true,null]])test(
- `EQ106 Arcane Lens resolves the paid Arcane Missile before ${follow===null?'an invalidated choice':follow?'offering a separate hit':'offering Skip'} in ${online?'a room':'solo'}`,async({browser},info)=>{
+for(const [online,follow,lens=true] of [
+ [false,false],[false,true],[true,false],[true,true],[true,null],
+ [false,true,false],[true,true,false],[true,false,false],[true,null,false],
+])test(
+ `${lens?'EQ106 Arcane Lens':'H004-002 Arcane Missile without Arcane Lens'} resolves the paid Arcane Missile before ${follow===null?'an invalidated choice':follow?'offering a separate hit':'offering Skip'} in ${online?'a room':'solo'}`,async({browser},info)=>{
  test.setTimeout(45000);
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
@@ -298,7 +312,8 @@ for(const [online,follow] of [[false,false],[false,true],[true,false],[true,true
    });
   });
   await Promise.all([open(owner),...(peer?[open(peer)]:[])]);
-  const {state,uid}=await owner.evaluate(seed,{online,lens:true}),room='LENSMISSILE'+Date.now();
+  const actions=lens||!online?3:1;
+  const {state,uid}=await owner.evaluate(seed,{online,lens,plain:!lens,actions}),room='LENSMISSILE'+Date.now();
   const file=path.join(server.dir,room+'.json');
   if(peer){
    await fs.writeFile(file,JSON.stringify({room,state}));
@@ -306,12 +321,13 @@ for(const [online,follow] of [[false,false],[false,true],[true,false],[true,true
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
   }
   const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Missile · 1',exact:true});
-  const base=await owner.evaluate(()=>extraAttack('Vaelis')+1);
-  expect(await local(owner,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
+  const base=await owner.evaluate(()=>extraAttack('Vaelis')+1),bonus=Number(lens);
+  const before={actions,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}};
+  expect(await local(owner,uid)).toMatchObject(before);
   await card.click();
   await owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'}).getByRole('button',{name:'Cancel',exact:true}).click();
-  expect(await local(owner,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
-  const health=20-base-1,castStart=wire.length;
+  expect(await local(owner,uid)).toMatchObject(before);
+  const health=20-base-bonus,castStart=wire.length;
   if(follow===null){
    await card.click();
    await owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'})
@@ -320,8 +336,8 @@ for(const [online,follow] of [[false,false],[false,true],[true,false],[true,true
    await expect(secondary).toBeVisible();
    await owner.evaluate(()=>mpSend('REQUEST_STATE',{}));
    await expect(secondary).toBeHidden();
-   await expect.poll(()=>local(owner,uid)).toMatchObject({actions:3,held:true,discard:0,
-    enemies:{'missile-primary':20,'missile-secondary':20}});
+   await expect.poll(()=>local(owner,uid)).toMatchObject(before);
+   await expect.poll(()=>local(peer,uid)).toMatchObject(before);
    expect(wire.slice(castStart).filter(packet=>packet.direction==='framesent'&&packet.type==='COMBAT_COMMAND')).toEqual([]);
    return;
   }
@@ -334,18 +350,19 @@ for(const [online,follow] of [[false,false],[false,true],[true,false],[true,true
      await new Promise(resolve=>setTimeout(resolve,70));
     });
     expect(wire.slice(castStart).filter(packet=>packet.direction==='framesent')).toEqual([]);
-    expect(await local(peer,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
+    expect(await local(peer,uid)).toMatchObject(before);
    }
   });
-  const expected={actions:2,held:false,discard:1,enemies:{'missile-primary':health,'missile-secondary':follow?18:20}};
+  const expected={actions:actions-1,held:false,discard:1,enemies:{'missile-primary':health,'missile-secondary':20-(follow?1+bonus:0)}};
   await expect.poll(()=>local(owner,uid)).toMatchObject(expected);
   expect(prompts).toEqual([]);
   if(peer){
    const cast=wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061);
    const reply=wire.find(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===cast?.data.id);
    expect(reply?.data.arcaneMissile1061?.cardUid).toBe(uid);
+   expect(reply?.data.arcaneMissile1061?.paid).toBe(lens?undefined:true);
    expect(cast.data.enemyEvents1074.map(({incoming,afterDamage})=>({incoming,afterDamage}))).toEqual([
-    {incoming:base,afterDamage:base+1},...(follow?[{incoming:1,afterDamage:2}]:[])]);
+    {incoming:base,afterDamage:base+bonus},...(follow?[{incoming:1,afterDamage:1+bonus}]:[])]);
    expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='COMBAT_COMMAND')).toHaveLength(1);
    expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='TURN_COMMAND')).toEqual([]);
    await expect.poll(()=>local(peer,uid)).toMatchObject(expected);
