@@ -479,6 +479,12 @@ function install(){
    }finally{startingCrossing=false}
   });
  }
+ function sewerLootChoiceCurrent(hero,receipt,item){
+  const round=g.round,room=mpRoom,socket=mpSocket,scope=window.ascEnemyWorld1074.scope(g),hosted=boundRoom();
+  return ()=>g?.round===round&&g.phase==='Hero Phase'&&window.ascEnemyWorld1074.scope(g)===scope&&boundRoom()===hosted&&
+   (!hosted||online()&&mpJoinReady&&mpRoom===room&&mpSocket===socket&&mpRole===hero)&&
+   R.beastRewardOffers(g,hero).some(row=>row.id===receipt&&row.lootName===item&&row.loot);
+ }
  async function claimBeast(h,receipt,choice){
   if(busy)return;
   busy=true;
@@ -488,8 +494,10 @@ function install(){
    const offer=R.beastRewardOffers(g,h).find(entry=>entry.id===receipt);
    if(!offer)return;
    if(choice==='loot'&&offer.recipients){
-    const current=encounterChoiceCurrent(()=>R.beastRewardOffers(g,h).some(entry=>entry.id===receipt));
-    cmd.recipient=await window.ascGameChoice.choose({title:offer.name,message:'Choose a Hero to receive the Crafting Material.',
+    const current=offer.lootName?sewerLootChoiceCurrent(h,receipt,offer.lootName):
+     encounterChoiceCurrent(()=>R.beastRewardOffers(g,h).some(entry=>entry.id===receipt));
+    cmd.recipient=await window.ascGameChoice.choose({title:offer.name,
+     message:offer.lootName?`Choose a Hero to receive ${offer.lootName}.`:'Choose a Hero to receive the Crafting Material.',
      options:offer.recipients.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:'Cancel'});
     if(cmd.recipient===null||!current())return;
    }
@@ -552,8 +560,13 @@ function install(){
   for(const offer of offers){
    const line=document.createElement('div');line.textContent=`${offer.name} reward `;
    for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot',offer.lootLabel||'Draw one source-matched Loot card']]){
+    if(choice==='gold'&&offer.gold==null)continue;
     const button=document.createElement('button');button.textContent=label;
     button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot;
+    if(offer.lootName){
+     const current=sewerLootChoiceCurrent(h,offer.id,offer.lootName);
+     encounterOwnerButtons.set(button,{recipient:h,current});
+    }
     button.onclick=()=>claimBeast(h,offer.id,choice);line.appendChild(button);
    }
    panel.appendChild(line);

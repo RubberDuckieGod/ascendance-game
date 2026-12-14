@@ -199,6 +199,7 @@ function eligibleEncounterIndex(deck,location,source){
   if(card.id==='EN001'&&['Travel','First Visit','Encounter'].includes(source))return ['road','forest','plains'].includes(printedTerrain);
   if(card.id==='EN016')return terrain.includes('outdoor');
   if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
+  if(card.id==='EN036')return terrain.includes('underground')||terrain.includes('sewer');
   if(card.id==='EN037')return ['underground','river','sewer'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);
   if(['EN004','EN013'].includes(card.id))return ['forest','plains'].includes(printedTerrain);
   if(['EN002','EN005','EN025'].includes(card.id))return ['forest','road'].includes(printedTerrain);
