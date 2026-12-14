@@ -653,3 +653,121 @@ craftTest('Room CR119 transfers one ordinary EQ049 at High Forge for 205 Gold an
     await Promise.allSettled([hostContext.close(), peerContext.close()]);
   }
 });
+
+craftTest('Solo CR119 carries the actual crafted Storm Bow into Q026 and lands a paid hit on the Survey Chamber Crawler', async ({ page, server }, info) => {
+  craftTest.setTimeout(65000);
+  const dialogs = [];
+  page.on('dialog', async dialog => {
+    const message = dialog.message();
+    dialogs.push(message);
+    if (dialog.type() === 'confirm' && message.startsWith('Clear Bearing:')) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await seed(page, server, { stormBow: true });
+  const { craft } = await openStormBowRecipe(page);
+  await expect(craft).toBeEnabled();
+  await craft.click();
+  await expect.poll(() => page.evaluate(inspectStormBowCraft)).toMatchObject({
+    gold: 95, stock: 0, total: 1, inventory: [{ key: 'equipment:EQ049', kind: 'equipment', id: 'EQ049', qty: 1 }],
+  });
+  await page.locator('#invTabInventory').click();
+  await page.locator('#inventoryList .invCard').filter({ hasText: 'Storm Bow' }).getByRole('button', { name: 'Equip', exact: true }).click();
+  const carried = await page.evaluate(inspectStormBowCraft);
+  expect(carried).toMatchObject({ quest: 'Q025', weapon: 'EQ049', equippedMetadata: null, stock: 0, total: 1, gold: 95, inventory: [] });
+  await page.locator('#inventoryOverlay').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('#questTransition').getByRole('button', { name: /^Begin Q026/ }).click();
+  await page.locator('#questNarrativeBegin3341').click();
+  const cinematic = page.locator('#questCinematics1059');
+  if (await cinematic.isVisible()) {
+    const skip = cinematic.getByRole('button', { name: /Continue to objectives|Skip cinematic/ });
+    if (await skip.isVisible()) await skip.click();
+    await cinematic.getByRole('button', { name: 'Begin Quest', exact: true }).click();
+  }
+  await expect.poll(() => page.evaluate(inspectStormBowCraft)).toMatchObject({
+    quest: 'Q026', downtime: false, q025: 'Completed', weapon: 'EQ049', equippedMetadata: null, total: 1, stock: 0, gold: 95,
+  });
+  const order = await page.evaluate(() => {
+    // Fix only the order of authored, already shuffled cards for this evidence.
+    const ids = ['L094', 'L098'], route = ids.map(id => g.pool.find(tile => tile.id === id));
+    const seam = g.encDeck.find(card => card.id === 'EN049');
+    if (route.some(tile => !tile) || !seam) throw Error('The authored Q026 route or EN049 is missing.');
+    g.pool = [...route, ...g.pool.filter(tile => !ids.includes(tile.id))];
+    g.encDeck = [seam, ...g.encDeck.filter(card => card !== seam)];
+    render();
+    const first = legal(route[0], heroPos('Aldric')).find(place => place.dir === 'N' && place.r === 0);
+    return { origin: g.tiles[key(g.hero.x, g.hero.y)].id, first, actions: g.actions };
+  });
+  expect(order).toMatchObject({ origin: 'L091', first: { x: 0, y: -1, r: 0 }, actions: 3 });
+  const declineVisit = page.locator('#firstVisitDialog1061[open]')
+    .getByRole('button', { name: /^(Decline this feature|No eligible option — continue)$/ });
+  const exploreNorth = async id => {
+    await expect(async () => {
+      if (await declineVisit.isVisible()) await declineVisit.click({ timeout: 1500 });
+      await page.locator('#explore').click({ timeout: 1800 });
+    }).toPass({ timeout: 9000 });
+    await page.waitForFunction(tile => pLoc?.id === tile, id);
+    await page.locator('#placements').getByRole('button', { name: 'Place N · rotate 0°', exact: true }).click();
+  };
+  const priorRoll = await page.evaluate(() => {
+    window.cr119OriginalRandom = Math.random;
+    Math.random = () => 0.01;
+    return typeof window.cr119OriginalRandom;
+  });
+  expect(priorRoll).toBe('function');
+  try {
+    await exploreNorth('L094');
+    await page.waitForFunction(() => pEnc?.card?.id === 'EN049');
+  } finally {
+    await page.evaluate(() => { Math.random = window.cr119OriginalRandom; delete window.cr119OriginalRandom; });
+  }
+  const entry = await page.evaluate(() => ({ occupied: g.tiles[key(g.hero.x, g.hero.y)]?.id,
+    key: key(g.hero.x, g.hero.y), actions: g.actions, encounter: pEnc?.card?.id, die: pEnc?.baseRoll }));
+  expect(entry).toEqual({ occupied: 'L094', key: '0,-1', actions: 2, encounter: 'EN049', die: 1 });
+  expect(dialogs.filter(message => message.startsWith('Clear Bearing:'))).toHaveLength(1);
+  await page.locator('#resolveEnc').click();
+  const oreReward = page.getByRole('dialog', { name: 'Rich Ore Seam', exact: true })
+    .getByRole('button', { name: /^(25|40) Gold$/ });
+  await expect.poll(async () => {
+    if (!await page.evaluate(() => Boolean(pEnc))) return true;
+    if (await oreReward.isVisible()) await oreReward.click();
+    return false;
+  }).toBe(true);
+  const second = await page.evaluate(() => {
+    const survey = g.pool.find(tile => tile.id === 'L098');
+    return legal(survey, heroPos('Aldric')).find(place => place.dir === 'N' && place.r === 0);
+  });
+  expect(second).toMatchObject({ x: 0, y: -2, r: 0 });
+  await exploreNorth('L098');
+  await expect.poll(() => page.evaluate(() => g.tiles['0,-2']?.enemies?.map(enemy => enemy.enemyId) ?? [])).toEqual(['E051']);
+  const enemyBefore = await page.evaluate(() => {
+    const world = ascEnemyWorld1074;
+    const reg = world.all(g).find(({ t, en }) => t.id === 'L098' && en.enemyId === 'E051');
+    const resolve = world.damageEnemy, uid = world.arcLightningTargetId(g, reg.en);
+    window.cr119BowHit = [];
+    world.damageEnemy = function(game, enemy, amount, attack) {
+      const result = resolve.apply(this, arguments);
+      if (enemy === reg.en && attack?.attackerId === 'Aldric' && attack.isAttack) {
+        window.cr119BowHit.push({ uid, copy: attack.stormBowBasic1061?.copyId ?? null,
+          type: attack.equipmentCard1061, damage: result.damage, actions: game.actions, eventId: attack.eventId });
+      }
+      return result;
+    };
+    return { uid, hp: reg.en.hp, actions: g.actions, gold: g.gold, distance: graphDistance(g.hero.x, g.hero.y, 0, -2) };
+  });
+  expect(enemyBefore).toMatchObject({ actions: 1, distance: 1 });
+  const priorDialogs = dialogs.length;
+  await expect(page.locator('#attack')).toBeEnabled();
+  await page.locator('#attack').click();
+  await expect.poll(() => page.evaluate(() => window.cr119BowHit)).toEqual([{
+    uid: enemyBefore.uid, copy: 'EQ049', type: 'BASIC', damage: expect.any(Number), actions: 0, eventId: expect.any(String),
+  }]);
+  const afterHit = await page.evaluate(() => {
+    const target = Object.values(g.tiles).find(tile => tile.id === 'L098').enemies.find(enemy => enemy.enemyId === 'E051');
+    return { hp: target?.hp ?? 0, actions: g.actions, gold: g.gold, weapon: g.equipped.Aldric.Weapon, hits: window.cr119BowHit };
+  });
+  expect(afterHit).toMatchObject({ weapon: 'EQ049', gold: enemyBefore.gold });
+  expect(afterHit.hits[0].damage).toBeGreaterThan(0);
+  expect(afterHit.hp).toBe(enemyBefore.hp - afterHit.hits[0].damage);
+  expect(dialogs).toHaveLength(priorDialogs);
+  await info.attach('cr119-craft-to-paid-attack', { contentType: 'application/json', body: JSON.stringify({ carried, order, entry, second, enemyBefore, afterHit }) });
+});
