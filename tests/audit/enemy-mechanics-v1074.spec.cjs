@@ -145,6 +145,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Spiked Shield.');
    stock.splice(index,1);
   }
+  if(options.stockedBellRiposteEquipment===hero)for(const id of ['EQ004','EQ079']){
+   const stock=g.equipmentDecks[equipmentById(id).rarity],index=stock.indexOf(id);
+   if(index<0)throw Error('Expected the physical final Bell Lock Equipment '+id+'.');
+   stock.splice(index,1);
+  }
   const weapon=g.equipped[hero].Weapon;
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
@@ -281,6 +286,7 @@ function fixture(options={}){
  if(options.reputation!==undefined)g.reputation=options.reputation;
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
+ if(options.rowanRainLeyline)Object.assign(ascStatusRules33627.body(g,'Rowan'),{leylineDiscount32517:true,nextCardDiscount:1});
  if(options.declinedLowWardArrival){
   // This save starts after Rowan declined the optional Low Ward Arrival.
   const {entries}=ascFirstVisit1061.store(g);
@@ -325,7 +331,7 @@ async function connectAuditPeer(code,hero){
 async function setup(browser,options={},multi=false,observeOwner){
  const contexts=[],pages=[];
  const socketPeer=multi&&options.allowSocketPeer&&process.env.ASC_AUDIT_SOCKET_PEER==='1';
- const clients=multi&&!socketPeer?(options.threeClients?3:2):1;
+ const clients=multi&&!socketPeer&&!options.oneHostedClient?(options.threeClients?3:2):1;
  for(let i=0;i<clients;i++){
   const context=await browser.newContext();contexts.push(context);
   const page=await context.newPage();pages.push(page);
@@ -13965,6 +13971,113 @@ for(const withVest of [false,true])test(withVest?
  }finally{await room.close()}
 });
 
+for(const single of [false,true])for(const multi of [false,true])test(`H011-015 Q051 ${multi?'hosted':'solo'} native final Bell Lock Riposte settles Volatile Magic${single?' in a one-Hero Quest':''}`,async({browser},info)=>{
+ const hero='Malachar',key='0,0',last=single?'L176#1':'L176#2',barrierPoints=single?2:1;
+ const room=await setup(browser,{quest:'Q051',party:single?[hero]:[hero,'Aldric'],actor:hero,oneHostedClient:single,
+  heroes:{Malachar:{key,hp:7,maxHp:7,conditions:['Guarded',{name:'Barrier',remaining:barrierPoints}]},Aldric:{key:'2,0'}},
+  equipped:{Malachar:{Weapon:'EQ004',Armor:'EQ093',Shield:'EQ079'}},stockedBellRiposteEquipment:hero,
+  cards:{Malachar:['H011-015']},deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  tiles:{[key]:{id:'L176',name:'Drowned Bell Vault',revealed:true,revealResolved:true}},enemies:[{id:'E097',key,patch:{conditions:['Weakened','Staggered']}}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{},...(single?{oneHeroObjectiveNeed:2}:{})},
+   objectives:Object.fromEntries(Array.from({length:single?2:3},(_,index)=>[
+    `L176#${index}`,{loc:'L176',hp:Number(`L176#${index}`===last),max:2}]))}}},multi);
+ const [owner]=room.pages;
+ const read=(page,game)=>page.evaluate(({game,last})=>{
+  const state=game??g,hero='Malachar',W=ascEnemyWorld1074,S=ascStatusRules33627,unit=S.body(state,hero);
+  const enemy=state.tiles['0,0'].enemies.find(row=>W.enemyId(row)==='E097');
+  return {party:W.party(state),health:unit.hp,actions:unit.actions,barrier:S.conditions(unit).find(condition=>S.name(condition)==='Barrier')?.remaining??0,bonus:unit.nextAttackBonus||0,
+   armed:unit.volatileMagic1061?.bonus??0,serverCard:state.reinforcedVolatile1061?.cardUid??null,
+   hand:unit.hand.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   lock:state.campaign.c56Quest.objectives[last].hp,hp:enemy?.hp,enemyArmor:enemy?.armor,
+   pending:W.state(state).pending.filter(W.isQ051FinalBellAttack).length,
+   riposte:state[W.steelLongswordRiposteField]??null};
+ },{game,last});
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.99});
+  const before=await read(owner),[uid]=before.hand;
+  const ordinary=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Malachar',{key:'0,0'}).attackValue);
+  expect(await owner.evaluate(()=>heroArmorValue('Malachar'))).toBeGreaterThanOrEqual(9);
+  expect(before).toMatchObject({party:single?[hero]:[hero,'Aldric'],health:7,actions:3,barrier:barrierPoints,bonus:0,armed:0,hand:[uid],discard:[],lock:1,hp:26,enemyArmor:3,pending:0});
+  expect(uid).toEqual(expect.any(String));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  const armed={...before,actions:2,bonus:3,armed:3,serverCard:multi?uid:null,hand:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const damage=Math.max(1,ordinary+3-before.enemyArmor),hp=before.hp-damage;
+  const {barrier,...rest}=armed;
+  const expected={...rest,health:6,actions:1,bonus:0,armed:0,serverCard:null,lock:0,hp,
+   riposte:expect.objectContaining({hero,weapon:expect.objectContaining({id:'EQ004'}),hitId:expect.stringMatching(/\/1$/),
+    hpBefore:before.hp,hpAfter:hp,damage,volatileRecoil1061:{before:7,after:6}})};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const after=await read(owner);
+  const witness=await owner.evaluate(multi=>{
+   const surge=g.adventureLog.findIndex(line=>line.includes('Q051 second Bell Lock surge'));
+   const attack=g.adventureLog.findIndex(line=>line.includes(multi?'ENEMY ATTACK — Morcant Bell-Keeper':'Q051 final Bell Lock: Morcant Bell-Keeper rolls'));
+   return {attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E097'),
+    approved:enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.riposte).map(packet=>packet.data.riposte),
+    score:g.adventureLog[attack],surge:g.adventureLog[surge]??null,surgeBeforeAttack:surge>attack};
+  },multi);
+  expect(witness.attacks).toEqual([expect.objectContaining({hero,attackValue:4})]);
+  const [{die,rawDamage}]=witness.attacks;
+  expect(die).toBeGreaterThanOrEqual(1);
+  expect(die).toBeLessThanOrEqual(6);
+  if(!multi)expect(die).toBe(6);
+  expect(witness.score).toContain(multi?`d6 ${die} · Enemy Attack 4`:`rolls ${die} + Attack 4`);
+  expect(rawDamage).toBeGreaterThanOrEqual(1);
+  expect(rawDamage).toBeLessThanOrEqual(barrier);
+  expect(after.barrier).toBe(barrier-rawDamage-Number(single));
+  if(single){
+   expect(witness.surge).toContain('suffers 0 Damage');
+   expect(witness.surgeBeforeAttack).toBe(true);
+  }else expect(witness.surge).toBeNull();
+  expect(witness.approved).toEqual(multi?[after.riposte]:[]);
+  if(multi)expect(await read(owner,await canonical(owner))).toEqual(after);
+  await reload(room,multi&&!single?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('q051-volatile-steel-riposte-native',{body:JSON.stringify({before,armed,after,witness}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`Q051 one-Hero ${multi?'hosted':'solo'} final Bell Lock surge can defeat the only Hero before the Attack`,async({browser},info)=>{
+ const hero='Malachar',site='0,0',lockId='L176#1';
+ const room=await setup(browser,{quest:'Q051',party:[hero],actor:hero,oneHostedClient:true,
+  heroes:{Malachar:{key:site,hp:1,maxHp:7}},equipped:{Malachar:{Weapon:'EQ004'}},
+  tiles:{[site]:{id:'L176',name:'Sunken Bell Tower',revealed:true,revealResolved:true}},enemies:[{id:'E097',key:site}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{},oneHeroObjectiveNeed:2},objectives:{
+    'L176#0':{loc:'L176',hp:0,max:2},[lockId]:{loc:'L176',hp:1,max:2}}}}},multi);
+ const [owner]=room.pages;
+ const read=(beforeReset=false)=>owner.evaluate(beforeReset=>beforeReset?enemyAudit1074.q051BeforeReset:enemyAudit1074.q051Read(),beforeReset);
+ try{
+  await owner.evaluate(({hero,site,lockId,multi})=>{
+   const W=ascEnemyWorld1074;
+   enemyAudit1074.q051Read=()=>({health:heroCurrentHp(hero),fate:g.campaign.heroFates?.[hero]?.status,
+    lock:g.campaign.c56Quest?.objectives[lockId]?.hp,hp:g.tiles[site]?.enemies.find(en=>W.enemyId(en)==='E097')?.hp,
+    pending:W.state(g).pending.filter(W.isQ051FinalBellAttack).length,attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E097').length,
+    riposte:g[W.steelLongswordRiposteField]??null,surge:g.adventureLog.find(line=>line.includes('Q051 second Bell Lock surge')),
+    outcome:g.campaign.lastQuestOutcome});
+   if(!multi){
+    const resolve=window.resolveQuestAttempt;
+    window.resolveQuestAttempt=function(outcome){
+     if(outcome==='Failed'&&g.campaign.currentQuest==='Q051')enemyAudit1074.q051BeforeReset=enemyAudit1074.q051Read();
+     return resolve.apply(this,arguments);
+    };
+   }
+  },{hero,site,lockId,multi});
+  expect(await read()).toMatchObject({health:1,lock:1,hp:26,pending:0,attacks:0,riposte:null});
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  let defeat;
+  await expect.poll(async()=>defeat=await read(!multi)).toMatchObject({health:0,fate:'Lost',lock:0,hp:26,pending:0,attacks:0,riposte:null,
+   surge:expect.stringContaining('suffers 1 Damage')});
+  if(!multi)await expect.poll(()=>read()).toMatchObject({health:7,fate:'Replacement',lock:2,pending:0,attacks:0,riposte:null,
+   outcome:{quest:'Q051',outcome:'Failed'}});
+  await info.attach('q051-lethal-scaled-final-bell',{body:JSON.stringify({defeat,after:multi?defeat:await read()}),
+   contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const [quest,event,location,bossId,key] of [
  ['Q051','WE017','L176','E097','0,0'],['Q063','WE021','L215','E115','1,0'],['Q066','WE022','L224','E120','0,2'],
 ])test(`H001-010 ${quest} Room native Brace counters the paid final objective’s original attacker`,async({browser},info)=>{
@@ -19655,3 +19768,149 @@ test('H005-002 hosted Quick Shot keeps its chosen copy across a canonical room r
   await info.attach('quick-shot-hosted-refresh-resolution',{contentType:'application/json',body:JSON.stringify(settled)});
  }finally{await room.close()}
 });
+
+for(const hosted of [false,true])test(`H012-016 ${hosted?'hosted':'solo'} Break Free keeps the card on cancel and removes the chosen Status`,async({browser},info)=>{
+ const hero='Garruk';
+ const room=await setup(browser,{party:hosted?[hero,'Aldric']:[hero],actor:hero,turnActions:{Garruk:3},
+  heroes:{Garruk:{conditions:['Rooted','Weakened','Burning','Inspired']}},cards:{Garruk:['H012-016']}},hosted);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Garruk');
+  return {hp:unit.hp,actions:unit.actions,conditions:unit.conditions.map(ascStatusRules33627.name),
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ });
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Break Free · 1',exact:true});
+ const choice=page=>page.getByRole('dialog',{name:'Break Free: choose a Status to remove',exact:true});
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({actions:3,conditions:['Rooted','Weakened','Burning','Inspired'],hand:[expect.any(String)],discard:[]});
+  await card.click();
+  await expect(choice(owner).getByRole('button',{name:'Rooted',exact:true})).toBeVisible();
+  await expect(choice(owner).getByRole('button',{name:'Weakened',exact:true})).toBeVisible();
+  await expect(choice(owner).getByRole('button',{name:/Burning|Inspired|Stunned/})).toHaveCount(0);
+  if(peer)await expect(choice(peer)).toHaveCount(0);
+  await choice(owner).getByRole('button',{name:'Keep Card',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+  await card.click();
+  await choice(owner).getByRole('button',{name:'Weakened',exact:true}).click();
+  const after={...before,actions:2,conditions:['Rooted','Burning','Inspired'],hand:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,0);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('break-free-picked-status',{body:JSON.stringify({hosted,before,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const mode of ['paid','empty','waived','leyline','armor-floor'])test(`H005-008 Rain of Arrows ${hosted?'hosted':'solo'} ${mode} named Location and exact card`,async({browser},info)=>{
+ const hero='Rowan',waived=mode==='waived',empty=mode==='empty',leyline=mode==='leyline',floor=mode==='armor-floor';
+ const names=['Local witness','Visible at three','Hidden at three','Closed witness','Face-down witness','Beyond three','Marked quarry'];
+ const tiles={
+  '0,0':{id:'L001',name:'Rowan’s Location',edges:{E:1}},
+  '1,0':{id:'L001',name:'Empty open Location',edges:{E:1,W:1,N:{open:false}}},
+  '2,0':{id:'L001',name:'Open middle Location',edges:{E:1,W:1,N:1}},
+  '3,0':{id:'L001',name:'Three open connections',edges:{E:1,W:1}},
+  '4,0':{id:'L001',name:'Four open connections',edges:{W:1}},
+  '1,-1':{id:'L001',name:'Closed connection',edges:{S:1}},
+  '2,-1':{id:'L001',name:'Face-down Location',revealed:false,faceDown:true,edges:{S:1}},
+ };
+ const enemies=[['0,0',names[0]],['3,0',names[1],floor?6:0],['3,0',names[2],2,['Hidden']],
+  ['1,-1',names[3]],['2,-1',names[4]],['4,0',names[5]],['2,0',names[6],99,['Marked'],1]]
+  .map(([key,name,armor=0,conditions=[],hp=15])=>({id:'E001',key,patch:{name,armor,conditions,hp,max:hp,
+   ...(name===names[6]?{markedUntilRound:3}:{})}}));
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,startingWeapon:hero,
+  cards:{[hero]:[...(waived?['H005-019']:[]),'H005-008','H005-004']},rowanRainLeyline:leyline,
+  turnActions:{[hero]:leyline?2:3,Aldric:3},tiles,enemies},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(names=>{
+  const unit=ascStatusRules33627.body(g,'Rowan'),figures=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+  return {actions:heroActionCount('Rowan'),hand:unit.hand.map(({id,uid})=>({id,uid})),discard:unit.discard.map(({id,uid})=>({id,uid})),
+   rain:[...unit.hand,...unit.deck,...unit.discard].filter(card=>card.id==='H005-008').map(card=>card.uid),
+   hp:names.map(name=>figures.find(enemy=>enemy.name===name)?.hp??0),
+   hidden:ascStatusRules33627.has(figures.find(enemy=>enemy.name===names[2]),'Hidden'),
+   discounts:[!!unit.leylineDiscount32517,Number(unit.nextCardDiscount||0)]};
+ },names);
+ const picker=owner.getByRole('dialog',{name:'Rain of Arrows: choose a Location',exact:true});
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Rain of Arrows\b/});
+ try{
+  const before=await read(owner),rain=before.hand.find(({id})=>id==='H005-008');
+  expect(before).toMatchObject({actions:leyline?2:3,rain:[rain.uid],hp:[15,15,15,15,15,15,1],hidden:true,discard:[],
+   discounts:leyline?[true,1]:[false,0]});
+  if(leyline)await expect(card).toHaveText('Rain of Arrows · 2');
+  if(waived){
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Master.s Hunt\b/}).click();
+   await owner.getByRole('dialog',{name:/Master.s Hunt: choose a Marked Enemy/}).getByRole('button',{name:names[6],exact:true}).click();
+   await owner.getByRole('dialog',{name:/Master.s Hunt: play one Attack for 0 Actions/}).getByRole('button',{name:'Rain of Arrows',exact:true}).click();
+  }else await card.click();
+  await expect(picker.getByRole('button',{name:'Rowan’s Location',exact:true})).toBeVisible();
+  for(const name of ['Closed connection','Face-down Location','Four open connections'])
+   await expect(picker.getByRole('button',{name,exact:true})).toHaveCount(0);
+  if(!waived){
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+   await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+   await card.click();
+  }
+  await picker.getByRole('button',{name:empty?'Empty open Location':'Three open connections',exact:true}).click();
+  const settled={...before,actions:waived?1:0,hand:before.hand.filter(({id})=>id==='H005-004'),
+   discard:before.hand.filter(({id})=>id!=='H005-004'),hp:empty?before.hp:[15,floor?14:9,11,15,15,15,waived?0:1],discounts:[false,0]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  if(hosted&&leyline){
+   const saved=await canonical(owner),rowan=saved.heroRuntimeStates.Rowan;
+   expect([rowan.leylineDiscount32517,rowan.nextCardDiscount]).toEqual([false,0]);
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>read(room.pages[1])).toEqual(settled);
+  }
+  await info.attach('rain-of-arrows-location-custody',{contentType:'application/json',body:JSON.stringify({mode,before,settled})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const accept of [false,true])
+ test(`H012-016 ${hosted?'hosted':'solo'} ${accept?'plays Break Free at the start of a Stunned turn':'declines Break Free and skips the Stunned turn'}`,async({browser},info)=>{
+  test.setTimeout(85000);
+  const room=await setup(browser,{actor:'Lyra',party:['Lyra','Garruk','Aldric'],turnActions:{Lyra:3},
+   heroes:{Garruk:{hp:8,conditions:['Stunned','Poisoned','Rooted','Slowed']}},
+   cards:{Garruk:['H012-016']},deckCards:{Garruk:['H012-001','H012-002']}},hosted);
+  const [other,garruk=other]=room.pages;
+  const read=page=>page.evaluate(()=>{
+   const unit=runtimeHeroState('Garruk');
+   return {round:g.round,hp:unit.hp,actions:unit.actions,conditions:unit.conditions.map(ascStatusRules33627.name),
+    hand:unit.hand.map(card=>card.uid),deck:unit.deck.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+    passed:!!g.passedHeroes32521?.Garruk,start:unit.statusActivation33627?.start??null,
+    end:unit.statusActivation33627?.end??null};
+  });
+  const choice=page=>page.getByRole('dialog',{name:'Break Free',exact:true});
+  try{
+   if(!hosted)await finishRound(room);
+   const before=await read(garruk),[uid]=before.hand;
+   expect(before).toMatchObject({hp:8,conditions:['Stunned','Poisoned','Rooted','Slowed'],
+    hand:[expect.any(String)],deck:[expect.any(String),expect.any(String)],discard:[],passed:false});
+   if(hosted){
+    await other.locator('#pass32521').click();
+    await garruk.locator('#startTurn33618').click();
+   }else await garruk.evaluate(()=>switchHero('Garruk'));
+   await expect(choice(garruk)).toBeVisible();
+   const pending=await read(garruk);
+   expect(pending).toMatchObject({actions:before.actions,hand:before.hand,deck:before.deck,discard:before.discard,passed:false});
+   if(hosted){
+    await expect(choice(other)).toHaveCount(0);
+    if(accept){
+     await reload(room,1,{claimTurn:false});
+     await expect(choice(garruk)).toBeVisible();
+     expect(await read(garruk)).toMatchObject({actions:before.actions,hand:[uid],deck:before.deck,discard:[],passed:false});
+    }
+   }
+   await choice(garruk).getByRole('button',{name:accept?'Play Break Free — 1 Action':'Skip Stunned turn',exact:true}).click();
+   const after={round:before.round,hp:7,actions:accept?1:0,
+    hand:accept?before.deck:[uid],deck:accept?[]:before.deck,discard:accept?[uid]:[],passed:!accept};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(after);
+   const settled=await read(garruk);
+   expect(settled.conditions).toEqual(expect.arrayContaining(['Poisoned','Rooted']));
+   expect(settled.conditions).not.toContain('Stunned');
+   expect(settled.start).toEqual(expect.any(String));
+   expect(settled.end).toBe(accept?null:settled.start);
+   await reload(room,hosted?1:0);
+   await expect(choice(garruk)).toHaveCount(0);
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   await info.attach('break-free-stunned-start',{body:JSON.stringify({hosted,accept,before,pending,settled}),contentType:'application/json'});
+  }finally{await room.close()}
+ });

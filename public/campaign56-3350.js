@@ -66,7 +66,7 @@ function remainingHp(s=qs()){return Object.values(s?.objectives||{}).reduce((a,o
 function completeCount(s=qs()){return Object.values(s?.objectives||{}).filter(o=>o.hp<=0).length}
 function c56StateHero(h){try{return searchHeroState(h)}catch(_){return null}}
 function c56HeroesAt(loc){let q=entry(loc);if(!q)return[];return partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===q.x&&p.y===q.y})}
-function c56DamageHeroesAt(loc,n,label){for(const h of c56HeroesAt(loc))damageHeroBy(h,n,label)}
+function c56DamageHeroesAt(loc,n,label){return c56HeroesAt(loc).map(h=>damageHeroBy(h,n,label))}
 function c56RemoveMarker(kind){for(const t of Object.values(g.tiles||{})){let k=kind==='Flood'?'c56Flood':kind==='Gale'?'c56Gale':kind==='Mirage'?'c56Mirage':kind==='Crushed'?'c56Crushed':null;if(k&&t[k]){delete t[k];log56(kind+' Marker removed from '+t.name+'.');return true}}return false}
 function c56DiscardOrDamageHere(loc,label){for(const h of c56HeroesAt(loc)){let st=c56StateHero(h),hand=h==='Aldric'?g.heroHand:h==='Lyra'?g.lyraHand:h==='Seraphine'?g.seraphineHand:runtimeHeroState(h)?.hand;if(hand?.length){let raw=prompt(label+': '+heroDisplayName(h)+' — discard 1 card or Cancel to suffer 1 damage.\\n'+hand.map((c,i)=>(i+1)+'. '+c.name).join('\\n'));let ix=Number(raw)-1;if(raw!==null&&hand[ix]){let c=hand.splice(ix,1)[0];if(h==='Aldric')g.heroDiscard.push(c);else if(h==='Lyra')g.lyraDiscard.push(c);else if(h==='Seraphine')g.seraphineDiscard.push(c);else runtimeHeroState(h).discard.push(c);log56(heroDisplayName(h)+' discards '+c.name+'.');continue}}damageHeroBy(h,1,label)}}
 function c56NearestRevealedConnected(loc){let q=entry(loc);if(!q)return null;let ns=neighbors(q.x,q.y).map(n=>g.tiles[key(n.x,n.y)]).filter(Boolean);return ns[0]||q.t}
@@ -117,7 +117,7 @@ function c56UnlockGate(){let id=qid(),s=qs();
  if(id==='Q071'&&!campaignBoundRoom()&&window.ascLocationQuestRules33627?.releaseQ071CrownChamber?.(g,{legacyPending:{pLoc,skipLoc}}))
   log56('Q071: Crown Chamber is now available to Explore.');
 }
-async function c56ImmediateActivation(e,label='Immediate activation'){try{
+async function c56ImmediateActivation(e,label='Immediate activation',paidBellLockId){try{
  const p=findE(e);if(!p||e.hp<=0)return;
  let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(e,p.x,p.y);
  if(!target){log56(label+': '+e.name+' has no legal Hero target.');return}
@@ -186,15 +186,27 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{
     const reaction=await reactionWindow(e,die,dmg);
     if(reaction)dmg=Math.max(1,die+atk-(armor+Number(reaction.bonus||0)));
    }
-   applyDamage(dmg);
+   const before=paidBellLockId&&heroCurrentHp(target.id);
+   await applyDamage(dmg);
+   if(paidBellLockId)runtime?.soloFinalBellRiposte1061?.(game,e,target.id,paidBellLockId,before,heroCurrentHp(target.id));
   }
   log56(label+': '+e.name+' rolls '+die+' + Attack '+atk+' − Armor '+armor+' = '+dmg+' damage to '+heroDisplayName(target.id)+'.');
   e.activatedRound=g.round;
  }finally{if(dodgeRoll)runtime.finishDodgeRoll1061(game,dodgeRoll)}
  render();mpScheduleState();
 }catch(err){console.error('[3.36 C56 immediate activation]',err)}}
-function c56ObjectiveDestroyed(id,loc,s){let n=completeCount(s);if(id==='Q049'){if(n===1)c56RemoveMarker('Flood');else if(n===2)c56SpawnAt(loc,'E089',1);}
- if(id==='Q051'){if(n===1)c56SpawnAt('L176','E088',1);else if(n===2)c56DamageHeroesAt('L176',1,'Q051 second Bell Lock surge');else if(n===3){let b=living(tile('L176')).find(e=>enemyId(e)==='E097');if(b)setTimeout(()=>c56ImmediateActivation(b,'Q051 final Bell Lock'),0)}}
+function c56ObjectiveDestroyed(id,loc,s,objectiveId){let n=completeCount(s);if(id==='Q049'){if(n===1)c56RemoveMarker('Flood');else if(n===2)c56SpawnAt(loc,'E089',1);}
+ if(id==='Q051'){
+  if(n===1)c56SpawnAt('L176','E088',1);
+  const surge=n===2?c56DamageHeroesAt('L176',1,'Q051 second Bell Lock surge'):[];
+  if(n===3||n===2&&psize()===1&&c56LiveObjectiveCount(s)===0){
+   const game=g,boss=living(tile('L176')).find(e=>enemyId(e)==='E097');
+   if(boss)setTimeout(async()=>{
+    await Promise.all(surge);
+    if(g===game&&qid()==='Q051'&&!s.resolved&&!partyAllDefeated())await c56ImmediateActivation(boss,'Q051 final Bell Lock',objectiveId);
+   },0);
+  }
+ }
  if(id==='Q061'){if(n===1)c56RemoveMarker('Mirage');else if(n===2){let h=controlledHero();healHeroBy(h,2,'Q061 second Road Ward')} }
  if(id==='Q063'){if(n===1)c56SpawnAt(loc,'E109',1);else if(n===2)c56DiscardOrDamageHere(loc,'Q063 second Solar Seal');else if(n===3){let b=living(tile('L215')).find(e=>enemyId(e)==='E115');if(b)setTimeout(()=>c56ImmediateActivation(b,'Q063 final Solar Seal'),0)}}
  if(id==='Q064'){
@@ -418,7 +430,7 @@ function action(){let id=qid(),c=C56_CFG[id]||{},s=qs(),h=controlledHero(),p=her
   if(window.ascEnemyWorld1074?.finalObjectiveAttackTarget?.(g,{tileKey,objectiveId}))
    return window.ascEnemyRuntime1074?.payFinalObjectiveAttack?.(tileKey,objectiveId);
  }
- if(target&&living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log56(id+': '+t.name+' '+(c.siteMode?'site secured':'objective')+' '+target[1].hp+'/'+target[1].max+'.');if(target[1].hp===0){c56ObjectiveDestroyed(id,t.id,s);if(c.item&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||c.need||Object.keys(s.objectives).length))gainItem(c.item)}c56UnlockGate();check();render();mpScheduleState();return}let opt=(c.optional||[]).find(x=>x[0]===t.id&&!s.flags.optional[x[1]]);if(opt&&living(t).length===0){if(!spend(h,1))return;s.flags.optional[opt[1]]=true;log56(id+': optional objective '+opt[1]+' completed.');if(opt[1]==='survivor')adjustTrack(-1);check();render();mpScheduleState();return}log56('No current 1-Action Quest interaction is available here.')}
+ if(target&&living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log56(id+': '+t.name+' '+(c.siteMode?'site secured':'objective')+' '+target[1].hp+'/'+target[1].max+'.');if(target[1].hp===0){c56ObjectiveDestroyed(id,t.id,s,target[0]);if(c.item&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||c.need||Object.keys(s.objectives).length))gainItem(c.item)}c56UnlockGate();check();render();mpScheduleState();return}let opt=(c.optional||[]).find(x=>x[0]===t.id&&!s.flags.optional[x[1]]);if(opt&&living(t).length===0){if(!spend(h,1))return;s.flags.optional[opt[1]]=true;log56(id+': optional objective '+opt[1]+' completed.');if(opt[1]==='survivor')adjustTrack(-1);check();render();mpScheduleState();return}log56('No current 1-Action Quest interaction is available here.')}
 function transformTick(){let c=C56_CFG[qid()]||{},s=qs();if(!c.transform||s.flags.transformed||qid()==='Q072')return;let [from,to,at,hp]=c.transform;for(const t of Object.values(g.tiles||{})){let e=(t.enemies||[]).find(x=>enemyId(x)===from&&x.hp>0);if(e&&Number(e.hp)<=at){t.enemies=t.enemies.filter(x=>x!==e);spawn(t,to,1);let ne=(t.enemies||[]).find(x=>enemyId(x)===to);if(ne){ne.hp=hp;ne.max=hp;protect(ne)}s.flags.transformed=true;if(qid()==='Q072'&&psize()>=4)spawn(t,'E121',1);log56(qid()+': final phase — '+(C56_ENEMIES[to]?.name||to)+'.');break}}}
 function timerWave(c,s,v){let id=qid();if(c.timer==='crisis'&&[2,4,6].includes(v)){let open=Object.values(s.objectives||{}).find(o=>o.hp>0),eid=id==='Q058'?(v===2?'E090':v===4?'E096':'E104'):(v===2?'E109':v===4?'E118':'E122');if(open&&tile(open.loc))spawn(tile(open.loc),eid,1)}if(['descent','ascent'].includes(c.timer)&&[2,4,6].includes(v)){let candidates=Object.values(g.tiles||{}).filter(t=>t&&t.id!==C56_QUESTS[id]?.start);if(candidates.length){let chosen=candidates[candidates.length-1];chosen.c56Crushed=true;log56(id+': '+c.timer+' '+v+' places Crushed Route Marker on '+chosen.name+'.')}}}
 let breakwaterSettlement=false;

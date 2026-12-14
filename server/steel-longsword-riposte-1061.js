@@ -59,7 +59,7 @@ function commandedAttackerCheckpoint(game,target,state,immediate){
   hitFromActivation(game,target,state.activationToken+'/1',false);
 }
 
-function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=null,duelist=false,allowDragonfire=true}={}){
+function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=null,duelist=false,allowDragonfire=true,finalBellEffect=null}={}){
  const immediate=immediateEnemyId!==null;
  const {enemyId,enemyKey,enemyHpBefore,hitId,heroHpBefore,heroHpAfter,route,beforeState,heroConditions,enemyConditions,command,heroActionsBefore,attackOnlyActions}=hit||{};
  const source=actor(game,enemyId);
@@ -90,8 +90,11 @@ function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=nul
  }
  const maxEnemy=Math.max(Number(source.enemy.hp),Number(source.enemy.max||0),Number(source.enemy.maxHp||0),Number(source.printed.hp||0));
  const token=activationToken(hitId),serial=Number(token.split(':').at(-1));
+ // The paid final Bell Lock grants exactly one Attack without advancing the Enemy’s activation serial.
+ const finalBellLock=World.paidQ051FinalBellAttack(game,source.enemy,finalBellEffect);
+ const beforeSerial=finalBellLock?source.enemy.enemyState1074?.activationSerial:serial;
  const current=record(beforeState)&&(command?commandedAttackerCheckpoint(game,source,beforeState,immediate):
-  beforeState.activationSerial===serial&&beforeState.activationToken===token);
+  beforeState.activationSerial===beforeSerial&&beforeState.activationToken===token&&(!finalBellLock||hitId===token+'/1'));
  if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>maxEnemy||!current||
     !Array.isArray(heroConditions)||!Array.isArray(enemyConditions)){
   return {error:'Riposte needs the existing Enemy Health and activation checkpoint.'};
@@ -107,7 +110,7 @@ function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=nul
  if(duelist)defender.actions=heroActionsBefore;
  Object.assign(enemy,{hp:enemyHpBefore,conditions:structuredClone(enemyConditions),enemyState1074:structuredClone(beforeState)});
  const resolve=duelist?World.duelistRapierRiposte:World.steelLongswordRiposte;
- const result=withRules(trial,()=>resolve(trial,hero,enemy,hit,{immediate,dragonfireAttack:allowDragonfire}));
+ const result=withRules(trial,()=>resolve(trial,hero,enemy,hit,{immediate,finalBellEffect,dragonfireAttack:allowDragonfire}));
  if(!result)return {error:duelist?'Riposte Master requires the equipped Duelist’s Rapier and an unused Reaction this Round.':
   'Riposte requires an eligible Hero wearing Steel Longsword with an unused Riposte this round.'};
  return {...result,credited:result.defeated&&!source.enemy.noXp1074&&!source.enemy.noLoot1074&&!source.enemy._killOwner32521};
