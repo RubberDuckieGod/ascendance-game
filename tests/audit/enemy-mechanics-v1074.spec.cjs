@@ -145,9 +145,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Spiked Shield.');
    stock.splice(index,1);
   }
-  if(options.stockedBellRiposteEquipment===hero)for(const id of ['EQ004','EQ079']){
+  const stockedRiposteEquipment=options.stockedRapierRiposteEquipment===hero?['EQ010','EQ079']:
+   options.stockedSpearRiposteEquipment===hero?['EQ079']:options.stockedBellRiposteEquipment===hero?['EQ004','EQ079']:[];
+  for(const id of stockedRiposteEquipment){
    const stock=g.equipmentDecks[equipmentById(id).rarity],index=stock.indexOf(id);
-   if(index<0)throw Error('Expected the physical final Bell Lock Equipment '+id+'.');
+   if(index<0)throw Error('Expected the physical Riposte Equipment '+id+'.');
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
@@ -190,6 +192,12 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the stocked Minor Healing Potion.');
    g.lootDeck.splice(index,1);
    addInventoryItem(hero,'LT001','loot',1);
+  }
+  if(options.consecratedPotionOwners?.includes(hero)){
+   const stock=g.lootDeck.indexOf('LT002');
+   if(stock<0)throw Error('The stocked Healing Potion is missing.');
+   g.lootDeck.splice(stock,1);
+   addInventoryItem(hero,'LT002','loot',1);
   }
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
@@ -13868,6 +13876,144 @@ test(`H001-010 ${quest} Solo native Interpose and Brace after the paid final obj
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const accept of [false,true])test(`H011-015 EQ010 Q039 ${multi?'hosted':'solo'} native Riposte Master ${accept?'settles Volatile Magic':'decline keeps the armed card'}`,async({browser},info)=>{
+ const hero='Malachar',key='0,0',last='L139#2';
+ const room=await setup(browser,{quest:'Q039',party:[hero,'Aldric'],actor:hero,
+  heroes:{Malachar:{key,hp:7,maxHp:7,conditions:['Guarded']},Aldric:{key:'2,0'}},
+  equipped:{Malachar:{Weapon:'EQ010',Armor:'EQ093',Shield:'EQ079'}},stockedRapierRiposteEquipment:hero,
+  cards:{Malachar:['H011-015']},deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  tiles:{[key]:{id:'L139',name:'Blightheart Den',terrain:'Cave',revealed:true,revealResolved:true}},
+  enemies:[{id:'E074',key,patch:{conditions:['Weakened','Staggered']}},{id:'E072',key},{id:'E069',key}],
+  questState:{activeEvent:'WE013',questStatus:{Q039:'Available'},c34Quest:{id:'Q039',resolved:false,counters:{},
+   flags:{revealed:{L139:true},q039Den:key,q039MatronUid:'fixture-E074-0',optional:{}},
+   objectives:{'L139#0':{loc:'L139',hp:0,max:2},'L139#1':{loc:'L139',hp:0,max:2},[last]:{loc:'L139',hp:1,max:2}}}}},multi);
+ const [owner,peer]=room.pages;
+ const read=(page,game)=>page.evaluate(game=>{
+  const state=game??g,hero='Malachar',W=ascEnemyWorld1074,unit=ascStatusRules33627.body(state,hero);
+  const enemy=state.tiles['0,0'].enemies.find(row=>W.enemyId(row)==='E074');
+  return {health:unit.hp,actions:unit.actions,bonus:unit.nextAttackBonus||0,armed:unit.volatileMagic1061?.bonus??0,
+   serverCard:state.reinforcedVolatile1061?.cardUid??null,
+   hand:unit.hand.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   vein:state.campaign.c34Quest.objectives['L139#2'].hp,hp:enemy?.hp,armor:enemy?.armor,
+   pending:W.state(state).pending.filter(effect=>effect.sourceUid==='Q039:RootVein:3').length,
+   riposte:state[W.duelistRapierRiposteField]?.[hero]??null};
+ },game);
+ try{
+  if(!multi)await owner.evaluate(()=>{Math.random=()=>0.99});
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({health:7,actions:3,bonus:0,armed:0,hand:[uid],discard:[],vein:1,hp:24,armor:3,pending:0,riposte:null});
+  expect(uid).toEqual(expect.any(String));
+  const ordinary=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Malachar',{key:'0,0'}).attackValue);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  const armed={...before,actions:2,bonus:3,armed:3,serverCard:multi?uid:null,hand:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+  await owner.getByRole('button',{name:/^Damage Root Vein 3/}).click();
+  const picker=multi?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Riposte Master',exact:true});
+  await expect(picker).toContainText('Blightheart Matron');
+  if(multi)await expect(peer.locator('#reactionOverlay')).toBeHidden();
+  await picker.getByRole('button',{name:accept?'Riposte Master (1 Action)':multi?'Decline':'Decline Reaction',exact:true}).click();
+  const damage=Math.max(1,ordinary+3-before.armor),hp=before.hp-damage;
+  const expected=accept?{...armed,health:5,actions:0,bonus:0,armed:0,serverCard:null,vein:0,hp,
+   riposte:expect.objectContaining({hero,weapon:expect.objectContaining({id:'EQ010'}),hitId:expect.stringMatching(/\/1$/),
+    hpBefore:before.hp,hpAfter:hp,damage,heroActionsBefore:1,heroActionsAfter:0,volatileRecoil1061:{before:6,after:5}})}:
+   {...armed,health:6,actions:1,vein:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const after=await read(owner);
+  const witness=await owner.evaluate(()=>({attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E074'),
+   offered:enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='EQ010.RiposteMaster').map(packet=>packet.data.id),
+   settled:enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074').map(packet=>packet.data)}));
+  expect(witness.attacks).toEqual([expect.objectContaining({hero,rawDamage:1})]);
+  if(multi){
+   const [choiceId]=witness.offered;
+   expect(choiceId).toEqual(expect.any(String));
+   expect(witness.settled.filter(result=>result.id===choiceId)).toEqual([expect.objectContaining(
+    accept?{optionId:'riposte',riposte:after.riposte}:{optionId:'decline'})]);
+   expect(await read(owner,await canonical(owner))).toEqual(after);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('q039-volatile-rapier-riposte',{body:JSON.stringify({before,armed,after,witness}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const accept of [false,true])test(`H011-015 EQ030 Q039 ${multi?'hosted':'solo'} native Matron entry Brace ${accept?'settles recoil before the Attack':'decline keeps the armed card'}`,async({browser},info)=>{
+ const hero='Malachar',den='0,0',approach='1,0',last='L139#2';
+ // The Matron was Pushed into the eastern approach by a previous Shield Charge.
+ const room=await setup(browser,{quest:'Q039',party:[hero,'Aldric'],actor:hero,
+  heroes:{Malachar:{key:den,hp:7,maxHp:7,conditions:['Guarded']},Aldric:{key:'-1,0'}},
+  equipped:{Malachar:{Weapon:'EQ030',Armor:'EQ093',Shield:'EQ079'}},stockedSpearRiposteEquipment:hero,
+  cards:{Malachar:['H011-015']},deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  tiles:{'-1,0':{id:'L138',name:'Moonherb Glade',terrain:'Grove',edges:{N:1,E:1,S:1,W:0}},
+   [den]:{id:'L139',name:'Blightheart Den',terrain:'Forest',revealed:true,revealResolved:true,edges:{N:1,E:1,S:0,W:1}},
+   [approach]:{id:'L137',name:'Fungal Hollow',terrain:'Forest',revealed:true,revealResolved:true,edges:{N:1,E:0,S:1,W:1}}},
+  enemies:[{id:'E074',key:approach,patch:{conditions:['Weakened','Staggered']}},{id:'E072',key:den},{id:'E069',key:den}],
+  questState:{activeEvent:'WE013',questStatus:{Q039:'Available'},c34Quest:{id:'Q039',resolved:false,counters:{},
+   flags:{revealed:{L139:true},q039Den:den,q039MatronUid:'fixture-E074-0',optional:{}},
+   objectives:{'L139#0':{loc:'L139',hp:0,max:2},'L139#1':{loc:'L139',hp:0,max:2},[last]:{loc:'L139',hp:1,max:2}}}}},multi);
+ const [owner,peer]=room.pages;
+ const read=(page,game)=>page.evaluate(game=>{
+  const state=game??g,hero='Malachar',W=ascEnemyWorld1074,unit=ascStatusRules33627.body(state,hero);
+  const row=W.all(state).find(({en})=>W.enemyId(en)==='E074');
+  return {health:unit.hp,actions:unit.actions,bonus:unit.nextAttackBonus||0,armed:unit.volatileMagic1061?.bonus??0,
+   serverCard:state.reinforcedVolatile1061?.cardUid??null,
+   hand:unit.hand.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   vein:state.campaign.c34Quest.objectives['L139#2'].hp,hp:row?.en.hp,armor:row?.en.armor,key:row?.key,matron:row?.uid,
+   pending:W.state(state).pending.filter(effect=>effect.sourceUid==='Q039:RootVein:3').length};
+ },game);
+ try{
+  await owner.evaluate(multi=>{
+   if(!multi)Math.random=()=>0.99;
+   const reaction=window.runtimeHeroReactionWindow;
+   window.runtimeHeroReactionWindow=function(enemy,target){
+    const W=ascEnemyWorld1074;
+    if(W.enemyId(enemy)==='E074'&&target.id==='Malachar'){
+     const unit=ascStatusRules33627.body(g,target.id);
+     enemyAudit1074.beforeMatronAttack={health:unit.hp,enemyHP:enemy.hp,key:W.find(g,enemy).key,
+      bonus:unit.nextAttackBonus||0,armed:unit.volatileMagic1061?.bonus??0};
+    }
+    return reaction.apply(this,arguments);
+   };
+  },multi);
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({health:7,actions:3,bonus:0,armed:0,hand:[uid],discard:[],vein:1,hp:24,armor:3,
+   key:approach,matron:'fixture-E074-0',pending:0});
+  expect(uid).toEqual(expect.any(String));
+  const ordinary=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Malachar',{key:'0,0'}).attackValue);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  const armed={...before,actions:2,bonus:3,armed:3,serverCard:multi?uid:null,hand:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+  await owner.getByRole('button',{name:/^Damage Root Vein 3/}).click();
+  const picker=owner.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+  await expect(picker).toContainText('Blightheart Matron entered');
+  if(multi)await expect(peer.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:accept?'Brace against Blightheart Matron':'Decline Brace',exact:true}).click();
+  const damage=Math.max(1,ordinary+3-before.armor),hp=before.hp-damage;
+  const arrived={...armed,actions:1,vein:0,key:den};
+  const expected=accept?{...arrived,health:5,bonus:0,armed:0,serverCard:null,hp}:{...arrived,health:6};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const after=await read(owner);
+  const witness=await owner.evaluate(()=>({beforeAttack:enemyAudit1074.beforeMatronAttack,
+   attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E074'),
+   offered:enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='EQ030.Brace').map(packet=>packet.data.id),
+   settled:enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074').map(packet=>packet.data)}));
+  expect(witness.attacks).toEqual([expect.objectContaining({hero,rawDamage:1,key:den})]);
+  expect(witness.beforeAttack).toEqual({health:accept?6:7,enemyHP:after.hp,key:den,bonus:after.bonus,armed:after.armed});
+  if(multi){
+   const [choiceId]=witness.offered;
+   expect(choiceId).toEqual(expect.any(String));
+   expect(witness.settled.filter(result=>result.id===choiceId)).toEqual([expect.objectContaining(accept?{optionId:'brace',
+    steelSpearBrace1061:expect.objectContaining({hero,copy:'EQ030',damage,hpBefore:before.hp,hpAfter:after.hp,
+     volatileRecoil1061:{before:7,after:6}})}:{optionId:'decline'})]);
+   expect(await read(owner,await canonical(owner))).toEqual(after);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('q039-volatile-steel-spear-brace',{body:JSON.stringify({before,armed,after,witness}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-Keeper',async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Aldric','Lyra'],cards:{Aldric:['H001-010']},
   deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
@@ -19914,3 +20060,176 @@ for(const hosted of [false,true])for(const accept of [false,true])
    await info.attach('break-free-stunned-start',{body:JSON.stringify({hosted,accept,before,pending,settled}),contentType:'application/json'});
   }finally{await room.close()}
  });
+
+for(const hosted of [false,true])for(const mode of ['paid','waived'])test(`H005-004 Longbow Volley ${hosted?'hosted':'solo'} ${mode} separate local Attacks and exact copy`,async({browser},info)=>{
+ const hero='Rowan',waived=mode==='waived';
+ const names=['Visible local Enemy','Hidden local Enemy with Barrier','Connected Enemy','Marked quarry'];
+ const tiles={'0,0':{id:'L001',edges:{E:1}},'1,0':{id:'L001',edges:{W:1,E:1}},'2,0':{id:'L001',edges:{W:1}}};
+ const enemies=[['0,0',names[0]],['0,0',names[1],5,['Hidden','Barrier']],['1,0',names[2]],['2,0',names[3],99,['Marked'],1]]
+  .map(([key,name,armor=0,conditions=[],hp=15])=>({id:'E001',key,patch:{name,armor,conditions,hp,max:hp,
+   ...(name===names[3]?{markedUntilRound:3}:{})}}));
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,startingWeapon:hero,
+  cards:{[hero]:[...(waived?['H005-019']:[]),'H005-004','H005-004']},tiles,enemies},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(names=>{
+  const state=ascStatusRules33627.body(g,'Rowan'),enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+  const targets=names.map(name=>enemies.find(enemy=>enemy.name===name));
+  const barrier=targets[1]?.conditions.find(condition=>ascStatusRules33627.name(condition)==='Barrier');
+  return {actions:heroActionCount('Rowan'),hand:state.hand.map(({id,uid})=>({id,uid})),discard:state.discard.map(({id,uid})=>({id,uid})),
+   hp:targets.map(enemy=>enemy?.hp??0),hidden:ascStatusRules33627.has(targets[1],'Hidden'),barrier:barrier?Number(barrier.remaining??2):0,
+   localTargets:targets.slice(0,2).map(enemy=>enemy.roomEnemyId3301||enemy.enemyUid1074)};
+ },names);
+ try{
+  const before=await read(owner),copies=before.hand.filter(({id})=>id==='H005-004');
+  expect(copies).toHaveLength(2);
+  const [kept,chosen]=copies;
+  expect(kept.uid).not.toBe(chosen.uid);
+  expect(before).toMatchObject({actions:3,hp:[15,15,15,1],hidden:true,barrier:2,discard:[]});
+  if(waived){
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Master.s Hunt\b/}).click();
+   await owner.getByRole('dialog',{name:/Master.s Hunt: choose a Marked Enemy/}).getByRole('button',{name:names[3],exact:true}).click();
+   const choice=owner.getByRole('dialog',{name:/Master.s Hunt: play one Attack for 0 Actions/});
+   const option=choice.getByRole('button',{name:'Longbow Volley',exact:true}).nth(1);
+   await expect(option).toHaveAccessibleDescription('Copy 2');
+   await option.click();
+  }else await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Longbow Volley\b/}).nth(1).click();
+  const settled={...before,actions:1,hand:[kept],discard:before.hand.filter(({uid})=>uid!==kept.uid),
+   hp:[10,15,15,waived?0:1],barrier:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  if(hosted){
+   const receipts=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>(message.data?.enemyEvents1074||[])
+    .filter(event=>event.attack?.equipmentCard1061==='H005-004').map(({attack,incoming,afterDamage})=>
+     ({target:attack.longbowVolleyTarget1061,cardUid:attack.equipmentCardUid1061,incoming,afterDamage}))));
+   expect(receipts).toEqual([{target:before.localTargets[0],cardUid:chosen.uid,incoming:5,afterDamage:5},
+    {target:before.localTargets[1],cardUid:chosen.uid,incoming:1,afterDamage:0}]);
+  }
+  await info.attach('longbow-volley-ordered-local-attacks',{contentType:'application/json',body:JSON.stringify({mode,chosen,before,settled})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const empty of [false,true])test(`H005-020 Arrow Storm ${hosted?'hosted':'solo'} ${empty?'empty':'occupied'} Signature area and end-of-round Marks`,async({browser},info)=>{
+ const hero='Rowan',names=['Visible survivor','Hidden Barrier survivor','Defeated Enemy','Other Location','Closed edge Enemy','Face-down Enemy'];
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,startingWeapon:hero,
+  cards:{[hero]:['H005-020','H005-008']},tiles:{
+   '0,0':{id:'L001',name:'Rowan’s Location',edges:{E:1}},
+   '1,0':{id:'L001',name:'Empty Location',edges:{W:1,E:1,N:{open:false}}},
+   '2,0':{id:'L001',name:'Open middle',edges:{W:1,E:1,N:1}},
+   '3,0':{id:'L001',name:'Three open connections',edges:{W:1,E:1}},
+   '4,0':{id:'L001',name:'Beyond three',edges:{W:1}},
+   '1,-1':{id:'L001',name:'Closed Location',edges:{S:1}},
+   '2,-1':{id:'L001',name:'Face-down Location',revealed:false,faceDown:true,edges:{S:1}},
+  },enemies:[['3,0',names[0]],['3,0',names[1],6,['Hidden','Barrier']],['3,0',names[2],0,[],1],
+   ['2,0',names[3]],['1,-1',names[4]],['2,-1',names[5]]].map(([key,name,armor=0,conditions=[],hp=15])=>({
+    id:'E001',key,patch:{name,armor,conditions,hp,max:hp,move:0},
+   }))},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(names=>{
+  const S=ascStatusRules33627,rowan=S.body(g,'Rowan'),all=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+  const targets=names.map(name=>all.find(enemy=>enemy.name===name));
+  const barrier=targets[1]?.conditions.find(condition=>S.name(condition)==='Barrier');
+  return {round:g.round,actions:heroActionCount('Rowan'),hand:rowan.hand.map(({id,uid,category})=>({id,uid,category})),
+   discard:rowan.discard.map(({id,uid,category})=>({id,uid,category})),hp:targets.map(enemy=>enemy?.hp??0),
+   marked:targets.map(enemy=>S.has(enemy,'Marked')),rowanBonus:targets.map(enemy=>S.markedAttackBonus1061(g,'Rowan',enemy)),
+   allyBonus:targets.map(enemy=>S.markedAttackBonus1061(g,'Aldric',enemy)),hidden:S.has(targets[1],'Hidden'),
+   barrier:barrier?Number(barrier.remaining??2):0};
+ },names);
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arrow Storm\b/});
+ const picker=owner.getByRole('dialog',{name:'Arrow Storm: choose a Location',exact:true});
+ try{
+  const before=await read(owner),[storm,control]=before.hand;
+  expect(storm).toMatchObject({id:'H005-020',category:'Signature'});
+  expect(before).toMatchObject({actions:3,hp:[15,15,1,15,15,15],discard:[],hidden:true,barrier:2});
+  await card.click();
+  for(const name of ['Closed Location','Face-down Location','Beyond three'])
+   await expect(picker.getByRole('button',{name,exact:true})).toHaveCount(0);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+  await card.click();
+  await picker.getByRole('button',{name:empty?'Empty Location':'Three open connections',exact:true}).click();
+  const settled={...before,actions:0,hand:[control],discard:[storm],hp:empty?before.hp:[8,15,0,15,15,15],barrier:empty?2:1,
+   marked:[!empty,!empty,false,false,false,false],rowanBonus:[Number(!empty),Number(!empty),0,0,0,0]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  let expired=null;
+  if(!empty){
+   await finishRound(room);
+   expired={round:before.round+1,marked:before.marked,rowanBonus:before.rowanBonus,allyBonus:before.allyBonus};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expired);
+  }
+  await info.attach('arrow-storm-location-signature-round',{contentType:'application/json',body:JSON.stringify({empty,before,settled,expired})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H003-004 Consecrated Blow ${hosted?'hosted':'solo'} spends its card when Ethereal Form prevents all damage`,async({browser},info)=>{
+ const cardId='H003-004',hero='Elara',name='Ethereal Forest Spirit';
+ const room=await setup(browser,{party:hosted?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{Elara:3},cards:{Elara:[cardId]},enemies:[
+   {id:'E031',key:'0,0',patch:{name,hp:20,max:20,armor:0,move:0}},
+   {id:'E001',key:'0,0',patch:{name:'Unselected Raider',hp:20,max:20,armor:0,move:0}},
+  ]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(({cardId,name})=>{
+  const elara=runtimeHeroState('Elara'),enemy=g.tiles['0,0'].enemies.find(row=>row.name===name);
+  return {actions:elara.actions,hand:elara.hand.filter(row=>row.id===cardId).map(row=>row.uid),
+   discard:elara.discard.filter(row=>row.id===cardId).map(row=>row.uid),
+   ground:ascHealingSummonsRules33627.consecrated(g,'0,0'),hp:enemy.hp,round:String(g.round),
+   unselectedHp:g.tiles['0,0'].enemies.find(row=>row.name==='Unselected Raider').hp,
+   prevention:enemy.enemyState1074?.receipts?.EtherealForm??null};
+ },{cardId,name});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,hand:[expect.any(String)],discard:[],ground:false,hp:20,unselectedHp:20,prevention:null});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Consecrated Blow · 1',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Consecrated Blow: choose an Enemy',exact:true}).getByRole('button',{name,exact:true}).click();
+  const after={...before,actions:2,hand:[],discard:before.hand,prevention:before.round};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('consecrated-blow-prevented',{body:JSON.stringify({hosted,before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H003-004 Consecrated Blow ${hosted?'hosted':'solo'} boosts each Hero’s first recovery in the same Round`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Elara','Aldric'],actor:'Elara',turnActions:{Elara:3,Aldric:3},
+  heroes:{Elara:{hp:1},Aldric:{hp:2}},equipped:{Elara:{Accessory:[]}},
+  cards:{Elara:['H003-004']},masterEngineerPotionOwners:['Elara'],consecratedPotionOwners:['Elara','Aldric'],
+  enemies:[{id:'E001',key:'0,0',patch:{hp:20,max:20,armor:0,move:0}}]},hosted);
+ const [elara]=room.pages;
+ const read=page=>page.evaluate(()=>({round:g.round,
+  health:['Elara','Aldric'].map(hero=>heroCurrentHp(hero)),
+  potions:[countInventoryItem('Elara','LT001'),countInventoryItem('Elara','LT002'),countInventoryItem('Aldric','LT002')],
+  recoveryUses:g.tiles['0,0'].consecratedHealing33627??{},
+  ground:g.tiles['0,0'].consecratedAuthority33627?.cardId??null}));
+ async function potion(page,hero,id,recipient){
+  await page.evaluate(({hero,id})=>{
+   const held=heroInventory(hero).find(row=>row.id===id);
+   if(!held)throw Error('Expected a real held Healing Potion.');
+   void useConsumable(hero,held.key);
+  },{hero,id});
+  await page.getByRole('dialog',{name:id==='LT001'?'Minor Healing Potion':'Healing Potion',exact:true})
+   .getByRole('button',{name:new RegExp(recipient)}).click();
+ }
+ async function expectAll(settled){
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+ }
+ try{
+  const before=await read(elara);
+  expect(before).toMatchObject({health:[1,2],potions:[1,1,1],recoveryUses:{},ground:null});
+  await elara.locator('#runtimeHeroHand').getByRole('button',{name:'Consecrated Blow · 1',exact:true}).click();
+  const ground={...before,ground:'H003-004'};
+  await expectAll(ground);
+  await potion(elara,'Elara','LT001','Elara');
+  const first={...ground,health:[4,2],potions:[0,1,1],recoveryUses:{Elara:before.round}};
+  await expectAll(first);
+  await potion(elara,'Elara','LT002','Elara');
+  const repeated={...first,health:[8,2],potions:[0,0,1]};
+  await expectAll(repeated);
+  const aldric=await claim(room,'Aldric');
+  await potion(aldric,'Aldric','LT002','Aldric');
+  const other={...repeated,health:[8,7],potions:[0,0,0],recoveryUses:{Elara:before.round,Aldric:before.round}};
+  await expectAll(other);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expectAll(other);
+  await info.attach('consecrated-blow-first-recovery',{body:JSON.stringify({hosted,before,ground,first,repeated,other}),contentType:'application/json'});
+ }finally{await room.close();}
+});

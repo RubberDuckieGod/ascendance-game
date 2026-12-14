@@ -106,7 +106,7 @@ test('Rain of Arrows uses one revealed open Location and its waived Attack inclu
  g.tiles['1,1']={revealed:false,edges:{N:1},enemies:[]};
  g.tiles['3,0'].edges.E=1;
  g.tiles['4,0']={revealed:true,edges:{W:1},enemies:[distant]};
- assert.deepEqual(W.rainOfArrowsSites1061(g,'Rowan').map(({k,dist})=>[k,dist]),[['0,0',0],['1,0',1],['2,0',2],['3,0',3]]);
+ assert.deepEqual(W.rowanRangedAreaSites1061(g,'Rowan').map(({k,dist})=>[k,dist]),[['0,0',0],['1,0',1],['2,0',2],['3,0',3]]);
  assert.deepEqual(Hunt.followTargets(g,rain,quarry).map(({en})=>en),[other,hidden]);
  const rainAttack=target=>({...events[1].attack,equipmentCard1061:rain.id,equipmentCardUid1061:rain.uid,
   rainOfArrowsTarget1061:target.roomEnemyId3301});
@@ -125,4 +125,58 @@ test('Rain of Arrows uses one revealed open Location and its waived Attack inclu
  assert.equal(Hunt.settle(g,plan)?.followUid,rain.uid);
  assert.equal(g.heroRuntimeStates.Rowan.actions,1);
  assert.deepEqual(g.heroRuntimeStates.Rowan.discard.map(card=>card.id),['H005-019','H005-008']);
+});
+
+test('Longbow Volley’s waived card reaches Hidden Enemies in Rowan’s Location only',()=>{
+ const {g,claim,events,quarry,other}=fixture();
+ const volley=g.heroRuntimeStates.Rowan.hand[1];
+ Object.assign(volley,{id:'H005-004',cost:2});
+ const keeper={...volley,uid:'second-volley-copy'};
+ g.heroRuntimeStates.Rowan.hand.push(keeper);
+ const visible={...other,roomEnemyId3301:'local-visible',conditions:[]};
+ const hidden={...other,roomEnemyId3301:'local-hidden',conditions:['Hidden']};
+ g.tiles['0,0'].enemies.push(hidden);
+ assert.deepEqual(Hunt.followTargets(g,volley,quarry).map(({en})=>en),[hidden]);
+ g.tiles['0,0'].enemies.unshift(visible);
+ assert.deepEqual(Hunt.followTargets(g,volley,quarry).map(({en})=>en),[visible,hidden]);
+ const volleyAttack=target=>({...events[1].attack,equipmentCard1061:volley.id,equipmentCardUid1061:volley.uid,
+  longbowVolleyTarget1061:target.roomEnemyId3301});
+ events[1].enemyId=visible.roomEnemyId3301;events[1].attack=volleyAttack(visible);
+ events.push({enemyId:hidden.roomEnemyId3301,attack:volleyAttack(hidden)});
+ const plan=Hunt.begin(g,'Rowan',claim,events),primary={enemy:quarry,tileKey:'3,0'},damage=Hunt.damage(g,quarry);
+ assert.deepEqual(Hunt.hit(g,plan,0,primary,events[0].attack,damage),{});
+ Hunt.witness(plan,0,primary,W.damageEnemy(g,quarry,damage,events[0].attack));
+ assert.match(Hunt.hit(g,plan,1,{enemy:other,tileKey:'1,0'},volleyAttack(other),5).error,/printed targets/);
+ for(const [index,enemy] of [visible,hidden].entries()){
+  const q={enemy,tileKey:'0,0'},attack=volleyAttack(enemy);
+  assert.deepEqual(Hunt.hit(g,plan,index+1,q,attack,5),{});
+  Hunt.witness(plan,index+1,q,W.damageEnemy(g,enemy,5,attack),attack);
+ }
+ assert.equal(Hunt.settle(g,plan)?.followUid,volley.uid);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,1);
+ assert.deepEqual(g.heroRuntimeStates.Rowan.hand.map(card=>card.uid),['support',keeper.uid]);
+ assert.deepEqual(g.heroRuntimeStates.Rowan.discard.map(card=>card.id),['H005-019','H005-004']);
+});
+
+test('Arrow Storm keeps its Signature, checks open Locations, and grants Rowan’s Mark only until round end',()=>{
+ const {g,other}=fixture({blocked:true});
+ const storm={id:'H005-020',uid:'arrow-storm',cost:3,speed:'Action',category:'Signature'};
+ g.heroRuntimeStates.Rowan.hand.push(storm);
+ assert.equal(Hunt.followTargets(g,storm).length,0);
+ assert.deepEqual(Hunt.areaSites1061(g,storm.id).map(({k})=>k),['0,0','1,0','2,0']);
+ other.conditions=['Hidden'];
+ const alreadyMarked={...other,conditions:['Marked'],markedUntilRound:0,statusDurations33628:{}};
+ g.tiles['1,0'].enemies.push(alreadyMarked);
+ W.S.recordApplication(alreadyMarked,'Marked',{source:'different-effect',round:1,duration:'Until removed.'});
+ for(const enemy of [other,alreadyMarked]){
+  assert.equal(W.arrowStormMark1061(g,enemy),true);
+  assert.equal(W.S.markedAttackBonus1061(g,'Rowan',enemy),1);
+  assert.equal(W.S.markedAttackBonus1061(g,'Aldric',enemy),0);
+ }
+ W.S.expireRound(g,1);
+ assert.equal(W.S.has(other,'Marked'),false);
+ assert.equal(W.S.has(other,'Hidden'),true);
+ assert.equal(W.S.has(alreadyMarked,'Marked'),true);
+ assert.equal(W.S.markedAttackBonus1061(g,'Rowan',alreadyMarked),0);
+ assert.equal(alreadyMarked.statusDurations33628.Marked.source,'different-effect');
 });

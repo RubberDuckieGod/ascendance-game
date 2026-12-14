@@ -318,7 +318,7 @@ function choosePiece(type,h,r,label){let m=pieceMap(type),p=pos(h),opts=Object.k
 function removePiece(type,k){if(type==='bone')return !!globalThis.ascBattlefieldSupport1071.remove(G(),k);let m=pieceMap(type);if(Number(m[k]||0)<=0)return false;m[k]--;return true}
 function neighborRefs(x,y){let out=[];for(const n of globalThis.neighbors?.(x,y)||[]){let t=G()?.tiles?.[locationKey(n.x,n.y)];if(t)out.push({k:locationKey(n.x,n.y),t,x:n.x,y:n.y,name:t.name})}return out}
 function moveEnemy(q,label){let tr=tileRef(q.t);if(!tr||q.en.hp<=0)return;let d=choose(neighborRefs(tr.x,tr.y),`${label}: move ${q.en.name} to which connected Location?`,false);if(!d)return;if(globalThis.ascEnemyRuntime1074?.ready()){if(!ascEnemyRuntime1074.forceEnemy(q.en,d.x+','+d.y))return}else{q.t.enemies=q.t.enemies.filter(e=>e!==q.en);d.t.enemies=d.t.enemies||[];d.t.enemies.push(q.en);}logx(`${label}: ${q.en.name} moves to ${d.t.name}.`)}
-function enemyMarkedBonus(en){return en&&globalThis.hasCond?.(en,'Marked')&&Number(en.markedUntilRound||0)>=Number(G()?.round||0)?1:0}
+function enemyMarkedBonus(hero,en){return globalThis.ascStatusRules33627.markedAttackBonus1061(G(),hero,en)}
 function beastLoreBonus(en){return en&&Number(en.beastLoreUntilRound||-1)>=Number(G()?.round||0)?1:0}
 function beneficialAtEnemy(q){return hasBeneficialHeroAt(q?.t)}
 function moveOutAndBack(h,label){let p=pos(h),opts=neighborRefs(p.x,p.y);if(!opts.length||!confirm(`${label}: Move to a connected revealed Location and back?`))return false;let d=choose(opts,`${label}: choose Location`,false);if(!d)return false;globalThis.enterHeroLocation?.(h,d.x,d.y,label);globalThis.enterHeroLocation?.(h,p.x,p.y,label+' — return');return true}
@@ -433,7 +433,7 @@ function install(){
  };
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   const volatileMagic=globalThis.ascStatusRules33627?.takeVolatileMagic1061(G(),h);
-  let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
+  let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(h,en),beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
   bonus+=marked+beast+Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);
   if(h==='Garruk'){bonus+=Number(s.turnAttackBonus)===1?0:Number(s.turnAttackBonus||0);if(Number(s.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))bonus+=3;if(s.challengeTarget===en&&s.challengeBonus){bonus+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}}
   if(h==='Malachar'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
