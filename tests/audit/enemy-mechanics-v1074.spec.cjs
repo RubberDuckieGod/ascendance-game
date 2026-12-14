@@ -242,7 +242,7 @@ function fixture(options={}){
  if(options.caseArea){
   const location=id=>structuredClone(LOCS.find(row=>row.id===id));
   g.tiles={'0,0':{...location('L001'),visited:true,revealed:true,revealResolved:true,enemies:[],edges:{N:true,S:true}}};
-  g.pool=['L002','L043'].map(location);
+  g.pool=(options.caseAreaPool||['L002','L043']).map(location);
   g.encDeck=['EN001','EN004','EN005','EN008'].map(id=>structuredClone(ENCS.find(row=>row.id===id)));
   g.encDiscard=[];
  }
@@ -17921,4 +17921,75 @@ test('SD005 solo Q005 War Camp Crusher resolves normal EN023 openings before Tra
   await info.attach('q005-l019-forced-en023-trailside',{body:JSON.stringify({before,during,after,final}),
    contentType:'application/json'});
  }finally{await room.close();await phase?.catch(()=>{})}
+});
+
+
+for(const multi of [false,true])test(`H005-013 Rowan Scout Ahead pays one physical card and resolves Foggy Meadow in ${multi?'a room':'solo'}`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{party:['Rowan','Aldric'],caseArea:true,caseAreaPool:['L043','L002'],
+  turnActions:{Rowan:1},cards:{Rowan:['H005-013']},deckCards:{Rowan:['H005-001','H005-002']}},multi);
+ const [owner,peer]=room.pages;
+ const prompts=[];
+ const listen=page=>{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ };
+ room.pages.forEach(listen);
+ const view=game=>{
+  const rowan=game.heroRuntimeStates.Rowan;
+  return {actions:rowan.actions,position:[rowan.x,rowan.y],hand:rowan.hand.map(card=>card.uid),
+   discard:rowan.discard.map(card=>card.uid),deck:rowan.deck.map(card=>card.uid),pool:game.pool.map(tile=>tile.id).sort(),
+   revealed:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id]))};
+ };
+ const snapshot=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+ const armor=page=>page.evaluate(()=>['Rowan','Aldric'].map(heroArmorValue));
+ const place=owner.locator('#placements').getByRole('button',{name:'Place N · rotate 0°',exact:true});
+ const scout=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Scout Ahead · 1',exact:true});
+ try{
+  const before=await snapshot(owner),beforeArmor=await armor(owner),[cardUid]=before.hand;
+  expect(before).toMatchObject({actions:1,position:[0,0],hand:[expect.stringMatching(/^H005-013/)],revealed:{'0,0':'L001'}});
+  expect(before.pool).toEqual(expect.arrayContaining(['L043','L002']));
+  await scout.click();
+  await expect(owner.locator('#locName')).toContainText('Foggy Meadow');
+  await expect(place).toBeVisible();
+  if(peer)await expect(peer.locator('#placements').getByRole('button',{name:/Place N/})).toHaveCount(0);
+  const pending={...before,actions:0,hand:[],pool:before.pool.filter(id=>id!=='L043')};
+  await expect.poll(()=>snapshot(owner)).toEqual(pending);
+  if(multi){
+   const reserved=await owner.evaluate(()=>ascRoomTurn33618.state());
+   expect(reserved).toMatchObject({turnHero:'Rowan',actions:{Rowan:0},pendingByHero:{Rowan:true}});
+   await reload(room,0,{claimTurn:false});
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Rowan Scout Ahead pending placement'));
+   await open(owner);
+   await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','ROWAN-SCOUT-PLACEMENT','Rowan');lobbyClose();applyLoadedSave(payload)},save);
+  }
+  listen(owner);
+  await expect(owner.locator('#locName')).toContainText('Foggy Meadow');
+  await expect.poll(()=>snapshot(owner)).toEqual(pending);
+  await place.click();
+  const settled={...pending,discard:[...before.discard,cardUid],revealed:{...before.revealed,'0,-1':'L043'}};
+  const revealArmor=[beforeArmor[0]+1,beforeArmor[1]];
+  const armorEffects=page=>page.evaluate(()=>ascEnemyWorld1074.heroEffects(g,'Rowan','buff')
+   .filter(effect=>effect.stackingKey==='locationReveal:L043').map(({amount,duration})=>({amount,duration})));
+  const expectedEffect=[{amount:1,duration:'startNextHeroActivation'}];
+  for(const page of room.pages){
+   await expect.poll(()=>snapshot(page)).toEqual(settled);
+   await expect.poll(()=>armor(page)).toEqual(revealArmor);
+   await expect.poll(()=>armorEffects(page)).toEqual(expectedEffect);
+  }
+  let savedReveal;
+  if(multi){
+   const checked=await canonical(owner),save=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state;
+   expect(view(checked)).toEqual(settled);
+   expect(view(save.game)).toEqual(settled);
+   expect(save.explorationAuthority3305.pendingByHero.Rowan).toBeUndefined();
+   savedReveal={hero:save.game.tiles['0,-1'].revealingHero33627,
+    armor:world.buffs(save.game,'Rowan','armor'),otherArmor:world.buffs(save.game,'Aldric','armor')};
+   expect(savedReveal).toEqual({hero:'Rowan',armor:1,otherArmor:0});
+  }
+  expect(prompts).toEqual([]);
+  await info.attach('rowan-scout-ahead-physical-reveal',{body:JSON.stringify({mode:multi?'hosted':'solo',before,pending,settled,beforeArmor,revealArmor,revealEffects:await armorEffects(owner),savedReveal,prompts}),
+   contentType:'application/json'});
+ }finally{await room.close()}
 });
