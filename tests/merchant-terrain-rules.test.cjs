@@ -40,7 +40,9 @@ test('Wolf Rider Sweep matches the printed Terrain and preserves Guarded Merchan
  const deck=['EN023','EN011','EN017','EN030'].map(id=>({id}));
  for(const terrain of ['Road','Plains','Forest'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
  assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Settlement'}),1);
- assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Cave',traits:['Outdoor','Forest']}),2);
+ const cave={terrain:'Cave',traits:['Outdoor','Forest']};
+ assert.equal(R.eligibleEncounterIndex(deck,cave),3);
+ assert.equal(R.eligibleEncounterIndex(deck.slice(0,3),cave),-1);
  assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Ruins',type:'Settlement'}),1);
  assert.equal(R.eligibleEncounterIndex(deck.slice(0,2),{terrain:'Hills'}),-1);
  assert.deepEqual(deck.map(card=>card.id),['EN023','EN011','EN017','EN030']);
@@ -77,15 +79,17 @@ test('EN021 draws at River, Swamp or Road and leaves its physical copy at a gene
   {id:'L047',terrain:'Road'},
   {terrain:'Swamp'},
  ])assert.equal(R.eligibleEncounterIndex(deck,location),0,location.id||location.terrain);
- for(const location of [
-  {id:'L016',terrain:'Forest',traits:['Outdoor','Water'],keywords:['Waterfall','Mist']},
-  {id:'L048',terrain:'Cave',keywords:['Waterfall','Secret']},
-  {id:'L038',terrain:'Marsh',traits:['Outdoor','Wetlands'],keywords:['Mud']},
-  {id:'L018',terrain:'Mine'},
+ for(const [location,fallbackId] of [
+  [{id:'L016',terrain:'Forest',traits:['Outdoor','Water'],keywords:['Waterfall','Mist']},'EN017'],
+  [{id:'L048',terrain:'Cave',keywords:['Waterfall','Secret']},'EN084'],
+  [{id:'L038',terrain:'Marsh',traits:['Outdoor','Wetlands'],keywords:['Mud']},'EN030'],
+  [{id:'L018',terrain:'Mine'},'EN049'],
  ]){
-  assert.equal(R.eligibleEncounterIndex(deck,location),1,location.id);
+  const fallback={id:fallbackId,uid:fallbackId+'-physical'};
+  const blockedDeck=[crossing,fallback];
+  assert.equal(blockedDeck[R.eligibleEncounterIndex(blockedDeck,location)]?.uid,fallback.uid,location.id);
   assert.equal(R.eligibleEncounterIndex([crossing],location),-1,location.id);
-  assert.deepEqual(deck,[crossing,backup]);
+  assert.deepEqual(blockedDeck,[crossing,fallback]);
  }
 });
 test('Verdant, Storm Coast and Sunscar resource caches each match only their printed terrain tags',()=>{
@@ -103,18 +107,19 @@ test('Verdant, Storm Coast and Sunscar resource caches each match only their pri
 });
 test('Quiet Road and four regional hazards use their printed terrain without blocking the next legal card',()=>{
  const cases=[
-  {id:'EN030',allowed:[{terrain:'Cave',traits:['Outdoor']}],blocked:{terrain:'Crypt',traits:['Underground']}},
-  {id:'EN061',allowed:[{terrain:'Forest'},{terrain:'Grove'},{keywords:['Fungal']}],blocked:{terrain:'Urban',traits:['Verdant Reach']}},
-  {id:'EN076',allowed:[{terrain:'Coast'},{terrain:'Sea'},{keywords:['Storm']}],blocked:{terrain:'Dock',traits:['Storm Coast']}},
-  {id:'EN091',allowed:[{terrain:'Desert'},{terrain:'Road'}],blocked:{terrain:'Ruins',traits:['Sunscar','Royal Tomb']}},
-  {id:'EN104',allowed:[{terrain:'Desert'},{keywords:['Solar']}],blocked:{terrain:'Urban',keywords:['Glass']}},
+  {id:'EN030',allowed:[{terrain:'Cave',traits:['Outdoor']}],blocked:{terrain:'Crypt',traits:['Underground']},fallbackId:'EN040'},
+  {id:'EN061',allowed:[{terrain:'Forest'},{terrain:'Grove'},{keywords:['Fungal']}],blocked:{terrain:'Urban',traits:['Verdant Reach']},fallbackId:'EN032'},
+  {id:'EN076',allowed:[{terrain:'Coast'},{terrain:'Sea'},{keywords:['Storm']}],blocked:{terrain:'Dock',traits:['Storm Coast']},fallbackId:'EN079'},
+  {id:'EN091',allowed:[{terrain:'Desert'},{terrain:'Road'}],blocked:{terrain:'Ruins',traits:['Sunscar','Royal Tomb']},fallbackId:'EN017'},
+  {id:'EN104',allowed:[{terrain:'Desert'},{keywords:['Solar']}],blocked:{terrain:'Urban',keywords:['Glass']},fallbackId:'EN098'},
  ];
- for(const {id,allowed,blocked} of cases){
-  const deck=[{id},{id:'EN017'}];
+ for(const {id,allowed,blocked,fallbackId} of cases){
+  const tested={id,uid:id+'-physical'},fallback={id:fallbackId,uid:fallbackId+'-physical'};
+  const deck=[tested,fallback];
   for(const tile of allowed)assert.equal(R.eligibleEncounterIndex(deck,tile),0,id);
-  assert.equal(R.eligibleEncounterIndex(deck,blocked),1,id);
-  assert.equal(R.eligibleEncounterIndex([deck[0]],blocked),-1,id);
-  assert.deepEqual(deck.map(card=>card.id),[id,'EN017']);
+  assert.equal(deck[R.eligibleEncounterIndex(deck,blocked)]?.uid,fallback.uid,id);
+  assert.equal(R.eligibleEncounterIndex([tested],blocked),-1,id);
+  assert.deepEqual(deck,[tested,fallback]);
  }
 });
 function fixture(h='Aldric'){
