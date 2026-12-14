@@ -1869,6 +1869,35 @@ test('Sunscar Wayglass cancels the first actual Q063 Heat Mirage marker without 
  assert.equal(E.resolve(starting,pending(c,7),{},env).game.tiles['0,0'].c56Mirage,true);
 });
 
+for(const severity of [3,4])test('EN101 Severity '+severity+' draws two physical cards and discards the named copy with zero Lore',()=>{
+ const encounter={...card('EN101'),uid:'mirage-middle-copy'},g=fixture(encounter),p=pending(encounter,severity);
+ g.partyLore1058=2;
+ const before=structuredClone(g),open=E.resolve(g,p,{},env);
+ assert.deepEqual(open.choice?.options.map(row=>row.value),['0:a1','1:a2','2:a3','3:a4']);
+ assert.equal(open.choice.key,'memory-discard');
+ assert.match(E.resolve(g,p,{'memory-discard':'3:stale'},env).error,/invalid or stale choice/i);
+ assert.deepEqual(g,before);
+ const outcome=E.resolve(g,p,{'memory-discard':'3:a4'},env);
+ assert.ok(outcome.game,outcome.error);
+ assert.equal(R.balances(outcome.game).lore,2);
+ assert.deepEqual(outcome.game.heroHand.map(row=>row.uid),['a1','a2','a3']);
+ assert.deepEqual(outcome.game.heroDiscard.map(row=>row.uid),['a4']);
+ assert.deepEqual(outcome.game.heroDeck,[]);
+ assert.deepEqual(outcome.game.heroRuntimeStates.Rowan,g.heroRuntimeStates.Rowan);
+ assert.deepEqual(outcome.game.encDiscard,[encounter]);
+ assert.match(E.resolve(outcome.game,p,{},env).error,/already resolved/i);
+});
+
+test('EN101 Severity 1–2 still awards one Lore without cycling Hero cards',()=>{
+ const encounter=card('EN101'),g=fixture(encounter);
+ g.partyLore1058=2;
+ const outcome=E.resolve(g,pending(encounter,2),{},env);
+ assert.ok(outcome.game,outcome.error);
+ assert.equal(R.balances(outcome.game).lore,3);
+ assert.deepEqual(outcome.game.heroHand,g.heroHand);
+ assert.deepEqual(outcome.game.heroDeck,g.heroDeck);
+});
+
 test('EN101 7+ holds the physical card and releases it with Lore only for the bound Mirage Stalker defeat',()=>{
  const World=require('../public/enemy-world-v1074.js');
  const Sources=require('../public/party-resource-sources-v1058.js');

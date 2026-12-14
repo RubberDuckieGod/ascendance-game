@@ -30,6 +30,24 @@ test('EN003 shows the approved Scout Tracking Map and refreshes existing physica
  assert.deepEqual({played:g.encDiscard,stock:g.encDeck,draw:pending},before);
  assert.equal(rules.repair(g,{localPending:pending}).changed,false);
 });
+test('EN101 approved middle band refreshes older deck, discard and held Encounter text in place',()=>{
+ const current=rules.catalog(game('Q062')).find(card=>card.id==='EN101');
+ const printed=authored('C56_WORKBOOK_ROWS','campaign56-3350.js')['Encounter Deck'].find(row=>row['Card ID']==='EN101');
+ assert.equal(current.b,'Draw 2 cards and discard 1. Gain no Lore.');
+ assert.equal(current.b,printed['Severity 3-4']);
+ assert.equal(current.reward,printed.Reward);
+ const legacy={...current,b:'Draw2 discard1',reward:'Lore'};
+ const g=game('Q062');
+ g.encDeck=[{...legacy,uid:'previous-deck-copy'}];
+ g.encDiscard=[{...legacy,uid:'previous-discard-copy'}];
+ const pending={kind:'encounter',severity:4,card:{...legacy,uid:'previous-held-copy'},text:legacy.b};
+ assert.equal(rules.repair(g,{localPending:pending}).changed,true);
+ assert.equal(pending.text,current.b);
+ assert.deepEqual([g.encDeck[0],g.encDiscard[0],pending.card],['deck','discard','held'].map(zone=>({
+  ...current,uid:'previous-'+zone+'-copy',
+ })));
+ assert.equal(rules.repair(g,{localPending:pending}).changed,false);
+});
 test('EN003 accepts every printed Outdoor Location and preserves Chapter I eligibility in legacy saves',()=>{
  const terrain=require('../public/merchant-terrain-rules-33627.js');
  const places=authored('WORKBOOK_DATABASE','index.html').Locations;

@@ -10017,6 +10017,93 @@ for(const row of [
   [gameAfter.heroHand,gameAfter.heroDiscard,gameAfter.lyraHand,gameAfter.lyraDiscard,gameAfter.encDiscard,1]);
 });
 
+test('EN101 authenticated Mirage City Severity 4 saves the exact draw and discard once, without Lore',
+ {timeout:30000},async t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en101-middle-')),port=await freePort(),clients=[];
+ const room='EN101-MIRAGE-MIDDLE',file=path.join(directory,room+'.json'),tileKey='0,-1';
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(directory,{recursive:true,force:true});});
+ const source=fs.readFileSync(path.join(__dirname,'../public/campaign56-3350.js'),'utf8');
+ const registry=source.split('\n').find(line=>line.startsWith('const C56_LOCATIONS='));
+ const locations=Object.fromEntries(JSON.parse(registry.slice(registry.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
+ const game=fixture();
+ Object.assign(game.campaign,{instanceId32537:'en101-q062-middle',currentQuest:'Q062',activeEvent:'WE021',
+  questStatus:{Q062:'Available'},c6Sunfall:2});
+ const held={id:'H001-001',name:'Shield Bash',uid:'mirage-held',cost:1,speed:'Action'};
+ const draw={id:'H001-002',name:'Longsword Strike',uid:'mirage-first',cost:1,speed:'Action'};
+ const fromDiscard={id:'H001-003',name:'Defensive Slash',uid:'mirage-recycled',cost:1,speed:'Action'};
+ const peerCard={id:'H002-001',name:'Quick Strike',uid:'mirage-peer',cost:1,speed:'Action'};
+ const physical={...regionalEncounterCards.catalog(game).find(card=>card.id==='EN101'),uid:'mirage-middle',fixedSeverity:4};
+ Object.assign(game,{actions:3,heroHand:[held],heroDeck:[draw],heroDiscard:[fromDiscard],lyraHand:[peerCard],
+  partyLore1058:2,activeEncounter320:null,encDeck:[physical],encDiscard:[],
+  tiles:{'0,0':{...locations.L213,revealed:true,revealResolved:true,visited:true,enemies:[]},
+   [tileKey]:{...locations.L214,revealed:true,revealResolved:true,visited:false,enemies:[]}}});
+ game.roomAuthority3300={version:'3.36.21',turnProtocol:'room-turn-owner-v2',round:1,phase:'Hero Phase',
+  turnHero:'Aldric',started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},actions:{Aldric:3,Lyra:0},activationSeq:1};
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const world=require('../public/enemy-world-v1074.js');
+ const resources=require('../public/party-resources-v1058.js');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const project=({game,explorationAuthority3305})=>({
+  actions:game.actions,position:game.hero,lore:resources.balances(game).lore,
+  hand:game.heroHand,deck:game.heroDeck,discard:game.heroDiscard,peerHand:game.lyraHand,
+  stock:game.encDeck,used:game.encDiscard,visited:game.tiles[tileKey].visited,
+  pending:explorationAuthority3305.pendingByHero.Aldric?.card.uid,
+ });
+ async function join(hero,token){
+  const client=await connect(port,room,hero);clients.push(client);
+  const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+  await client.wait(at,message=>message.type==='ROOM_STATE');
+  const credential=await client.wait(at,message=>message.type==='REJOIN_CREDENTIAL');
+  return {client,token:credential.data.token};
+ }
+ child=await start(directory,port,{confirmListeningChild:true});
+ const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+ let actor=owner.client;
+ const paid=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const entered=await actor.rpc('HERO_COMMAND',null,{sourceHash1074:world.C.source.sha256,
+  changes:[{hero:'Aldric',to:{x:0,y:-1}}],enemyMoves1074:[
+   {hero:'Aldric',fromKey:'0,0',toKey:tileKey,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0},
+  ]});
+ assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+ const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'mirage-middle-draw',source:'First Visit',
+  origin:{x:0,y:-1,hero:'Aldric',firstVisitTileKey:tileKey}});
+ assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+ const pending=opened.data.result.pending;
+ assert.deepEqual([pending.card.uid,pending.source,pending.severity],[physical.uid,'First Visit',4]);
+ const before=project(read());
+ assert.deepEqual(before,{actions:2,position:{x:0,y:-1},lore:2,hand:[held],deck:[draw],
+  discard:[fromDiscard],peerHand:[peerCard],stock:[],used:[],visited:false,pending:physical.uid});
+ const command={id:'mirage-middle-selected',encounterSerial33621:pending.encounterSerial33621,
+  encounterChoices1070:{'memory-discard':'2:'+fromDiscard.uid}};
+ const foreign=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.equal(foreign.type,'EXPLORATION_COMMAND_REJECTED');
+ const stale=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'mirage-middle-stale',
+  encounterChoices1070:{'memory-discard':'2:'+peerCard.uid}});
+ assert.equal(stale.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(stale.data.reason,/invalid or stale choice/i);
+ assert.deepEqual(project(read()),before);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Mirage City could not be saved/i);
+  assert.deepEqual(project(read()),before);
+  assert.deepEqual(project((await peer.canonical()).data),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const closed=once(actor.ws,'close');actor.close();await closed;
+ actor=(await join('Aldric',owner.token)).client;
+ assert.deepEqual(project((await actor.canonical()).data),before);
+ const accepted=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+ const after={...before,hand:[held,draw],deck:[],discard:[fromDiscard],used:[physical],visited:true,pending:undefined};
+ assert.deepEqual(project(read()),after);
+ assert.deepEqual(project((await peer.canonical()).data),after);
+ t.diagnostic(JSON.stringify({before,after,foreignRejected:true,staleRejected:true,failedWriteRetried:true,rejoined:true,replayed:true}));
+});
+
 test('EN101 authentic Q062 paid Whispering Dunes First Visit preserves the exact Mirage City until the bound defeat saves',
  {timeout:30000},async t=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-en101-held-')),port=await freePort(),clients=[];

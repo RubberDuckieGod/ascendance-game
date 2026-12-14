@@ -33,6 +33,11 @@ function seed(options={}){
   g.tiles['0,0'].id='L000';g.tiles['0,0'].name='Stonebrook';g.tiles['1,0'].id='L047';g.tiles['1,0'].name='Merchant Caravan';g.tiles['1,0'].edges.E=false;g.tiles['2,0'].edges.W=false;
   g.campaign.q002={caravanRevealed:true,caravanSetup1067:true,resolved:false,reinforcementCount:0,wagons:[1,2].map(id=>({id,x:1,y:0,supply:3,rescued:false,destroyed:false}))};
   ascStatusRules33627.body(g,actor).actions=options.actorActions??3;
+  if(options.merchantLedger){
+   const index=g.lootDeck.indexOf('LT114');
+   if(index<0)throw Error('Expected the physical Merchant Ledger stock.');
+   g.lootDeck.splice(index,1);addInventoryItem(actor,'LT114','loot',1);
+  }
  }else g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
  lobbyClose();lobbySetMultiplayerControls('local','PHONE1074',actor);render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
@@ -449,6 +454,61 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
   expect(Object.values(saved.campaign.questRewardReceipts33622).find(r=>r.quest==='Q002').heroInstances1061).toEqual({Lyra:1,Aldric:1});
  }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`LT114 native paid Q002 escort opens the named Merchant Ledger turn-in in ${hosted?'a hosted room':'solo'}`,async({browser},info)=>{
+ const options={quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:3,remembrance:true,merchantLedger:true};
+ const session=hosted?await twoClients(browser,options):await open(browser,{width:390,height:844});
+ const [page,peer]=hosted?session.pages:[session.page];
+ const inspect=(game=g)=>({reputation:game.reputation,held:game.inventory.Lyra.filter(row=>row.id==='LT114').reduce((n,row)=>n+row.qty,0),
+  stock:game.lootDeck.filter(id=>id==='LT114').length,discard:game.lootDiscard.filter(id=>id==='LT114').length,gold:game.gold,actions:game.lyra.actions});
+ const openBoard=async()=>{
+  await page.locator('#ascMobileDock3361 [data-pane="menu"]').click();
+  await page.locator('#ascMobileMenuOverlay33610 [data-go="quests"]').click();
+  const board=page.locator('#questBoardOverlay32543');
+  await expect(board).toBeVisible();
+  return board;
+ };
+ try{
+  if(!hosted){await page.evaluate(seed,options);await ready(page)}
+  expect(await page.evaluate(inspect)).toMatchObject({held:1,stock:0,discard:0});
+  const firstBoard=await openBoard();
+  await expect(firstBoard.getByRole('button',{name:'Turn in Merchant Ledger · +1 Reputation',exact:true})).toHaveCount(0);
+  await firstBoard.getByRole('button',{name:'Close',exact:true}).click();
+  for(const wagonId of [1,2]){
+   await page.locator('[data-phone-command="more"]').click();
+   await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
+   if(wagonId===1)await wagonChoice(page).getByRole('button',{name:'Wagon 1',exact:true}).click();
+   await page.waitForFunction(wagon=>g.campaign.q002.wagons.filter(row=>row.rescued).length===wagon,wagonId);
+  }
+  await page.waitForFunction(()=>g.campaign.questStatus.Q002==='Completed');
+  const victory=await page.evaluate(()=>({wagons:g.campaign.q002.wagons.map(row=>({id:row.id,rescued:row.rescued,supply:row.supply})),
+   receipt:Object.values(g.campaign.questRewardReceipts33622||{}).find(row=>row.quest==='Q002')}));
+  expect(victory.wagons).toEqual([{id:1,rescued:true,supply:3},{id:2,rescued:true,supply:3}]);
+  expect(victory.receipt.quest).toBe('Q002');
+  await page.locator('[data-phone-command="move"]').click();
+  await page.locator('.tile[data-key="0,0"] .tname').click();
+  await page.waitForFunction(()=>g.lyra.x===0&&g.lyra.y===0);
+  await page.locator('#phoneMapBack1074').click();
+  await page.locator('#phoneQuest1074').click();
+  await page.locator('#ascMobileQuestTransition33610').getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+  await page.waitForFunction(()=>g.campaign.downtime===true);
+  if(await page.locator('#ascMobileQuestOverlay33610').isVisible())await page.locator('#ascMobileQuestClose33610').click();
+  const before=await page.evaluate(inspect),board=await openBoard();
+  const button=board.getByRole('button',{name:'Turn in Merchant Ledger · +1 Reputation',exact:true});
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(board.getByRole('status',{name:'Merchant Ledger'})).toContainText(`General Reputation is now ${before.reputation+1}`);
+  await expect(button).toBeDisabled();
+  const expected={...before,reputation:before.reputation+1,held:0,discard:1};
+  await expect.poll(()=>page.evaluate(inspect)).toEqual(expected);
+  const stored=hosted?JSON.parse(fs.readFileSync(path.join(server.dir,session.code+'.json'),'utf8')).state:
+   (await page.evaluate(()=>buildSaveFile('Merchant Ledger Turn-in'))).state;
+  expect(await page.evaluate(inspect,stored.game)).toEqual(expected);
+  if(peer)await expect.poll(()=>peer.evaluate(inspect)).toEqual(expected);
+  expect(page.phoneErrors1074).toEqual([]);
+  await info.attach('lt114-merchant-ledger-native',{contentType:'application/json',body:JSON.stringify({hosted,victory,before,after:expected})});
+ }finally{if(hosted)await session.close();else await session.context.close()}
 });
 
 test('Solo phone shows a compact blue Hidden badge inside Garruk’s tappable Party tile',async({browser})=>{

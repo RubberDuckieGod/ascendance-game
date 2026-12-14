@@ -2237,6 +2237,80 @@ for(const hosted of [false,true])gameTest(
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+for(const hosted of [false,true])gameTest(
+ `EN101 ${hosted?'hosted':'solo'} paid Q062 Mirage City draws two and names the exact discard with zero Lore`,
+ async({browser,server},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room='MIRAGEMIDDLE'+Date.now(),file=path.join(server.dir,room+'.json');
+ const exactCopy='native-mirage-city-original',severity=hosted?4:3,errors=[];
+ const save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const view=(game=g)=>({
+  position:[game.hero.x,game.hero.y],actions:game.actions,lore:ascPartyResources1058.balances(game).lore,
+  hand:game.heroHand.map(({name,uid})=>({name,uid})),deck:game.heroDeck.map(({name,uid})=>({name,uid})),
+  discard:game.heroDiscard.map(({name,uid})=>({name,uid})),lyra:game.lyraHand.map(card=>card.uid),
+  stock:game.encDeck.map(card=>card.uid),used:game.encDiscard.map(card=>card.uid),
+ });
+ const authority=()=>hosted?actor.evaluate(view,save().game):actor.evaluate(view);
+ for(const page of [actor,peer].filter(Boolean))page.on('pageerror',error=>errors.push(error.message));
+ try{
+  await Promise.all([actor,peer].filter(Boolean).map(page=>open(page,server)));
+  await actor.evaluate(prepareMirageCityNative,hosted);
+  const prepared=await actor.evaluate(({severity,hosted})=>{
+   const cards=[...g.heroHand,...g.heroDeck,...g.heroDiscard];
+   const [shield,strike,slash,pommel,rally]=['H001-001','H001-002','H001-003','H001-004','H001-005']
+    .map(id=>cards.find(card=>card.id===id));
+   if(![shield,strike,slash,pommel,rally].every(card=>card?.uid))throw Error('Expected the exact authored Hero cards.');
+   const turnStart=hosted?[pommel,rally]:[],stack=[...turnStart,strike,slash];
+   const positioned=new Set([shield,...stack].map(card=>card.uid));
+   Object.assign(g,{heroHand:[shield],heroDeck:[...stack,...cards.filter(card=>!positioned.has(card.uid))],
+    heroDiscard:[],partyLore1058:2});
+   g.encDeck[0].fixedSeverity=severity;
+   render();
+   return serializableGameState();
+  },{severity,hosted});
+  if(hosted){
+   fs.writeFileSync(file,JSON.stringify({room,state:prepared}));
+   await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  }
+  const before=await authority(),[first,second]=before.deck;
+  expect(before).toMatchObject({position:[0,0],actions:3,lore:2,stock:[exactCopy,'native-dawn-ray-stock']});
+  expect([first.name,second.name]).toEqual(['Longsword Strike','Defensive Slash']);
+  await actor.locator('.tile[data-key="0,-1"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText('Mirage City');
+  await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+  await expect(actor.locator('#encEffect')).toContainText('Draw 2 cards and discard 1. Gain no Lore.');
+  const paid={...before,position:[0,-1],actions:2,stock:before.stock.slice(1)};
+  await expect.poll(authority).toEqual(paid);
+  const picker=encounterPicker(actor,'Mirage City');
+  await resolve(actor);
+  await expect(picker.getByRole('button',{name:first.name,exact:true})).toBeVisible();
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(picker).toHaveCount(0);
+  await expect.poll(authority).toEqual(paid);
+  if(hosted)await expect(peer.getByRole('dialog',{name:'Mirage City',exact:true})).toHaveCount(0);
+  await resolve(actor);
+  await picker.getByRole('button',{name:second.name,exact:true}).click();
+  const settled={...paid,hand:[...paid.hand,first],deck:paid.deck.slice(2),discard:[second],used:[...paid.used,exactCopy]};
+  await expect.poll(authority).toEqual(settled);
+  if(hosted){
+   await expect.poll(()=>peer.evaluate(view)).toEqual(settled);
+   await open(actor,server);await join(actor,room,'Aldric');
+  }else{
+   const checkpoint=await actor.evaluate(()=>buildSaveFile('Q062 Mirage City after named discard'));
+   await open(actor,server);
+   await actor.evaluate(checkpoint=>{
+    lobbySetMultiplayerControls('local','LOCAL-MIRAGE-CITY','Aldric');
+    applyLoadedSave(checkpoint);lobbyClose();
+   },checkpoint);
+  }
+  await expect.poll(()=>actor.evaluate(view)).toEqual(settled);
+  expect(errors).toEqual([]);
+  await info.attach('en101-q062-mirage-middle-discard',{contentType:'application/json',
+   body:JSON.stringify({hosted,severity,before,paid,settled,restored:await actor.evaluate(view)})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 gameTest('EN101 hosted paid Q062 Mirage City gives Lyra her private discard after rejoin',async({browser,server},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));

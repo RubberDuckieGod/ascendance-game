@@ -305,6 +305,49 @@ test('Forgotten Relics keeps all six outcomes in their printed bands and draws o
  assert.equal(battlefield.cacheReward({...empty,phase:'Defeat'},tile,'Aldric',{random:()=>0}),null);
 });
 
+test('LT095 Q011 defeat transfers only a live ordinary High Shaman’s available shared Core',()=>{
+ const W=require('../public/enemy-world-v1074.js'),id='LT095';
+ const setup=()=>{
+  const game=fresh('L021');
+  Object.assign(game.campaign,{currentQuest:'Q011',activeEvent:'WE004'});
+  game.lootDeck=['LT100',id];game.lootDiscard=[];game.inventory={Aldric:[],Lyra:[]};
+  const boss={roomEnemyId3301:'test-shaman',workbookId:'E019',name:'Goblin High Shaman',hp:1,max:12,armor:1,conditions:[]};
+  game.tiles['0,0'].enemies.push(boss);
+  return {game,boss};
+ };
+ const strike=({game,boss},amount=1)=>W.damageEnemy(game,boss,amount,
+  {attackerId:'Aldric',attackerKind:'hero',isAttack:true,eventId:'high-shaman',damageType:'Physical'});
+ const ordinary=setup();
+ assert.equal(strike(ordinary,0).defeated,false);
+ assert.equal(ordinary.game.q011ShamanCore1061,undefined);
+ assert.equal(strike(ordinary).defeated,true);
+ assert.deepEqual(ordinary.game.inventory.Aldric,[{key:'loot:'+id,kind:'loot',id,qty:1}]);
+ assert.deepEqual(ordinary.game.lootDeck,['LT100']);
+ assert.equal(strike(ordinary).defeated,false);
+ for(const scenario of ['Q012','ordinary Shaman','summoned','encounter','already held','discarded','sealed','duplicate','purified']){
+  const fixture=setup(),{game,boss}=fixture;
+  if(scenario==='Q012')game.campaign.currentQuest='Q012';
+  if(scenario==='ordinary Shaman')Object.assign(boss,{name:'Goblin Shaman',workbookId:'E005'});
+  if(scenario==='summoned')boss.summoned1074=true;
+  if(scenario==='encounter')boss.encounterToken='independent-battle';
+  if(scenario==='already held'){
+   game.inventory.Lyra.push({key:'loot:'+id,kind:'loot',id,qty:1});
+   game.lootDeck.pop();
+  }
+  if(scenario==='discarded'){game.lootDeck.pop();game.lootDiscard.push(id);}
+  if(scenario==='sealed')game.lootDeck[1]={id,qty:1,sealed:true};
+  if(scenario==='duplicate')game.lootDeck.push(id);
+  if(scenario==='purified')game.campaign.q006RitualPurification1061={
+   locationId:'L024',hero:'Lyra',tileKey:'1,0',round:2,action:'disrupt-ritual',corePurified:true,
+  };
+  const {lootDeck,lootDiscard,inventory}=structuredClone(game);
+  assert.equal(strike(fixture).defeated,true,scenario);
+  assert.equal(game.q011ShamanCore1061,undefined,scenario);
+  assert.deepEqual({lootDeck:game.lootDeck,lootDiscard:game.lootDiscard,inventory:game.inventory},
+   {lootDeck,lootDiscard,inventory},scenario);
+ }
+});
+
 test('L024 Desecrated Altar offers each printed outcome after its Encounter and cleared Ritual Tokens',()=>{
  const firstVisit=require('../public/first-visit-rules-v1061.js');
  const cache=require('../server/first-visit-cache-1061.js');

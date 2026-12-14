@@ -425,8 +425,12 @@ function encounterSpec(g,p){const k=p?.card?.id,n=Number(p?.severity);if(!Number
   const printedCount=b+1,partyAdjustment=Math.min(4,living(g).length)-2;
   return {type:'evidence',min:Math.max(1,printedCount+partyAdjustment),enemy:'E035'};
  }
- if(k==='EN101'&&b===3)return {type:'lore',min:1,enemy:'E110'};
- const lore=['EN050','EN053','EN060','EN065','EN070','EN075','EN080','EN090','EN101','EN105'];if(k==='EN034'&&b===0)return {type:'supply',min:0};if(k==='EN055'&&b===0)return {type:'lore',min:0};if(k==='EN044')return {type:objective(g)?'evidence':'lore',min:b===3?1:0,enemy:'E046'};if(k==='EN069'&&b===1)return {type:'lore',min:1,enemy:'E078'};if(!lore.includes(k))return null;const counts={EN050:[0,0,1,1],EN053:[0,0,1,2],EN060:[0,0,0,1],EN065:[0,1,2,3],EN070:[0,0,0,1],EN075:[0,0,0,1],EN080:[0,1,2,3],EN090:[0,0,0,1],EN101:[0,0,0,1],EN105:[0,0,0,1]};return {type:'lore',min:counts[k][b]};}
+ if(k==='EN101'){
+  if(b===1)return null;
+  if(b===3)return {type:'lore',min:1,enemy:'E110'};
+  return {type:'lore',min:0};
+ }
+ const lore=['EN050','EN053','EN060','EN065','EN070','EN075','EN080','EN090','EN105'];if(k==='EN034'&&b===0)return {type:'supply',min:0};if(k==='EN055'&&b===0)return {type:'lore',min:0};if(k==='EN044')return {type:objective(g)?'evidence':'lore',min:b===3?1:0,enemy:'E046'};if(k==='EN069'&&b===1)return {type:'lore',min:1,enemy:'E078'};if(!lore.includes(k))return null;const counts={EN050:[0,0,1,1],EN053:[0,0,1,2],EN060:[0,0,0,1],EN065:[0,1,2,3],EN070:[0,0,0,1],EN075:[0,0,0,1],EN080:[0,1,2,3],EN090:[0,0,0,1],EN105:[0,0,0,1]};return {type:'lore',min:counts[k][b]};}
 function encounter(g,p,spawned=[]){if(!active(g))return {granted:0};const spec=encounterSpec(g,p),serial=Number(p?.encounterSerial33621);if(!spec||!Number.isSafeInteger(serial)||serial<1)return {granted:0};const legacy='encounter:'+quest(g)+':'+String(g.campaign?.instanceId32537||'')+':'+serial;if(own(g.partyResourceReceipts1058,legacy))return {granted:0,duplicate:true};const s=store(g);if(spec.min===0)return award(g,spec.type,'encounter',serial);if(s.battles[serial]||own(g.partyResourceReceipts1058,R.sourceReceipt(g,'encounter',serial)))return {granted:0,duplicate:true};const ids=[...new Set(spawned.map(x=>x.roomEnemyId).filter(Boolean))];const mirageCity=p.card.id==='EN101',enemies=Object.values(g.tiles||{}).flatMap(t=>t.enemies||[])
  .filter(e=>ids.includes(e.roomEnemyId3301)&&Number(e.hp)>0&&(!mirageCity||id(e)==='E110'));
  if(enemies.length<spec.min||spec.enemy&&!enemies.some(e=>id(e)===spec.enemy))return {granted:0};

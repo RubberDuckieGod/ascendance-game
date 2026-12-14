@@ -5,17 +5,22 @@
   ()=>node?require('./merchant-terrain-rules-33627.js'):root.ascMerchantTerrainRules33627,
   ()=>node?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061,
   ()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627,
+  ()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627,
  );
  if(node)module.exports=api;
  else root.ascMasterworksDowntime1061=api;
-})(globalThis,(merchant,firstVisit,status)=>{
+})(globalThis,(merchant,firstVisit,status,location)=>{
 'use strict';
 
 const preparationKey='masterworksPreparation1061';
 const runeChapelAccessKey='runeChapelGathering1061';
 const bannerTurnInOp='QUEST_BOARD_TURN_IN_1061';
 const bannerTurnInType='GoblinBannerScrap';
-const bannerScrap='LT073';
+const ledgerTurnInType='MerchantLedger';
+const questBoardItems=Object.freeze({
+ [bannerTurnInType]:Object.freeze({id:'LT073',name:'Goblin Banner Scrap'}),
+ [ledgerTurnInType]:Object.freeze({id:'LT114',name:'Merchant Ledger'}),
+});
 const activities=new Set(['DT01','DT04','DT05','DT09']);
 const sources=[
  ['GS01','L001','Forest Path','Stonebrook Valley',['LT055','LT056']],
@@ -100,15 +105,27 @@ function villageServiceState(g,hero){
  return {atVillage:true,missingHealth,conditions:[...conditions]};
 }
 
-function bannerScrapRows(g,hero){
+function questBoardItemRows(g,hero,id){
  const rows=g.inventory?.[hero];
- return Array.isArray(rows)?rows.filter(row=>row?.kind==='loot'&&row.id===bannerScrap&&row.key===`loot:${bannerScrap}`&&
+ return Array.isArray(rows)?rows.filter(row=>row?.kind==='loot'&&row.id===id&&row.key===`loot:${id}`&&
   Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0&&!row.bound&&!row.quest&&!row.sealed&&!row.scripted&&
   !row.fixed&&!row.protected&&!row.questControlled&&row.transferable!==false):[];
 }
 
-function questBoardBannerOffer(g,hero,{turnHero,passed}={}){
+function caravanEscorted(g,hosted){
+ const c=g.campaign;
+ if(c.questStatus?.Q002!=='Completed')return false;
+ const instance=String(c.instanceId32537||c.playerScaling32761?.current?.instance||'legacy');
+ if(Object.values(c.questRewardReceipts33622||{}).some(row=>row?.quest==='Q002'&&row.instance===instance))return true;
+ if(hosted)return c.currentQuest==='Q002'&&location()?.q002Victory(g)===true;
+ return [c.lastQuestOutcome,...(Array.isArray(c.history)?c.history:[])].some(row=>
+  completedAttempt(row)&&row.quest==='Q002'&&row.outcome==='Completed');
+}
+
+function questBoardOffer(g,hero,type,{turnHero,passed,hosted=!!g?.roomAuthority3300}={}){
  const c=g?.campaign,S=status(),body=S?.body(g,hero);
+ const item=Object.hasOwn(questBoardItems,type)?questBoardItems[type]:null;
+ if(!item)return null;
  if(!c?.currentQuest||c.campaignEnded||!g.partyHeroes?.includes(hero)||!(Number(body?.hp)>0)||
     ['Downed','Lost','Dead'].includes(c.heroFates?.[hero]?.status))return null;
  const position=S.position(g,hero),key=position&&`${position.x},${position.y}`,site=g.tiles?.[key];
@@ -118,25 +135,34 @@ function questBoardBannerOffer(g,hero,{turnHero,passed}={}){
  if(!downtime&&(g.phase!=='Hero Phase'||(turnHero??g.turnHero??g.activeHero)!==hero||passed||g.passedHeroes32521?.[hero]||
     !(c.serviceAccess?.L000===true||c.hubServicesAvailable===true||site.hubServicesAvailable===true)))return null;
  const raw=Number(g.reputation)||0,reputation=Math.max(-5,Math.min(6,raw));
- const held=bannerScrapRows(g,hero).reduce((total,row)=>total+Number(row.qty),0);
- const error=reputation>=6?'General Reputation is at its limit.':!held?'This Hero has no Goblin Banner Scrap.':null;
- return {reputation,held,error,token:error?null:JSON.stringify([bannerTurnInOp,token(g),c.currentQuest,c.questAttempt,
-  g.questTransitionAuthority33626?.epoch,g.round,downtime,hero,key,raw,held])};
+ const held=questBoardItemRows(g,hero,item.id).reduce((total,row)=>total+Number(row.qty),0);
+ const error=type===ledgerTurnInType&&!caravanEscorted(g,hosted)?'Escort the Merchant Caravan successfully in Q002 first.':
+  reputation>=6?'General Reputation is at its limit.':!held?`This Hero has no ${item.name}.`:null;
+ const offerKey=[bannerTurnInOp,token(g),c.currentQuest,c.questAttempt,g.questTransitionAuthority33626?.epoch,
+  g.round,downtime,hero,key,raw,held];
+ // Preserve existing Banner Scrap quotes and distinguish Ledger quotes from them.
+ if(type===ledgerTurnInType)offerKey.push(type);
+ return {reputation,held,error,token:error?null:JSON.stringify(offerKey)};
 }
 
-function turnInBannerScrap(g,hero,{token:expectedToken}={},context){
- const offer=questBoardBannerOffer(g,hero,context);
+function turnInQuestBoardItem(g,hero,type,{token:expectedToken}={},context){
+ const offer=questBoardOffer(g,hero,type,context);
  if(!offer)return {error:'Visit the open Stonebrook Quest Board with your living Hero.'};
  if(offer.error)return {error:offer.error};
  if(expectedToken!==offer.token)return {error:'The Quest Board offer changed. Review the current turn-in.'};
  if(g.lootDiscard!=null&&!Array.isArray(g.lootDiscard))return {error:'The Loot discard is unavailable.'};
- const [copy]=bannerScrapRows(g,hero),inventory=g.inventory[hero];
+ const itemId=questBoardItems[type].id;
+ const [copy]=questBoardItemRows(g,hero,itemId),inventory=g.inventory[hero];
  if(Number(copy.qty)===1)inventory.splice(inventory.indexOf(copy),1);
  else copy.qty=Number(copy.qty)-1;
- (g.lootDiscard??=[]).push(bannerScrap);
+ (g.lootDiscard??=[]).push(itemId);
  g.reputation=offer.reputation+1;
- return {itemId:bannerScrap,quantity:1,reputationGain:1,reputation:g.reputation};
+ return {itemId,quantity:1,reputationGain:1,reputation:g.reputation};
 }
+
+function questBoardBannerOffer(g,hero,context){return questBoardOffer(g,hero,bannerTurnInType,context)}
+function turnInBannerScrap(g,hero,choice,context){return turnInQuestBoardItem(g,hero,bannerTurnInType,choice,context)}
+function turnInMerchantLedger(g,hero,choice,context){return turnInQuestBoardItem(g,hero,ledgerTurnInType,choice,context)}
 
 function useVillageService(g,hero,{token:expectedToken,service}={}){
  if(typeof expectedToken!=='string'||expectedToken!==token(g))return {error:'This Downtime has changed. Refresh Village Services.'};
@@ -326,5 +352,6 @@ function gather(g,hero,choice,{canGatherAt}={}){
 }
 
 return {preparationKey,runeChapelAccessKey,rememberRuneChapelVisit,token,previousAttempt,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,
- bannerTurnInOp,bannerTurnInType,questBoardBannerOffer,turnInBannerScrap,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
+ bannerTurnInOp,bannerTurnInType,ledgerTurnInType,questBoardItems,questBoardOffer,turnInQuestBoardItem,questBoardBannerOffer,
+ turnInBannerScrap,turnInMerchantLedger,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
 });

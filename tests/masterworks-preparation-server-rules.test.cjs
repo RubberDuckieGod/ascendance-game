@@ -2748,6 +2748,81 @@ for(const downtime of [true,false])test(`LT073 authorized Stonebrook Quest Board
  }
 });
 
+test('LT114 authentic paid Q002 escort unlocks one physical Stonebrook hand-in with rollback and restart',{timeout:20000},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-merchant-ledger-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,room+'.json');
+  Object.assign(game.campaign,{instanceId32537:'ledger-q002',currentQuest:'Q002',activeEvent:'WE001',day:2,downtime:false,
+   questStatus:{Q002:'Available'},history:[],lastQuestOutcome:null,serviceAccess:{L000:true},factionReputation3342:{stonebrook:2},
+   q002:{caravanRevealed:true,caravanSetup1067:true,reinforcementCount:0,resolved:false,
+    wagons:[1,2].map(id=>({id,x:1,y:0,supply:3,rescued:false,destroyed:false}))}});
+  delete game.campaign.masterworksDowntime1061;
+  delete game.campaign.masterworksDowntimeAuthority1061;
+  game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,edges:{E:true},enemies:[]},
+   '1,0':{id:'L047',name:'Merchant Caravan',revealed:true,visited:true,edges:{W:true},enemies:[]}};
+  game.hero.x=1;game.lyra.x=0;game.reputation=4;game.actions=2;game.lyra.actions=2;
+  game.inventory={Aldric:[],Lyra:[item('LT114',1),item('LT073',1)]};
+  game.lootDeck=['LT041'];game.lootDiscard=['LT015'];
+  game.roomAuthority3300={version:'3.36.21',round:4,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Lyra:false},actions:{Aldric:2,Lyra:2},startSeqByHero:{Aldric:1,Lyra:0},
+   passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);
+  const read=async()=>(await lyra.state()).data.game;
+  const first={id:'quest-board-ledger',op:prep.bannerTurnInOp,type:prep.ledgerTurnInType};
+  assert.equal(prep.questBoardOffer(await read(),'Lyra',prep.ledgerTurnInType,{hosted:true,turnHero:'Lyra'}).error,
+   'Escort the Merchant Caravan successfully in Q002 first.');
+  for(const wagonId of [1,2]){
+   const id=`escort-${wagonId}`;
+   const at=aldric.send('MECHANICS_COMMAND',{id,hero:'Aldric',round:4,op:'Q002_MOVE_WAGON_1080',wagonId,from:'1,0',to:'0,0',questEpoch33626:epoch});
+   const reply=await aldric.wait(at,packet=>/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data.id===id);
+   assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
+   assert.equal(reply.data.result.cost,1);
+   assert.equal(reply.data.result.victory,wagonId===2);
+  }
+  const claim=lyra.send('TURN_COMMAND',{id:'lyra-claim-ledger',hero:'Lyra',round:4,op:'CLAIM_TURN',questEpoch33626:epoch});
+  const claimed=await lyra.wait(claim,packet=>/^TURN_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data.id==='lyra-claim-ledger');
+  assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+  const rescued=await read(),quote=type=>prep.questBoardOffer(rescued,'Lyra',type,{hosted:true,turnHero:'Lyra'});
+  assert.equal(rescued.campaign.questStatus.Q002,'Completed');
+  assert.equal(Object.values(rescued.campaign.questRewardReceipts33622).find(row=>row.quest==='Q002').instance,'ledger-q002');
+  assert.deepEqual(rescued.campaign.q002.wagons.map(row=>[row.rescued,row.supply]),[[true,3],[true,3]]);
+  const command={...first,token:quote(prep.ledgerTurnInType).token};
+  assert.ok(command.token);
+  assert.match((await aldric.command({...command,hero:'Lyra'})).data.reason,/own connected Hero/);
+  assert.match((await lyra.command({...command,token:quote(prep.bannerTurnInType).token})).data.reason,/offer changed/);
+  const snapshot=g=>({reputation:g.reputation,inventory:g.inventory,stock:g.lootDeck,discard:g.lootDiscard,
+   gold:g.gold,actions:[g.actions,g.lyra.actions],factions:g.campaign.factionReputation3342});
+  await fs.mkdir(file+'.tmp');
+  try{
+   const failed=await lyra.command(command);
+   assert.equal(failed.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/could not be saved/);
+   assert.deepEqual(snapshot(await read()),snapshot(rescued));
+  }finally{await fs.rmdir(file+'.tmp')}
+  const accepted=await lyra.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result,{itemId:'LT114',quantity:1,reputationGain:1,reputation:5});
+  assert.equal((await lyra.command(command)).data.duplicate,true);
+  assert.match((await lyra.command({...command,id:'ledger-second-copy'})).data.reason,/no Merchant Ledger/);
+  const expected={...snapshot(rescued),reputation:5,inventory:{Aldric:[],Lyra:[item('LT073',1)]},discard:['LT015','LT114']};
+  assert.deepEqual(snapshot(await read()),expected);
+  assert.deepEqual(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game),expected);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Lyra',lyra.token);players.push(resumed);
+  assert.equal((await resumed.command(command)).data.duplicate,true);
+  assert.deepEqual(snapshot((await resumed.state()).data.game),expected);
+  t.diagnostic(JSON.stringify({quest:'Q002',paidWagons:2,board:'L000',held:'LT114',reputation:[4,5],
+   wrongOwnerRejected:true,wrongItemQuoteRejected:true,rollback:true,rejoin:true}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR175 preserves the authorized Stonebrook record through compatibility sync and restart', {timeout: 20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-stonebrook-victory-banner-room-'));
  const players=[];
