@@ -14,10 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054'].includes(card.id)||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -3730,4 +3730,93 @@ test('EN051 unambiguous party scaling changes only printed ordinary Stalkers and
    assert.deepEqual(outcome.game?.tiles['0,0'].enemies.map(en=>en.workbookId).sort(),[...Array(expected).fill('E058'),...elite]);
   }
  }
+});
+
+
+test('EN055 Dormant Sentinel only draws at Ancient, Forge or Deep Road sites',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js'),sentinel=card('EN055');
+ for(const site of [{terrain:'Ancient'},{terrain:'Forge'},{terrain:'Cavern',traits:['Deep Road']},
+  {terrain:'Mine',traits:['Ancient']}])assert.equal(merchant.eligibleEncounterIndex([sentinel],site),0);
+ for(const site of [{terrain:'Mine'},{terrain:'Forest'},{terrain:'Road'}])
+  assert.equal(merchant.eligibleEncounterIndex([sentinel],site),-1);
+});
+
+function dormantSentinelCase(severity,instability=6,highGroupApplied=false){
+ const sentinel={...card('EN055'),uid:'dormant-sentinel-physical'},game=fixture(sentinel);
+ Object.assign(game.campaign,{activeEvent:'WE009',currentQuest:'Q027',c3Instability:instability,
+  c34Quest:{id:'Q027',resolved:false,counters:{},flags:{highGroupApplied},objectives:{}}});
+ Object.assign(game.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ironspine','Ancient'],revealed:true});
+ const p={...pending(sentinel,severity),source:'First Visit',firstVisitTileKey:'0,0'};
+ return {game,p};
+}
+const dormantSentinelBattle=game=>Object.values(game[E.beastRewardKey]||{}).find(row=>row.cardId==='EN055');
+
+test('EN055 Dormant Sentinel inspection awards one Lore without waking or spending Critical',()=>{
+ const {game,p}=dormantSentinelCase(2),result=E.resolve(game,p,{},env);
+ assert.ok(result.game,result.error);
+ const out=result.game;
+ assert.equal(out.partyLore1058,1);
+ assert.equal(out.gold,game.gold);
+ assert.deepEqual(out.lootDeck,game.lootDeck);
+ assert.equal(out.campaign.c34Quest.flags.highGroupApplied,false);
+ assert.deepEqual(out.tiles['0,0'].enemies,[]);
+ assert.equal(dormantSentinelBattle(out),undefined);
+ assert.deepEqual(out.encDiscard.map(card=>card.uid),['dormant-sentinel-physical']);
+ assert.match(E.resolve(out,p,{},env).error,/already resolved/);
+});
+
+test('EN055 Dormant Sentinel keeps Elite bodies and applies the first Critical Construct bonus only once',()=>{
+ const rosters=[['E055'],['E055','E059'],['E055','E055']];
+ for(const [index,ids] of rosters.entries())for(const [pressure,spent] of [[5,false],[6,false],[7,false],[7,true],[8,false]]){
+  const {game,p}=dormantSentinelCase(index*2+3,pressure,spent);
+  game.partyHeroes.push('Kael','Mira');
+  for(const hero of ['Kael','Mira'])game.heroRuntimeStates[hero]={x:0,y:0,hp:8,maxHp:8,conditions:[]};
+  const result=E.resolve(game,p,{},env);
+  assert.ok(result.game,result.error);
+  const out=result.game,first=pressure>=6&&pressure<=7&&!spent,units=out.tiles['0,0'].enemies;
+  assert.deepEqual(units.map(unit=>unit.workbookId),ids);
+  assert.deepEqual(units.map(({hp,max})=>[hp,max]),ids.map((id,i)=>i===0&&first?[18,18]:[17,17]));
+  assert.equal(out.campaign.c34Quest.flags.highGroupApplied,spent||first);
+  assert.equal(out.partyLore1058||0,0);
+  assert.equal(out.gold,game.gold);
+  assert.deepEqual(out.encDiscard,[]);
+  assert.deepEqual(dormantSentinelBattle(out).enemyIds,units.map(unit=>unit.roomEnemyId3301));
+  assert.match(E.resolve(out,p,{},env).error,/already resolved/);
+ }
+ const {game,p}=dormantSentinelCase(7,6);
+ const out=E.resolve(game,p,{},env).game;
+ const later=E.resolve(out,{...p,card:{...p.card,uid:'later-reshuffled-copy'},encounterSerial33621:2},{},env).game;
+ assert.deepEqual(later.tiles['0,0'].enemies.map(enemy=>enemy.max),[18,17,17,17]);
+});
+
+test('EN055 Dormant Sentinel Gold waits for exact victory and never substitutes stock for Mechanical Part',()=>{
+ const {game,p}=dormantSentinelCase(7),resolve=()=>E.resolve(game,p,{},env).game,out=resolve();
+ assert.ok(out,'the authored battle must open');
+ const world=require('../public/enemy-world-v1074.js');
+ const row=dormantSentinelBattle(out),choice={id:'dormant-sentinel-gold',receipt:row.id,choice:'gold'};
+ assert.match(E.claimBeastReward(out,'Aldric',choice).error,/No Encounter reward is ready/);
+ for(const [index,id] of row.enemyIds.entries()){
+  const {en}=world.find(out,id);
+  assert.equal(world.damageEnemy(out,en,en.hp).defeated,true);
+  E.settleBeastRewards(out);
+  assert.equal(row.stage,index===0?'combat':'ready');
+  assert.equal(out.gold,game.gold);
+ }
+ assert.deepEqual(E.beastRewardOffers(out,'Aldric'),[
+  {id:row.id,name:'Dormant Sentinel',gold:25,loot:false,lootLabel:'Take one Mechanical Part'},
+ ]);
+ assert.match(E.claimBeastReward(out,'Aldric',{...choice,choice:'loot',recipient:'Aldric'}).error,/Mechanical Part/);
+ assert.deepEqual(out.lootDeck,game.lootDeck);
+ assert.match(E.claimBeastReward(out,'Rowan',choice).error,/No Encounter reward is ready/);
+ assert.equal(E.claimBeastReward(out,'Aldric',choice).beastReward.gold,25);
+ assert.equal(out.gold,game.gold+25);
+ assert.deepEqual(out.lootDeck,game.lootDeck);
+ assert.deepEqual(out.encDiscard.map(card=>card.uid),['dormant-sentinel-physical']);
+ assert.match(E.claimBeastReward(out,'Aldric',choice).error,/No Encounter reward is ready/);
+ const noVictory=resolve();
+ noVictory.tiles['0,0'].enemies=[];
+ E.settleBeastRewards(noVictory);
+ assert.deepEqual(E.beastRewardOffers(noVictory,'Aldric'),[]);
+ assert.equal(noVictory.gold,game.gold);
+ assert.deepEqual(noVictory.lootDeck,game.lootDeck);
 });

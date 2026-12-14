@@ -10130,3 +10130,138 @@ test('EN051 authentic Stalkers on the Road binds Fracture and both paid victory 
   });
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test('EN055 authenticated Dormant Sentinel inspection, Critical Construct and bound Gold choice',{timeout:60000},async t=>{
+ const rows=[
+  {room:'SENTINEL-INSPECTION',severity:2,site:'L098',firstVisit:true,instability:6,roster:[],lore:1},
+  {room:'SENTINEL-GOLD',severity:4,site:'L098',instability:6,roster:[['E055',18]],critical:true,gold:true},
+  {room:'SENTINEL-FORGE',severity:6,site:'L100',instability:7,roster:[['E055',18],['E059',17]],critical:true},
+  {room:'SENTINEL-DEEP-ROAD',severity:7,quest:'Q028',event:'WE010',site:'L102',instability:7,used:true,
+   roster:[['E055',17],['E055',17]],critical:true},
+  {room:'SENTINEL-TWO',severity:7,site:'L098',instability:7,roster:[['E055',18],['E055',17]],critical:true},
+  {room:'SENTINEL-EIGHT',severity:3,site:'L098',instability:8,roster:[['E055',17]]},
+  {room:'SENTINEL-MINE',severity:2,site:'L095',instability:6,invalid:/No eligible Travel Encounter/},
+  {room:'SENTINEL-HIDDEN',severity:2,site:'L098',faceDown:true,instability:6,invalid:/Enter the revealed Ancient, Forge, or Deep Road/},
+ ];
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]),weapon=equipment.find(card=>card.id==='EQ008');
+ const basic=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-dormant-sentinel-')),port=await freePort(),clients=[];
+ const read=async client=>(await client.canonical()).data.game;
+ const battle=game=>Object.values(game[regionalEncounterEffects.beastRewardKey]||{}).find(row=>row.cardId==='EN055');
+ let host;
+ async function join(room,hero,rejoinToken3321){
+  const client=await connect(port,room,hero);clients.push(client);
+  await client.wait(client.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return client;
+ }
+ async function hit(actor,id,strike){
+  const spend=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+  assert.equal(spend.type,'TURN_COMMAND_ACK',spend.data.reason);
+  const game=await read(actor),target=roadblockWorld.find(game,id).en;
+  assert.equal(roadblockWorld.dragonsteelLongsword(game,'Aldric'),true);
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,
+   damageType:'Physical',eventId:`dormant-sentinel-paid-${strike}`};
+  const incoming=Math.max(1,basic+weapon.attack+Number(game.inspired)-Math.max(0,target.armor-2));
+  const beforeState=structuredClone(target.enemyState1074||{}),damage=roadblockWorld.damageEnemy(game,target,incoming,attack);
+  const hit=await actor.rpc('COMBAT_COMMAND',null,{sourceHash1074:roadblockWorld.C.source.sha256,
+   changes:[{enemyId:id,hpDelta:-damage.damage,remove:damage.defeated===true}],
+   enemyEvents1074:[{enemyId:id,incoming,afterDamage:damage.damage,beforeState,attack}]});
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+  return damage.defeated;
+ }
+ try{
+  for(const row of rows){
+   const game=roadblockGame(row),card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN055');
+   assert.ok(card);
+   game.encDeck=[{...card,uid:'dormant-sentinel-physical',fixedSeverity:row.severity}];
+   Object.assign(game.campaign,{c3Instability:row.instability,c34Quest:{id:game.campaign.currentQuest,
+    resolved:false,counters:{},flags:{highGroupApplied:!!row.used},objectives:{}}});
+   fs.writeFileSync(path.join(dir,row.room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const row of rows)await t.test(row.room,async sub=>{
+   let actor=await join(row.room,'Aldric'),peer=await join(row.room,'Lyra');
+   const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   const opening=await read(peer),draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:row.firstVisit?'First Visit':'Travel',origin:{x:0,y:0},fixedSeverity:9,worldModifier:9,
+   });
+   if(row.invalid){
+    assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(draw.data.reason,row.invalid);
+    assert.deepEqual((await read(peer)).encDeck,opening.encDeck);
+    return;
+   }
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const p=draw.data.result.pending;
+   assert.equal(p.card.uid,'dormant-sentinel-physical');
+   assert.equal(p.severity,row.severity);
+   if(row.firstVisit)assert.equal(p.firstVisitTileKey,'0,0');
+   const resolve={id:row.room+'-resolve',encounterSerial33621:p.encounterSerial33621};
+   const finish=(client,extra={})=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...resolve,...extra});
+   assert.match((await finish(actor,{encounterSerial33621:0})).data.reason,/current Dormant Sentinel/);
+   assert.match((await finish(actor,{spawnedEnemies:[{id:'E055'}]})).data.reason,/printed opponents/);
+   assert.equal((await finish(peer)).type,'EXPLORATION_COMMAND_REJECTED');
+   const accepted=await finish(actor);assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+   assert.equal((await finish(actor)).data.duplicate,true);
+   const resolved=await read(peer),roster=resolved.tiles['0,0'].enemies;
+   assert.deepEqual(roster.map(unit=>[unit.workbookId,unit.hp,unit.max]),row.roster.map(([id,hp])=>[id,hp,hp]));
+   assert.equal(resolved.campaign.c34Quest.flags.highGroupApplied,!!row.critical);
+   assert.equal(resolved.partyLore1058||0,row.lore||0);
+   assert.equal(resolved.gold,opening.gold);
+   assert.deepEqual(resolved.lootDeck,opening.lootDeck);
+   const save=path.join(dir,row.room+'.json');
+   if(row.lore){
+    assert.equal(battle(resolved),undefined);
+    assert.deepEqual(resolved.encDiscard.map(card=>card.uid),['dormant-sentinel-physical']);
+    const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+    assert.equal(saved.partyLore1058,1);assert.equal(saved.campaign.c34Quest.flags.highGroupApplied,false);
+    sub.diagnostic(JSON.stringify({site:row.site,severity:row.severity,lore:saved.partyLore1058}));return;
+   }
+   const active=battle(resolved);
+   assert.deepEqual(resolved.encDiscard,[]);
+   assert.equal(active.card.uid,'dormant-sentinel-physical');
+   assert.deepEqual(active.enemyIds,roster.map(unit=>unit.roomEnemyId3301));
+   const reward={id:row.room+'-Gold',receipt:active.id,choice:'gold'};
+   const pay=(client,request=reward)=>client.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',request);
+   assert.match((await pay(actor)).data.reason,/No Encounter reward is ready/);
+   if(!row.gold){sub.diagnostic(JSON.stringify({site:row.site,severity:row.severity,roster:row.roster,used:!!row.used}));return;}
+   let defeated=false;
+   for(let i=1;i<=3&&!defeated;i++)defeated=await hit(actor,active.enemyIds[0],i);
+   assert.equal(defeated,true);
+   const ready=await read(peer);
+   assert.equal(battle(ready).stage,'ready');
+   assert.deepEqual(battle(ready).defeatedIds,active.enemyIds);
+   assert.deepEqual(ready.encDiscard,[]);
+   assert.equal(ready.gold,opening.gold);
+   assert.match((await pay(peer)).data.reason,/No Encounter reward is ready/);
+   assert.match((await pay(actor,{...reward,choice:'loot',recipient:'Aldric'})).data.reason,/No stocked Mechanical Part/);
+   fs.mkdirSync(save+'.tmp');
+   try{
+    assert.match((await pay(actor)).data.reason,/Dormant Sentinel reward could not be saved/);
+    const durable=await read(peer);
+    assert.deepEqual(battle(durable),battle(ready));assert.equal(durable.gold,ready.gold);
+   }finally{fs.rmdirSync(save+'.tmp');}
+   const [actorToken,peerToken]=await Promise.all([actor,peer].map(async client=>
+    (await client.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token));
+   actor.close();peer.close();await stop(host);
+   host=await start(dir,port,{confirmListeningChild:true});
+   actor=await join(row.room,'Aldric',actorToken);peer=await join(row.room,'Lyra',peerToken);
+   assert.deepEqual(battle(await read(peer)),battle(ready));
+   const paid=await pay(actor);assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+   assert.equal((await pay(actor)).data.duplicate,true);
+   assert.match((await pay(actor,{...reward,choice:'loot'})).data.reason,/different Encounter reward choice/);
+   const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+   for(const complete of [await read(actor),await read(peer),saved]){
+    assert.equal(complete.gold,opening.gold+25);
+    assert.deepEqual(battle(complete).reward,{choice:'gold',gold:25,lootIds:[]});
+    assert.deepEqual(complete.encDiscard.map(card=>card.uid),['dormant-sentinel-physical']);
+    assert.deepEqual(complete.lootDeck,opening.lootDeck);
+    assert.deepEqual(complete.inventory,opening.inventory);
+    assert.equal(complete.campaign.c34Quest.flags.highGroupApplied,true);
+   }
+   sub.diagnostic(JSON.stringify({site:row.site,severity:row.severity,roster:row.roster,gold:25,critical:true}));
+  });
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});

@@ -9114,6 +9114,85 @@ for(const multi of [false,true])test(`EQ143 ${multi?'hosted':'solo'} Heroic Char
  expect(worn.damage).toBe(carried.damage+1);
 });
 
+async function playOwnHeroicChargeWithTempo1061(browser,multi,worn){
+ const hero='Aldric',cardId='H001-020';
+ const room=await setup(browser,{party:[hero,'Lyra'],turnActions:{Aldric:3,Lyra:0},
+  cards:{Aldric:[cardId]},startingWeapon:hero,shieldChargeTempo1061:{hero,worn},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Charge Raider',hp:6,max:6,armor:3}}]},multi);
+ const [owner,peer]=room.pages;
+ function view(game=g){
+  const W=ascEnemyWorld1074,body=W.S.body(game,'Lyra');
+  const target=game.tiles['1,0'].enemies.find(enemy=>enemy.name==='Charge Raider');
+  const charge=ascHeroicCharge1061.current(game);
+  return {actions:[game.actions,body.actions],positions:[W.key(game.hero),W.key(body)],
+   worn:game.equipped.Aldric.Accessory.includes('EQ143'),
+   carried:game.inventory.Aldric.filter(item=>item.id==='EQ143').reduce((sum,item)=>sum+item.qty,0),
+   stock:game.equipmentDecks.Common.filter(id=>id==='EQ143').length,
+   held:game.heroHand.filter(c=>c.id==='H001-020').map(c=>c.uid),
+   spent:game.heroDiscard.filter(c=>c.id==='H001-020').map(c=>c.uid),
+   target:{id:W.uid(game,target),health:target?.hp},
+   round:game.round,charge:charge&&{stage:charge.stage,cardUid:charge.cardUid,attacker:charge.attacker,movers:charge.movers},
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.Aldric?.EQ143??null};
+ }
+ const read=page=>page.evaluate(view);
+ const ownAttack=coordinatedOverlay(owner).getByRole('button',{name:'Attack Charge Raider',exact:true});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:[3,0],positions:['0,0','0,0'],worn,carried:Number(!worn),stock:0,
+   held:[expect.any(String)],spent:[],target:{id:expect.any(String),health:6},charge:null,tempo:null});
+  await owner.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(owner,[]);
+  await expect(ownAttack).toBeVisible();
+  const paid={...before,actions:[1,0],positions:['1,0','0,0'],held:[],spent:before.held,
+   charge:{stage:'self-choice',cardUid:before.held[0],attacker:hero,movers:[hero]}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(peer){
+   await expect(coordinatedOverlay(peer)).toBeHidden();
+   await reload(room,0,{claimTurn:false});
+   await expect(ownAttack).toBeVisible();
+   expect(await read(owner)).toEqual(paid);
+  }
+  await ownAttack.click();
+  await expect.poll(async()=>(await read(owner)).charge).toBeNull();
+  const settled=await read(owner),damage=before.target.health-settled.target.health;
+  expect(damage).toBeGreaterThan(0);
+  const {tempo,...settledAttack}=settled;
+  const settledExpected={...paid,charge:null,target:{...before.target,health:6-damage}};
+  delete settledExpected.tempo;
+  expect(settledAttack).toEqual(settledExpected);
+  if(tempo)expect(tempo).toMatchObject({round:before.round,eventId:expect.any(String)});
+  let attackCommands=[];
+  if(peer){
+   attackCommands=await owner.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND'&&message.data?.reason==='heroic-charge')
+    .flatMap(message=>message.data.enemyEvents1074)
+    .filter(event=>event.attack?.grant?.cardId==='H001-020'));
+   expect(attackCommands).toMatchObject([{incoming:damage,afterDamage:damage,attack:{
+    attackerId:hero,equipmentMelee1061:true,grant:{byHero:hero,cardUid:before.held[0]},
+   }}]);
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  if(peer){
+   expect(await peer.evaluate(view,await canonical(peer))).toEqual(settled);
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,disk)).toEqual(settled);
+   await reload(room,1,{claimTurn:false});
+  }else await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  return {before,paid,settled,damage,attackCommands};
+ }finally{await room.close()}
+}
+
+for(const multi of [false,true])test(`EQ143 ${multi?'hosted':'solo'} Heroic Charge uses Aldric’s own Tempo on the paid Basic Attack`,async({browser},info)=>{
+ const carried=await playOwnHeroicChargeWithTempo1061(browser,multi,false);
+ const worn=await playOwnHeroicChargeWithTempo1061(browser,multi,true);
+ await info.attach('heroic-charge-tempo-own-same-turn',{body:JSON.stringify({carried,worn}),contentType:'application/json'});
+ expect(carried.damage).toBe(1);
+ expect(worn.damage).toBe(carried.damage+1);
+ expect(carried.settled.tempo).toBeNull();
+ expect(worn.settled.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
+});
+
 async function playGuardianChargeWithTempo1061(browser,multi,worn){
  const hero='Seraphine',cardId='H006-016';
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,cards:{[hero]:[cardId]},turnActions:{[hero]:3,Aldric:0},
