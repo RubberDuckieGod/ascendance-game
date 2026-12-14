@@ -841,7 +841,14 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
    if(id==='H010-003')expect(v.primaryConditions).toContain('Shocked');
    if(id==='H010-005')expect(v.primaryConditions).toContain('Burning');
    if(id==='H010-008'){expect(v.primaryConditions).toContain('Burning');expect(v.secondaryConditions).not.toContain('Burning')}
-   if(id==='H010-002'){console.log('MIRA1069 '+JSON.stringify({mode,before,after:v,prompts:actorPrompts,result}));expect(v.cycle).toBe(true);expect(v.discardUids.filter(uid=>uid==='mira-cycle-card')).toHaveLength(1);expect(v.hand).toEqual([...before.hand.filter(c=>!['healing-summon-card','mira-cycle-card'].includes(c.uid)).map(c=>c.uid),before.next]);expect(actorPrompts).toEqual([])}
+   if(id==='H010-002'){
+    const hand=[...before.hand.filter(c=>!['healing-summon-card','mira-cycle-card'].includes(c.uid)).map(c=>c.uid),before.next];
+    await expect.poll(async()=>{
+     const {cycle,discardUids,hand:actualHand}=await miraResult(p);
+     return {cycle,discardUids,hand:actualHand};
+    }).toEqual({cycle:true,discardUids:['healing-summon-card','mira-cycle-card'],hand});
+    expect(actorPrompts).toEqual([]);
+   }
    expect(p.healSummonErrors).toEqual([]);
   }
   expect(otherPrompts).toEqual([]);
@@ -1672,6 +1679,12 @@ for(const [id,title,price,bonus] of [['H010-001','Precision Bolt',1,1],['H010-00
     };
    });
    await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
+   if(id==='H010-002'){
+    await actor.getByRole('dialog',{name:'Repeating Shot: choose an Enemy'})
+     .getByRole('button',{name:/Armored Ballista target/}).click();
+    await actor.getByRole('dialog',{name:'Repeating Shot: discard one card to draw one'})
+     .getByRole('button',{name:'Keep hand',exact:true}).click();
+   }
    const expected={hp:[40-baseAttack-bonus,...(cannon?[39]:[])],conditions:[['Barrier'],...(cannon?[[]]:[])],
     actions:before.actions-price,exhausted:{EQ058:true},pending:false,discards:1};
    await expect.poll(()=>miraBallistaBrowserState(peer)).toEqual(expected);
