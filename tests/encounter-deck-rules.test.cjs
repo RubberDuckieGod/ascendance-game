@@ -8,6 +8,50 @@ test('Regional shared catalog exactly preserves all 110 authored copies in the c
  assert.deepEqual(rules.catalog({}),catalogs);assert.equal(catalogs.length,110);assert.equal(new Set(catalogs.map(c=>c.id)).size,105);
  assert.equal(fs.existsSync(require('node:path').join(__dirname,'../encounter-deck-rules-33624.js')),false,'No duplicate root module');
 });
+test('EN003 shows the approved Scout Tracking Map and refreshes existing physical copies in place',()=>{
+ const reward='After defeating every Scout from this encounter, take the available Scout Tracking Map (LT076). Complete the encounter for 10 Gold and the option to keep or bottom the top Encounter card.';
+ const workbook=authored('WORKBOOK_DATABASE','index.html');
+ const printed=workbook['Encounter Deck'].find(row=>row['Card ID']==='EN003');
+ assert.equal(printed.Reward,reward);
+ const mapRule='After every Scout from Scout Patrol (EN003) is defeated, the initiating Hero can receive the stocked Map. Choose an open edge to Explore. Spend the Explore Action and discard this card to inspect the top two Location cards. Keep or reverse their order, then continue the normal Explore through that edge.';
+ assert.equal(workbook['Loot Deck'].find(row=>row['Card ID']==='LT076').Effect,mapRule);
+ assert.equal(authored('LOOT_CARDS','index.html').find(row=>row.id==='LT076').effect,mapRule);
+ const copies=rules.catalog({}).filter(card=>card.id==='EN003');
+ assert.deepEqual(copies.map(card=>card.reward),[reward,reward]);
+ const oldReward='10 Gold; look at top Encounter card and may bottom it';
+ const legacy={...copies[0],reward:oldReward};
+ const g=game('Q003');
+ g.encDeck=[{...legacy,uid:'next-patrol'},{id:'EN030',name:'Quiet Road'}];
+ g.encDiscard=[{...legacy,uid:'spent-patrol'}];
+ const pending={kind:'encounter',severity:5,card:{...legacy,uid:'held-patrol'}};
+ const before=clone({played:g.encDiscard,stock:g.encDeck,draw:pending});
+ assert.equal(rules.repair(g,{localPending:pending}).changed,true);
+ for(const card of [before.played[0],before.stock[0],before.draw.card])card.reward=reward;
+ assert.deepEqual({played:g.encDiscard,stock:g.encDeck,draw:pending},before);
+ assert.equal(rules.repair(g,{localPending:pending}).changed,false);
+});
+test('EN003 accepts every printed Outdoor Location and preserves Chapter I eligibility in legacy saves',()=>{
+ const terrain=require('../public/merchant-terrain-rules-33627.js');
+ const places=authored('WORKBOOK_DATABASE','index.html').Locations;
+ const patrol=rules.catalog(game('Q009')).find(card=>card.id==='EN003');
+ const web=rules.catalog(game('Q009')).find(card=>card.id==='EN012');
+ for(const place of places){
+  const id=place['Card ID'];
+  if(Number(id.slice(1))>50)continue;
+  const traits=String(place.Traits).split(';').map(term=>term.trim());
+  const location={id,terrain:place.Terrain,type:place['Location Type']};
+  const expected=traits.includes('Outdoor')?0:-1;
+  for(const site of [location,{...location,traits}]){
+   for(const source of ['Travel','First Visit','Search Card']){
+    assert.equal(terrain.eligibleEncounterIndex([patrol],site,source),expected,`${id} ${source}`);
+   }
+  }
+ }
+ const cave={id:'L026',terrain:'Cave',type:'Cavern',traits:['Underground','Crystal Cavern']};
+ const cards=[patrol,web];
+ assert.equal(terrain.eligibleEncounterIndex(cards,cave,'First Visit'),1);
+ assert.deepEqual(cards,[patrol,web]);
+});
 for(let n=1;n<=6;n++)test(`Campaign ${n}: every Quest uses its authored regional Encounter range`,()=>{
  const [lo,hi]=rules.ranges[n-1];
  for(let q=(n-1)*12+1;q<=n*12;q++){

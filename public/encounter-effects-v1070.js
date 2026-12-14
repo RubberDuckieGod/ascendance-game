@@ -7,7 +7,7 @@ const supported={
  EN002:[0,1,2,3],EN003:[0,1,2,3],EN004:[0,1,2,3],EN005:[0,1,2,3],EN007:[0,1,2,3],EN008:[0,1,2,3],EN009:[1,2,3],EN010:[0,1,2,3],EN011:[0,1,2,3],EN012:[0,1,2,3],EN014:[0,1,2,3],EN015:[0,1,2,3],EN016:[0,1,2,3],EN017:[0,1,2,3],EN018:[0,1,2,3],EN019:[2,3],EN020:[0,1,2,3],EN021:[0,1,2,3],EN022:[0,1,2,3],EN023:[0,1,2,3],EN025:[0,1,2,3],EN026:[0,1,2,3],EN027:[0,1,2,3],EN030:[0,1,2,3],
  EN032:[0,1,2,3],EN033:[0,1,2,3],EN034:[0,1],EN035:[0,1,2,3],EN036:[0,1,2,3],EN037:[0,1,2,3],EN038:[0,1,2,3],EN040:[0,1,2,3],EN044:[0,1,2,3],
  EN046:[0,1,2,3],EN047:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN051:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN054:[0,1,2,3],EN055:[0,1,2,3],EN056:[0,1,2,3],EN057:[0,1,2,3],
- EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN062:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
+ EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN062:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],EN066:[0,1,2,3],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
  EN076:[0,1,2,3],EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN084:[0,1,2,3],EN085:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
  EN091:[0,1,2,3],EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN104:[0,1,2,3],EN105:[0,1,2,3]
@@ -201,12 +201,14 @@ const materialVictoryReward=id=>id===compactRoadblock||id===deepNest;
 const stalkersOnRoad='EN051';
 const constructWake='EN057';
 const rotfangPack='EN062';
+const fungalBloom='EN066';
 const partyLootReward=id=>id===stalkersOnRoad||id===rotfangPack||id===constructWake||materialVictoryReward(id);
 const dormantSentinel='EN055';
+const unmappedVictoryMaterials=new Map([[dormantSentinel,'Mechanical Part'],[fungalBloom,'Fungal material']]);
 const partyVictoryTerrains=new Map([
  [deepNest,'Mine or Cavern'],[stalkersOnRoad,'Ancient, Deep Road, or Cavern'],
  [compactRoadblock,'Deep Road, Mine, or Forge'],[dormantSentinel,'Ancient, Forge, or Deep Road'],
- [rotfangPack,'Forest or Ancient Forest'],
+ [rotfangPack,'Forest or Ancient Forest'],[fungalBloom,'Fungal or Forest'],
  [constructWake,'Forge, Ancient, or Worldforge'],
 ]);
 const partyVictoryTerrain=id=>partyVictoryTerrains.get(id);
@@ -218,6 +220,7 @@ function stalkersOnRoadRoster(n,count){
  return adjustOrdinaryRoster(stalkersOnRoadRosters[n].slice(),count,id=>id==='E058');
 }
 const rotfangPackRosters=[['E070'],['E070','E070'],['E070','E070','E069'],['E070','E070','E070','E071']];
+const fungalBloomRosters=[['E069'],['E079'],['E079','E069'],['E079','E079','E069']];
 function rotfangPackRoster(n,count){
  // The mixed Rotfang Wolf and Blightling band does not name the ordinary species to adjust.
  if(count<1||n===2&&count!==2)return null;
@@ -234,7 +237,7 @@ const compactRoadblockRosters=[['E059'],['E059','E057'],['E064','E059'],['E064',
 const tempestHerald='EN085';
 const needsBoundDefeats=id=>id===tempestHerald||partyVictoryReward(id)||id===boarCharge||id===goblinRoadblock||id===fleeingRefugees;
 const managesCombatReward=id=>beastEncounter(id)||needsBoundDefeats(id);
-const beastChoiceGold=new Map([['EN005',25],[boarCharge,20],['EN014',30],[compactRoadblock,30],[deepNest,25],[stalkersOnRoad,25],[dormantSentinel,25],[rotfangPack,25],[tempestHerald,45]]);
+const beastChoiceGold=new Map([['EN005',25],[boarCharge,20],['EN014',30],[compactRoadblock,30],[deepNest,25],[stalkersOnRoad,25],[dormantSentinel,25],[rotfangPack,25],[fungalBloom,25],[tempestHerald,45]]);
 const hasBeastRewardChoice=id=>beastChoiceGold.has(id)||id===constructWake;
 function compactRoadblockRoster(g,n,count){
  const enemies=compactRoadblockRosters[n].slice(),standard=id=>enemyRules().C.get(id)?.difficulty==='Standard';
@@ -270,6 +273,13 @@ const beastmasterLootTags={
 };
 const burningCartLootTagByEnemy={E001:'Goblin Raider',E002:'Goblin Archer'};
 const beastRows=g=>Object.values(g?.[beastRewardKey]||{});
+function fungalBloomRecovery(g,hero,amount){
+ if(!amount||!hero||!g?.[beastRewardKey]||R.terminal(g))return amount;
+ const tileKey=at(pos(g,hero)),scope=R.scope(g);
+ const affected=beastRows(g).some(row=>row.cardId===fungalBloom&&row.scope===scope&&row.tileKey===tileKey&&
+  row.stage==='combat'&&row.enemyIds.some(id=>!row.defeatedIds.includes(id)));
+ return affected?Math.max(0,amount-1):amount;
+}
 const goblinRoadblockBattles=g=>beastRows(g).filter(row=>row.cardId===goblinRoadblock&&row.stage==='combat');
 const beastCombatActive=g=>beastRows(g).some(row=>row.stage==='combat');
 const wolfPackLossField='wolfPackDefeatLosses1061',wolfPackWitnessField='wolfPackDefeatWitnesses1061';
@@ -464,8 +474,9 @@ function claimBeastReward(g,hero,cmd,{random=Math.random}={}){
  const gold=beastChoiceGold.get(row?.cardId);
  if(row?.stage!=='ready'||beastRewardOwner(g,row)!==hero||!hasBeastRewardChoice(row.cardId)||!living(g).includes(hero))
   return {error:'No Encounter reward is ready for this Hero.'};
- if(row.cardId===dormantSentinel){
-  if(cmd.choice!=='gold')return {error:'No stocked Mechanical Part is available. The 25 Gold choice is available.'};
+ const unmappedMaterial=unmappedVictoryMaterials.get(row.cardId);
+ if(unmappedMaterial){
+  if(cmd.choice!=='gold')return {error:`No stocked ${unmappedMaterial} is available. The ${gold} Gold choice is available.`};
   if(typeof cmd.id==='string')row.claim={id:cmd.id,hero,choice:'gold',recipient:null};
   return {beastReward:{...awardBeast(g,row,'gold',random),name:row.name}};
  }
@@ -492,7 +503,8 @@ function beastRewardOffers(g,hero){
  return sewer.concat(beastRows(g).filter(row=>row.stage==='ready'&&beastRewardOwner(g,row)===hero&&hasBeastRewardChoice(row.cardId))
   .map(row=>{
    const offer={id:row.id,name:row.name,gold:beastChoiceGold.get(row.cardId)};
-   if(row.cardId===dormantSentinel)return {...offer,loot:false,lootLabel:'Take one Mechanical Part'};
+   const unmappedMaterial=unmappedVictoryMaterials.get(row.cardId);
+   if(unmappedMaterial)return {...offer,loot:false,lootLabel:`Take one ${unmappedMaterial}`};
    if(!partyLootReward(row.cardId))return {...offer,loot:beastEligibleLoot(g,row).length>0};
    const recipients=beastLootRecipients(g,row),lootType=beastLootType(row.cardId);
    return {...offer,loot:recipients.length>0,recipients,
@@ -2190,10 +2202,12 @@ function resolve(current,p,choices={},env={}){
     }
     break;
    }
-   case 'EN062':{
+   case 'EN062':case 'EN066':{
     const quest=g.campaign?.c34Quest;
     const highBlight=perkTrack('c4Blight')>=6&&quest?.id===g.campaign?.currentQuest&&!quest?.flags?.highGroupApplied;
-    for(const enemy of rotfangPackRoster(n,all.length))spawn(enemy,1,k,unit=>{
+    const enemies=id===fungalBloom?adjustOrdinaryRoster(fungalBloomRosters[n].slice(),all.length,enemy=>enemy==='E069'):
+     rotfangPackRoster(n,all.length);
+    for(const enemy of enemies)spawn(enemy,1,k,unit=>{
      if(!highBlight)return;
      unit.max=Number(unit.max??unit.maxHp??unit.hp)+1;
      unit.hp=Number(unit.hp)+1;
@@ -2400,7 +2414,7 @@ function resolve(current,p,choices={},env={}){
    for(const enemy of t.enemies.filter(unit=>enemyIds.includes(unit.roomEnemyId3301)))
     tags.push(enemy.name,...[enemy.traits].flat().flatMap(value=>String(value||'').split(';').map(tag=>tag.trim())));
    (g[beastRewardKey]??={})[receipt]={id:receipt,hero:actor,cardId:id,name:p.card.name,tileKey:k,
-    tags,draws:1,stage:'combat',defeatedIds:[],enemyIds,card:copy(p.card)};
+    ...(id===fungalBloom?{scope:R.scope(g)}:{}),tags,draws:1,stage:'combat',defeatedIds:[],enemyIds,card:copy(p.card)};
   }
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
   if(masterCraft)masterCraft.finish(g,p,spawned.length?g.activeEncounter320.token:null);
@@ -2438,5 +2452,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,refugeeEscort,retreatRefugeeEscort,goblinRoadblockTravel,goblinRoadblockBattles,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,materialVictoryReward,partyLootReward,partyVictoryReward,partyVictoryTerrain,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,sewerLootReward,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,omenDiscardAlternative,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,fungalBloomRecovery,refugeeEscort,retreatRefugeeEscort,goblinRoadblockTravel,goblinRoadblockBattles,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,materialVictoryReward,partyLootReward,partyVictoryReward,partyVictoryTerrain,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,sewerLootReward,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleCacheTeardown,cacheEquipmentFinite,cacheEquipmentDisposals,recordCacheEquipmentDisposals,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,omenDiscardAlternative,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

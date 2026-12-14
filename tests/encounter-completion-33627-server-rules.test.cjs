@@ -10367,6 +10367,128 @@ test('EN062 authentic Rotfang Pack binds one high-Blight group and both paid vic
 });
 
 
+test('EN066 authentic Fungal Bloom binds local recovery, the shared Blight group and paid victory Gold',{timeout:60000},async t=>{
+ const scenarios=[
+  {name:'Forest victory',site:'L137',severity:2,blight:5,roster:['E069'],reward:true},
+  {name:'Two penalized recoveries in one Round',site:'L133',severity:1,blight:6,roster:['E069'],heal:3},
+  {name:'Mycelial Horror stacks its separate Spore Field',site:'L137',severity:4,blight:7,roster:['E079'],heal:2},
+  {name:'Earlier group uses the shared receipt',site:'L137',severity:6,blight:7,roster:['E079','E069'],spent:true},
+  {name:'Severity 7 and Blight 8',site:'L133',severity:7,blight:8,roster:['E079','E079','E069']},
+  {name:'Unlisted Grove',site:'L134',severity:1,blight:6,invalid:true},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-fungal-bloom-')),port=await freePort(),clients=[];
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const weapon=equipment.find(item=>item.id==='EQ008'),basic=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const effects=regionalEncounterEffects,world=roadblockWorld,stock=['LT057','LT001','LT002'];
+ const read=async socket=>(await socket.canonical()).data.game;
+ const receipt=game=>Object.values(game[effects.beastRewardKey]||{}).find(row=>row.cardId==='EN066');
+ const ack=(packet,type)=>assert.equal(packet.type,`${type}_ACK`,packet.data.reason);
+ let child;
+ async function join(room,hero,rejoinToken3321){
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return socket;
+ }
+ async function hit(actor,id,strike){
+  ack(await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'}),'TURN_COMMAND');
+  const game=await read(actor),target=world.find(game,id).en;
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',
+   eventId:`fungal-paid-${strike}`};
+  const damage=Math.max(1,basic+weapon.attack+Number(game.inspired)-Math.max(0,target.armor-2));
+  const beforeState=structuredClone(target.enemyState1074||{}),result=world.damageEnemy(game,target,damage,attack);
+  ack(await actor.rpc('COMBAT_COMMAND',null,{id:attack.eventId,sourceHash1074:world.C.source.sha256,
+   changes:[{enemyId:id,hpDelta:-result.damage,remove:result.defeated===true}],
+   enemyEvents1074:[{enemyId:id,incoming:damage,afterDamage:result.damage,beforeState,attack}]}),'COMBAT_COMMAND');
+  return result.defeated;
+ }
+ try{
+  for(const [i,row] of scenarios.entries()){
+   const room='FUNGAL-BLOOM-'+i,quest='Q038';
+   const game=roadblockGame({...row,room,quest:'Q025',event:'WE009',stock});
+   Object.assign(game.campaign,{currentQuest:quest,activeEvent:'WE013',questStatus:{[quest]:'Available'},
+    c4Blight:row.blight,c34Quest:{id:quest,resolved:false,counters:{},objectives:{},flags:row.spent?{highGroupApplied:true}:{}}});
+   const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN066');
+   game.encDeck=[{...printed,uid:'fungal-bloom-one-physical-copy',fixedSeverity:row.severity}];
+   if(row.reward){game.conditions=['Guarded'];game.lyra.conditions=['Guarded'];}
+   if(row.heal){
+    game.hp=3;
+    game.inventory.Aldric.push({kind:'loot',id:'LT002',key:'loot:LT002',qty:2});
+   }
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  child=await start(dir,port,{confirmListeningChild:true});
+  for(const [i,row] of scenarios.entries())await t.test(row.name,async()=>{
+   const room='FUNGAL-BLOOM-'+i,file=path.join(dir,room+'.json');
+   const actor=await join(room,'Aldric');let peer=await join(room,'Lyra');
+   ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+   const before=await read(peer),draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+   if(row.invalid){
+    assert.match(draw.data.reason,/No eligible Travel Encounter/);
+    assert.deepEqual((await read(peer)).encDeck,before.encDeck);
+    return;
+   }
+   ack(draw,'EXPLORATION_COMMAND');
+   const pending=draw.data.result.pending;
+   assert.equal(pending.card.uid,'fungal-bloom-one-physical-copy');assert.equal(pending.severity,row.severity);
+   const resolve={id:'fungal-bloom-resolve',encounterSerial33621:pending.encounterSerial33621};
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...resolve,spawnedEnemies:[{id:'E071'}]})).data.reason,/printed opponents/);
+   ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve),'EXPLORATION_COMMAND');
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+   const opened=await read(peer),battle=receipt(opened),boost=row.blight>=6&&!row.spent;
+   assert.deepEqual(opened.tiles['0,0'].enemies.map(unit=>[unit.workbookId,unit.hp,unit.max]),row.roster.map(id=>{
+    const hp=world.C.get(id).hp+Number(boost);return [id,hp,hp];
+   }));
+   assert.deepEqual(opened.tiles['0,0'].enemies.map(unit=>unit.roomEnemyId3301),battle.enemyIds);
+   assert.equal(!!opened.campaign.c34Quest.flags.highGroupApplied,row.blight>=6);
+   assert.equal(battle.card.uid,pending.card.uid);assert.deepEqual(opened.encDiscard,[]);
+   const pay=(socket,command)=>socket.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',command);
+   const claim={id:'fungal-bloom-claim',receipt:battle.id,choice:'gold'};
+   assert.match((await pay(actor,claim)).data.reason,/No Encounter reward is ready/);
+   if(row.heal){
+    for(let use=1;use<=2;use++){
+     const command={id:'fungal-potion-'+use,itemKey:'loot:LT002',targetHero:'Aldric'};
+     const potion=await actor.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',command);ack(potion,'MECHANICS_COMMAND');
+     assert.equal(potion.data.result.heal,row.heal);assert.equal(potion.data.result.cost,1);
+     assert.equal((await actor.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',command)).data.duplicate,true);
+     if(use===1){
+      const token=(await peer.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+      peer.close();peer=await join(room,'Lyra',token);
+      assert.deepEqual(receipt(await read(peer)),battle);
+     }
+    }
+    const after=await read(peer),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    for(const game of [after,saved]){
+     assert.equal(game.hp,before.hp+row.heal*2);assert.equal(game.actions,1);
+     assert.deepEqual(game.lootDiscard.slice(-2),['LT002','LT002']);
+     assert.deepEqual(game.lootDeck,before.lootDeck);assert.equal(game.gold,before.gold);
+     assert.deepEqual(receipt(game),battle);
+    }
+   }
+   if(!row.reward)return;
+   let defeated=false;
+   for(let strike=1;strike<=3&&!defeated;strike++)defeated=await hit(actor,battle.enemyIds[0],strike);
+   assert.equal(defeated,true);
+   const ready=await read(peer);
+   assert.equal(receipt(ready).stage,'ready');assert.deepEqual(receipt(ready).defeatedIds,battle.enemyIds);
+   assert.equal(ready.gold,before.gold);
+   assert.match((await pay(peer,claim)).data.reason,/No Encounter reward is ready/);
+   assert.match((await pay(actor,{...claim,choice:'loot',recipient:'Lyra'})).data.reason,/Fungal material/);
+   ack(await pay(actor,claim),'MECHANICS_COMMAND');
+   assert.equal((await pay(actor,claim)).data.duplicate,true);
+   function verify(game){
+    assert.equal(game.gold,before.gold+25);assert.deepEqual(game.lootDeck,before.lootDeck);
+    assert.deepEqual(game.inventory.Lyra,before.inventory.Lyra);
+    assert.deepEqual(game.encDiscard.map(card=>card.uid),[pending.card.uid]);
+    assert.equal(receipt(game).stage,'resolved');
+   }
+   for(const game of [await read(actor),await read(peer),JSON.parse(fs.readFileSync(file,'utf8')).state.game])verify(game);
+   const token=(await peer.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+   peer.close();peer=await join(room,'Lyra',token);verify(await read(peer));
+  });
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('EN057 authenticated Construct Wake binds first Critical roster and one stocked Loot draw',{timeout:60000},async t=>{
  const rows=[
   {room:'WAKE-WOUNDED',severity:2,instability:6,firstVisit:true,expected:[['E062',19,21]],critical:true,reward:true},

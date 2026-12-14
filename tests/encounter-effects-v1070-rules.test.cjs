@@ -14,10 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(card.id==='EN062')g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN057')g.tiles['0,0'].terrain='Forge';if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(['EN062','EN066'].includes(card.id))g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN057')g.tiles['0,0'].terrain='Forge';if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN057','EN062'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN057','EN062','EN066'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -3899,6 +3899,89 @@ test('EN062 first eligible high-Blight group gives every bound Enemy one shared 
  assert.deepEqual(fromOlderSave.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.max]),[[11,11],[11,11]]);
 });
 
+
+function fungalBloomFixture(severity,blight=5){
+ const draw=pending({...card('EN066'),uid:'fungal-bloom-physical-copy'},severity);
+ const game=fixture(draw.card);
+ Object.assign(game.campaign,{currentQuest:'Q038',activeEvent:'WE013',c4Blight:blight,
+  c34Quest:{id:'Q038',resolved:false,flags:{}}});
+ Object.assign(game.tiles['0,0'],{id:'L137',name:'Fungal Hollow',terrain:'Forest',revealed:true,visited:true});
+ game.lootDeck=['LT057','LT001','LT002'];
+ return {game,draw};
+}
+const fungalBattle=game=>Object.values(game[E.beastRewardKey]||{}).find(row=>row.cardId==='EN066');
+test('EN066 Fungal Bloom binds its four terrain rosters and scales only the printed Standard enemy',()=>{
+ const printed=card('EN066');
+ for(const terrain of ['Forest','Fungal'])assert.equal(rotfangTerrain.eligibleEncounterIndex([printed],{terrain},'Travel'),0);
+ for(const terrain of ['Grove','Ancient Forest','Cavern'])assert.equal(rotfangTerrain.eligibleEncounterIndex([printed],{terrain},'Travel'),-1);
+ const expected=[
+  [['E069'],['E069'],['E069','E069'],['E069','E069','E069']],
+  [['E079'],['E079'],['E079'],['E079']],
+  [['E079'],['E079','E069'],['E079','E069','E069'],['E079','E069','E069','E069']],
+  [['E079','E079'],['E079','E079','E069'],['E079','E079','E069','E069'],['E079','E079','E069','E069','E069']],
+ ];
+ for(const [band,severity] of [2,4,6,7].entries())for(const count of [1,2,3,4]){
+  const {game,draw}=fungalBloomFixture(severity);
+  game.partyHeroes=['Aldric','Rowan','Elara','Kael'].slice(0,count);
+  for(const hero of game.partyHeroes.slice(2))game.heroRuntimeStates[hero]={x:0,y:0,hp:7};
+  const result=E.resolve(game,draw,{},env);assert.ok(result.game,result.error);
+  const state=result.game,foes=state.tiles['0,0'].enemies,battle=fungalBattle(state);
+  assert.deepEqual(foes.map(enemy=>enemy.workbookId),expected[band][count-1]);
+  assert.deepEqual(battle.enemyIds,foes.map(enemy=>enemy.roomEnemyId3301));
+  assert.deepEqual(state.encDiscard,[]);
+  assert.equal(battle.card.uid,draw.card.uid);
+ }
+});
+test('EN066 Fungal Bloom applies the shared first Blight group flag to every printed enemy only once',()=>{
+ for(const blight of [5,6,7,8]){
+  const {game,draw}=fungalBloomFixture(7,blight);
+  const state=E.resolve(game,draw,{},env).game;
+  const battle=fungalBattle(state),foes=state.tiles['0,0'].enemies;
+  const expected=[16,16,9].map(hp=>hp+Number(blight>=6));
+  assert.deepEqual(foes.map(enemy=>[enemy.hp,enemy.max]),expected.map(hp=>[hp,hp]));
+  assert.equal(!!state.campaign.c34Quest.flags.highGroupApplied,blight>=6);
+  const resume=structuredClone(game);E.preserve(state,resume);
+  assert.equal(!!resume.campaign.c34Quest.flags.highGroupApplied,blight>=6);
+  assert.equal(battle.stage,'combat');
+ }
+ const {game,draw}=fungalBloomFixture(2,6),previous={...draw,card:card('EN062')};
+ const first=E.resolve(game,previous,{},env).game;
+ const state=E.resolve(first,{...draw,encounterSerial33621:2},{},env).game;
+ assert.equal(state.tiles['0,0'].enemies.at(-1).hp,9);
+});
+test('EN066 Fungal Bloom penalizes every local recovery, then only an exact victory offers 25 Gold',()=>{
+ for(const victory of [false,true]){
+  const {game,draw}=fungalBloomFixture(2);
+  game.hp=3;game.actions=3;
+  game.inventory.Aldric=[{kind:'loot',id:'LT002',key:'loot:LT002',qty:2}];
+  const opened=E.resolve(game,draw,{},env).game,battle=fungalBattle(opened),[enemy]=opened.tiles['0,0'].enemies;
+  const M=require('../public/mechanics-rules-33621.js'),potion={itemKey:'loot:LT002',targetHero:'Aldric'};
+  const recover=h=>S.recoveryAmount(S.body(opened,h),3,{game:opened,hero:h,round:opened.round,capacity:6});
+  const goldClaim={id:'fungal-victory-gold',receipt:battle.id,choice:'gold'};
+  assert.equal(recover('Aldric'),2);assert.equal(recover('Rowan'),2);
+  opened.heroRuntimeStates.Rowan.x=1;
+  assert.equal(recover('Rowan'),3);
+  assert.equal(M.useHealingPotion1082(opened,'Aldric',potion).heal,3);
+  assert.equal(M.useHealingPotion1082(opened,'Aldric',potion).heal,3);
+  assert.equal(opened.hp,9);assert.equal(opened.actions,1);
+  assert.match(E.claimBeastReward(opened,'Aldric',goldClaim,env).error,/No Encounter reward is ready/);
+  if(victory)rotfangWorld.damageEnemy(opened,enemy,enemy.hp);
+  else opened.tiles['0,0'].enemies=[];
+  E.settleBeastRewards(opened);
+  assert.equal(recover('Aldric'),3);
+  if(victory){
+   assert.deepEqual(E.beastRewardOffers(opened,'Aldric').map(({gold,loot,lootLabel})=>({gold,loot,lootLabel})),
+    [{gold:25,loot:false,lootLabel:'Take one Fungal material'}]);
+   assert.match(E.claimBeastReward(opened,'Rowan',goldClaim,env).error,/No Encounter reward is ready/);
+   assert.match(E.claimBeastReward(opened,'Aldric',{...goldClaim,choice:'loot',recipient:'Rowan'},env).error,/Fungal material/);
+   assert.equal(E.claimBeastReward(opened,'Aldric',goldClaim,env).beastReward.gold,25);
+   assert.match(E.claimBeastReward(opened,'Aldric',goldClaim,env).error,/No Encounter reward is ready/);
+  }else assert.deepEqual(E.beastRewardOffers(opened,'Aldric'),[]);
+  assert.equal(opened.gold,game.gold+(victory?25:0));
+  assert.deepEqual(opened.lootDeck,game.lootDeck);
+  assert.deepEqual(opened.encDiscard.map(card=>card.uid),[draw.card.uid]);
+ }
+});
 
 test('EN057 Construct Wake draws at Forge, Ancient or Worldforge only',()=>{
  const merchant=require('../public/merchant-terrain-rules-33627.js'),target={...card('EN057'),uid:'construct-wake-physical'};
