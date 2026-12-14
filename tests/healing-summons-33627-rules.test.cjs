@@ -1691,3 +1691,50 @@ test('EQ141 Spirit Snare does not mark when the Totem is carried, Rooted is prev
   assert.equal(g.enemyRules1074?.receipts?.spiritMark1061,undefined);
  }
 });
+
+
+for(const [level,worn] of [[1,true],[1,false],[4,true]])test(`EQ141 Veyra’s paid Curse arms independent target-locked bonuses at level ${level}, worn ${worn}`,()=>{
+ const W=require('../public/enemy-world-v1074.js'),S=W.S,g=game();
+ const make=(id,conditions=[])=>({...W.C.get('E001'),roomEnemyId3301:id,hp:20,maxHp:20,conditions});
+ const marked=make('veyra-marked'),wrong=make('veyra-wrong'),warded=make('veyra-warded',['Ward']);
+ const first={id:'H013-009',uid:'curse-one',speed:'Action',cost:1},second={...first,uid:'curse-two'};
+ g.activeHero='Veyra';g.partyHeroes=['Veyra','Aldric'];g.levels={Veyra:level};
+ g.equipped.Veyra={Weapon:'EQ123',Accessory:worn?['EQ141']:[]};
+ g.inventory={Veyra:worn?[]:[{id:'EQ141',kind:'equipment',qty:1}]};
+ g.heroRuntimeStates.Veyra={x:0,y:0,hp:8,actions:3,conditions:[],hand:[first,second],discard:[]};
+ g.tiles['0,0'].enemies=[marked,wrong,warded];
+ const actor=R.body(g,'Veyra'),args={cardId:first.id,cardUid:first.uid,enemyId:marked.roomEnemyId3301};
+ const invalid=structuredClone(g);invalid.tiles['0,0'].enemies[0].conditions=['Hidden'];
+ const beforeInvalid=structuredClone(invalid);
+ assert.match(R.playCard(invalid,'Veyra',args).error,/visible Enemy/);
+ assert.deepEqual(invalid,beforeInvalid);
+ const prevented=structuredClone(g),paidWard=R.playCard(prevented,'Veyra',{...args,enemyId:warded.roomEnemyId3301});
+ assert.equal(paidWard.applied,false);assert.equal(paidWard.protectionConsumed,'Ward');
+ assert.deepEqual(prevented.enemyRules1074?.receipts?.maleficHex1061,undefined);
+ assert.deepEqual(prevented.enemyRules1074?.receipts?.spiritMark1061,undefined);
+ const paid=R.playCard(g,'Veyra',args);
+ assert.equal(paid.cost,1);assert.equal(paid.applied,true);assert.equal(actor.actions,2);
+ assert.deepEqual(actor.hand,[second]);assert.deepEqual(actor.discard,[first]);
+ assert.equal(marked.statusDurations33628.Weakened.source,'H013-009');
+ assert.equal(marked.statusDurations33628.Weakened.duration,'Until the end of its next activation.');
+ const secondTarget=R.playCard(g,'Veyra',{...args,cardUid:second.uid,enemyId:wrong.roomEnemyId3301});
+ assert.equal(secondTarget.applied,true);assert.equal(actor.actions,1);
+ const result=JSON.parse(JSON.stringify(g)),[target,unrelated]=result.tiles['0,0'].enemies;
+ const attack={attackerId:'Veyra',attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ123',equipmentCard1061:'BASIC',
+  damageType:'Shadow',melee:true,ranged:false};
+ const base=2,basis={withoutBonus:2,minimum:1},hex=level===4?3:2;
+ assert.equal(W.spiritMarkQuote(result,unrelated,attack,base,basis),null);
+ W.damageEnemy(result,unrelated,base,attack);
+ assert.equal(result.enemyRules1074.receipts.maleficHex1061.used,false);
+ const quote=W.spiritMarkQuote(result,target,attack,base,basis);
+ assert.deepEqual(quote,{round:1,enemyId:target.roomEnemyId3301,totemBonus:Number(worn),maleficBonus:hex,math:basis});
+ assert.equal(W.spiritMarkAttackBonus(quote),hex+Number(worn));
+ assert.equal(W.damageEnemy(result,target,base+hex+Number(worn),attack,{spiritMarkApplied1061:true}).damage,base+hex+Number(worn));
+ assert.equal(result.enemyRules1074.receipts.maleficHex1061.used,true);
+ if(worn)assert.equal(result.enemyRules1074.receipts.spiritMark1061.Veyra.used,true);
+ assert.equal(W.spiritMarkQuote(result,target,attack,base,basis),null);
+ S.start(target,{token:'before-next-activation'});
+ assert.ok(S.has(target,'Weakened'));
+ S.end(target,{token:'before-next-activation'});
+ assert.equal(S.has(target,'Weakened'),false);
+});
