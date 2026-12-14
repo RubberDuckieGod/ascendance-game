@@ -1455,6 +1455,48 @@ test('EQ031 Phalanx grants exactly one Armor to each living colocated member of 
  assert.equal(enemy.hp,C.get('E011').hp);
 });
 
+test('EQ049 Static Charge distinguishes a legal zero-damage hit, Chain Shot, and consecutive physical targets',()=>{
+ const hero='Aldric',copyId='storm-bow-direct';
+ const {g,enemy}=fixture('E011','Q003');
+ g.equipped={[hero]:{Weapon:'EQ049'}};
+ g.equippedInstances1061={[hero]:{Weapon:{id:'EQ049',instanceId:copyId}}};
+ enemy.conditions=['Barrier','Ward'];enemy.hp=25;enemy.max=25;
+ const other={...structuredClone(enemy),conditions:[],roomEnemyId3301:'different-figure-same-name'};
+ g.tiles['0,0'].enemies.push(other);
+ const start=token=>{
+  W.S.heroStart(g,hero,{token,baseActions:3});
+  W.heroStart(g,hero,{token});
+ };
+ const source={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ049',
+  equipmentCard1061:'BASIC',stormBowBasic1061:{attackId:'physical-bow-basic',copyId},damageType:'Piercing'};
+ const hit=(target,eventId)=>W.damageEnemy(g,target,1,{...source,eventId});
+ start('normal-turn');
+ const prevented=hit(enemy,'first-paid-basic');
+ assert.equal(prevented.damage,0);
+ assert.equal(prevented.stormBowStaticCharge1061,undefined);
+ const bothPrevented=hit(enemy,'same-turn-paid-basic');
+ assert.equal(bothPrevented.damage,0);
+ assert.equal(W.S.has(enemy,'Ward'),true);
+ assert.equal(W.S.has(enemy,'Staggered'),false);
+ assert.equal(hit(enemy,'third-same-turn').damage,1);
+ const rider=W.resolveArcLightning(g,'0,0',enemy,{...source,eventId:'third-same-turn'},1,other.roomEnemyId3301);
+ assert.equal(rider.damage,1);
+ assert.deepEqual(g.enemyRules1074.receipts.stormBowStatic1061[hero].hits,[{copyId,enemyId:'source'}]);
+ start('orb-extra-turn');
+ assert.equal(g.round,1);
+ assert.equal(hit(other,'real-hit-other').stormBowStaticCharge1061,undefined);
+ assert.equal(W.S.has(other,'Staggered'),false);
+ const warded=hit(enemy,'next-turn-warded');
+ assert.deepEqual(warded.stormBowStaticCharge1061,{applied:false});
+ assert.equal(W.S.has(enemy,'Ward'),false);
+ assert.deepEqual(hit(enemy,'next-turn-ward-spent').stormBowStaticCharge1061,{applied:true});
+ assert.equal(W.S.has(enemy,'Staggered'),true);
+ W.S.remove(enemy,'Staggered');
+ start('turn-without-an-attack');
+ start('turn-after-gap');
+ assert.equal(hit(enemy,'after-gap').stormBowStaticCharge1061,undefined);
+ assert.equal(W.S.has(enemy,'Staggered'),false);
+});
 test('EQ049 Chain Shot sends one separate Lightning damage to a different visible Enemy, once per activation',()=>{
  const hero='Aldric',tile='0,0',copyId='physical-storm-bow';
  const {g,enemy}=fixture('E001','Q003');

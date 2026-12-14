@@ -1005,7 +1005,7 @@ function activationEnd(g,en,options={}){
   return r;
  }finally{activeEnemyActivations.delete(en)}
 }
-function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};heroAttacks()?.readyArcaneBallista(g,h);titanUnbound()?.heroStart(g,h,token);wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
+function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;advanceStormBowStaticTurn1061(s,h,token);s.heroTokens[h]={start:token};heroAttacks()?.readyArcaneBallista(g,h);titanUnbound()?.heroStart(g,h,token);wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
 function heroEnd(g,h,options={}){
  const s=state(g),unit=body(g,h),token=options.token??unit?.statusActivation33627?.start??S.activationToken(g,h);
  if(s.heroTokens[h]?.end===token)return false;
@@ -1364,6 +1364,36 @@ function stormBowBasicReady1061(g,attack){
  return !!(proof?.copyId&&proof.copyId===stormBowBasicCopy1061(g,hero)&&
   attack.attackerKind==='hero'&&attack.isAttack===true&&attack.weaponAttack===true&&
   attack.weaponId==='EQ049'&&attack.equipmentCard1061==='BASIC'&&!attack.grant&&!attack.equipmentRider1061);
+}
+function advanceStormBowStaticTurn1061(store,hero,turn){
+ const history=store.receipts.stormBowStatic1061?.[hero];
+ if(history&&history.turn!==turn){
+  history.previous=history.hits;
+  history.hits=[];
+  history.turn=turn;
+ }
+}
+function stormBowStaticCharge1061(g,enemy,attack,options){
+ if(!stormBowBasicReady1061(g,attack)||num(enemy.hp)<=0||!find(g,enemy,false))return null;
+ const hero=attack.attackerId,turn=heroTurnToken(g,hero);
+ const copies=state(g).receipts.stormBowStatic1061??={};
+ // Only a genuine Hero start advances the earlier-hit record. Reclaiming the same turn keeps it.
+ const history=copies[hero]?.turn===turn?copies[hero]:(copies[hero]={turn,hits:[],previous:[]});
+ const hit={copyId:attack.stormBowBasic1061.copyId,enemyId:arcLightningTargetId(g,enemy)};
+ const match=row=>row.copyId===hit.copyId&&row.enemyId===hit.enemyId;
+ if(!history.hits.some(match))history.hits.push(hit);
+ if(!history.previous.some(match))return null;
+ if(S.has(enemy,'Staggered'))return {applied:true};
+ const roll=kind=>{
+  const supplied=options.stormBowStaticRolls1061?.[kind];
+  const value=Number.isInteger(supplied)&&supplied>=1&&supplied<=6?supplied:1+Math.floor((options.random||Math.random)()*6);
+  options.recordStormBowStaticRoll1061?.(kind,value);
+  return value;
+ };
+ const applied=damageCondition(g,enemy,'Staggered',options,roll);
+ log(options,applied?`Storm Bow — Static Charge: ${enemy.name} becomes Staggered.`:
+  `Storm Bow — Static Charge: ${enemy.name} resists Staggered.`);
+ return {applied};
 }
 function secondaryLightningItem(ability){
  if(ability==='Chain Shot')return 'Storm Bow';
@@ -3026,12 +3056,14 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(options.recordFadeAway1061!==false&&attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061)
   shadowfangFadeAway()?.arm(g,hero,{eventId:attack.eventId,damage});
  if(maul?.id&&num(en.hp)>0&&actual>0&&options.recordMaul!==false&&find(g,en,false))Maul.record(g,maul);
+ // System 004 resolves a legal Attack as a hit even when damage is completely prevented.
+ const stormBowStatic=stormBowStaticCharge1061(g,en,options.stormBowStaticAttack1061??attack,options);
  return {damage:damage+num(flamingLongsword.blazingDamage)+(ember?.damage||0),defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074),
   ...(shadowleather?{shadowleatherFade:true}:{}),
   ...(curseHex?{curseHex}:{}),...(ember?{dragonfire:{damage:ember.damage}}:{}),
   ...(bleeding===undefined?{}:{deepWounds:bleeding}),
   ...(consecrated?{consecrated:true}:{}),...(concussive?{concussiveStrike:concussive}:{}),...(sundering?{sunderingBlow:sundering}:{}),
-  ...(crash?{thunderCrash:crash}:{}),
+  ...(crash?{thunderCrash:crash}:{}),...(stormBowStatic?{stormBowStaticCharge1061:stormBowStatic}:{}),
   ...(Object.keys(flamingLongsword).length?{primaryDamage:damage,flamingLongsword}:{})};
 }
 const entryTokenCount1061=(location,field)=>{

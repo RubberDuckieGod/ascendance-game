@@ -18210,6 +18210,84 @@ for(const multi of [false,true])test(`H005-013 Rowan Scout Ahead pays one physic
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Static Charge remembers a prevented hit and reapplies after Ward across true turns`,async({browser},info)=>{
+ const hero='Lyra',weapon='EQ049',copyId='native-storm-bow-static',target='Storm Bow Warded Saboteur';
+ const outgoing=[],incoming=[];
+ const observeOwner=multi?page=>page.on('websocket',socket=>{
+  if(new URL(socket.url()).pathname!=='/ws')return;
+  const collect=(frame,destination,types)=>{
+   const payload=String(frame.payload);
+   if(!payload.startsWith('{'))return;
+   const packet=JSON.parse(payload);
+   if(types.includes(packet.type))destination.push(packet);
+  };
+  socket.on('framesent',frame=>collect(frame,outgoing,['TURN_COMMAND','COMBAT_COMMAND']));
+  socket.on('framereceived',frame=>collect(frame,incoming,['TURN_COMMAND_ACK','COMBAT_COMMAND_ACK']));
+ }):undefined;
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,orbOwner:hero,
+  turnActions:{[hero]:4},equipped:{[hero]:{Weapon:weapon}},equippedInstances:{[hero]:{Weapon:{id:weapon,instanceId:copyId}}},
+  enemies:[{id:'E011',key:'0,0',patch:{name:target,hp:25,max:25,armor:20,move:0,conditions:['Barrier','Ward']}}],
+ },multi,observeOwner);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,target})=>{
+  const enemy=ascEnemyWorld1074.all(g,true).find(({en})=>en.name===target).en;
+  return {round:g.round,actions:ascStatusRules33627.body(g,hero).actions,id:ascEnemyWorld1074.arcLightningTargetId(g,enemy),
+   hp:enemy.hp,barrier:ascStatusRules33627.has(enemy,'Barrier'),ward:ascStatusRules33627.has(enemy,'Ward'),
+   staggered:ascStatusRules33627.has(enemy,'Staggered'),
+   history:g.enemyRules1074?.receipts?.stormBowStatic1061?.[hero]??null,
+   extra:g.extraTurns33621?.active?.[hero]??null};
+ },{hero,target});
+ const attack=async expected=>{
+  await owner.locator('#attack').click();
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(await read(owner));
+ };
+ try{
+  const initial=await read(owner),firstHit={copyId,enemyId:initial.id};
+  expect(initial).toMatchObject({actions:4,hp:25,barrier:true,ward:true,staggered:false,history:null});
+  const start={outgoing:outgoing.length,incoming:incoming.length};
+  await attack({actions:3,hp:25,ward:true,staggered:false,history:{hits:[firstHit],previous:[]}});
+  const first=await read(owner);
+  await attack({actions:2,hp:25,barrier:false,ward:true,staggered:false,history:first.history});
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,hp:25,ward:true,staggered:false,history:first.history});
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:3,round:first.round,extra:'LT150',history:{hits:[],previous:[firstHit]}});
+  const renewed=await read(owner);
+  expect(renewed.history.turn).not.toBe(first.history.turn);
+  await attack({actions:2,hp:24,ward:false,staggered:false,history:{hits:[firstHit],previous:[firstHit]}});
+  await attack({actions:1,hp:23,ward:false,staggered:true,history:{hits:[firstHit],previous:[firstHit]}});
+  const settled=await read(owner);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  let wire=[];
+  if(peer){
+   const receipts=()=>{
+    const sent=outgoing.slice(start.outgoing),received=incoming.slice(start.incoming);
+    const count=(type,id)=>received.filter(packet=>packet.type===type&&packet.data?.id===id).length;
+    return sent.filter(packet=>packet.type==='COMBAT_COMMAND').flatMap(({data})=>
+     (data.enemyEvents1074||[]).flatMap(event=>{
+      const claim=event.attack?.stormBowBasic1061;
+      if(claim?.copyId!==copyId)return [];
+      const payments=sent.filter(packet=>packet.type==='TURN_COMMAND'&&
+       packet.data?.reason==='storm-bow-chain-shot-attack-payment:'+claim.attackId);
+      return [{attackId:claim.attackId,enemyId:event.enemyId,damage:event.afterDamage,
+       paid:payments.map(({data:paid})=>({delta:paid.delta,acks:count('TURN_COMMAND_ACK',paid.id)})),
+       combatAcks:count('COMBAT_COMMAND_ACK',data.id)}];
+     }));
+   };
+   await expect.poll(receipts).toEqual([0,0,1,1].map(damage=>({attackId:expect.any(String),enemyId:initial.id,
+    damage,paid:[{delta:-1,acks:1}],combatAcks:1})));
+   wire=receipts();
+   expect(new Set(wire.map(receipt=>receipt.attackId)).size).toBe(4);
+  }
+  expect(dialogs).toEqual([]);
+  await info.attach('eq049-static-charge-native',{contentType:'application/json',
+   body:JSON.stringify({initial,first,renewed,settled,wire},null,2)});
+ }finally{await room.close()}
+});
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot names a different Enemy after the paid Basic Attack`,async({browser},info)=>{
  const hero='Lyra',weapon='EQ049',copyId='native-physical-storm-bow';
  const names=['Storm Bow Primary Raider','Storm Bow Secondary Raider','Storm Bow Distant Raider'];
