@@ -13631,6 +13631,71 @@ async function savedChargeRoom(card,setup){
  return {sponsor,lyra,seraphine,file};
 }
 
+for(const {worn,weapon,label} of [
+ {worn:false,weapon:'EQ003',label:'keeps the carried Token inactive'},
+ {worn:true,weapon:'EQ003',label:'spends the worn Token after its paid Move'},
+ {worn:true,weapon:'EQ045',label:'keeps the worn Token ready with a Long Range Weapon'}
+])test(`EQ143 authenticated own Aldric Heroic Charge ${label}`,async t=>{
+ const hero='Aldric',card=grantCard('H001-020','own-charge-tempo-physical');
+ const {a:sponsor,b:peer,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:6,max:6,armor:weapon==='EQ045'?4:3},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.activeHero=hero;game.partyHeroes=[hero,'Lyra'];game.heroHand=[card];
+  game.equipped[hero]={Weapon:weapon,Accessory:worn?['EQ143']:[]};
+  game.equipmentDecks={Common:[]};
+  if(!worn)game.inventory[hero]=[{key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1}];
+  game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+ }});
+ const grant=chargeGrant(card.uid,'own-heroic-charge-tempo');
+ const paid=await payCharge(sponsor,grant,[]);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const moved=await readCoordinated(peer);
+ assert.equal(moved.actions,1);
+ assert.equal(W.key(moved.hero),'1,0');
+ assert.equal(W.key(moved.lyra),'0,0');
+ assert.deepEqual(moved.heroDiscard.map(row=>row.uid),[card.uid]);
+ assert.deepEqual(HeroicCharge.current(moved).movers,[hero]);
+ assert.equal(starterUsed(moved,hero,'EQ143'),undefined);
+ const owner=await rejoinCharge(sponsor);
+ await chooseCharge(owner,HeroicCharge.selfAttackAbility);
+ const ready=await readCoordinated(peer),target=one(ready);
+ const charge=HeroicCharge.current(ready);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,grant};
+ assert.equal(charge.attacker,hero);
+ assert.equal(charge.stage,'attack');
+ assert.equal(W.find(ready,charge.enemyId,false).en.roomEnemyId3301,target.roomEnemyId3301);
+ const A=require('../public/enemy-hero-attack-v1074.js'),withoutToken=copy(ready);
+ withoutToken.equipped[hero].Accessory=[];
+ const basic=A.preview(withoutToken,hero,{key:charge.destination});
+ const resolved=A.preview(ready,hero,{key:charge.destination});
+ const bonus=worn&&!basic.ranged;
+ assert.equal(basic.ranged,weapon==='EQ045');
+ if(basic.ranged)assert.equal(A.equipment[weapon].range,'Long Range');
+ assert.equal(resolved.attackValue,basic.attackValue+Number(bonus));
+ const damage=Math.max(1,resolved.attackValue-W.effectiveEnemyArmor(ready,target));
+ assert.equal(damage,bonus?2:1);
+ const forged=await hit(owner,damage,{...attack,grant:{...grant,cardUid:'foreign-card-copy'}});
+ assert.equal(forged.ack.type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(await readCoordinated(peer),ready);
+ const result=await hit(owner,damage,attack);
+ assert.equal(result.ack.type,'COMBAT_COMMAND_ACK',result.ack.data.reason);
+ const finished=await readCoordinated(peer);
+ const replay=await owner.rpc('COMBAT_COMMAND','',{changes:result.changes,enemyEvents1074:[result.event]});
+ assert.equal(replay.type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(await readCoordinated(peer),finished);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const joined=await rejoinCharge(peer);
+ const receipt=bonus?{round:ready.round,eventId:result.eventId}:undefined;
+ for(const state of [finished,disk,await readCoordinated(joined)]){
+  assert.equal(one(state).hp,6-damage);
+  assert.equal(state.actions,1);
+  assert.deepEqual(state.heroDiscard.map(row=>row.uid),[card.uid]);
+  assert.equal(HeroicCharge.current(state),null);
+  assert.deepEqual(starterUsed(state,hero,'EQ143'),receipt);
+ }
+ t.diagnostic(JSON.stringify({worn,weapon,range:A.equipment[weapon].range,quoted:resolved.attackValue,damage,receipt,
+  selected:charge.enemyId,position:charge.destination,after:one(finished).hp,forged:forged.ack.type,replay:replay.type}));
+});
+
 for(const equippedToken of [true,false])test(`EQ143 authenticated Heroic Charge ${equippedToken?'spends the moved ally’s Tempo':'keeps a carried Token inactive'}`,async t=>{
  const hero='Lucien',card=grantCard('H001-020','exact-tempo-charge');
  const {a:sponsor,b:ally,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:24,max:24,armor:1},setup(game,enemy){

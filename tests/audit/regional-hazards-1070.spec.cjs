@@ -1577,3 +1577,121 @@ for(const [hosted,fracture] of [[false,true],[true,false],[true,true]])gameTest(
   expect(errors).toEqual([]);
  }finally{await Promise.allSettled(contexts.map(ctx=>ctx.close()))}
 });
+
+
+function dormantSentinelTravelView(game=g){
+ const battle=Object.values(game.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN055');
+ return {position:ascEnemyWorld1074.key(game.hero),actions:game.actions,lore:game.partyLore1058||0,gold:game.gold,
+  pressureUsed:game.campaign.c34Quest.flags.highGroupApplied===true,
+  roster:game.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemyId322(enemy),hp:enemy.hp,
+   max:enemy.max,identity:enemy.roomEnemyId3301})),
+  battle:battle?{stage:battle.stage,held:battle.card?.uid??null,defeated:battle.defeatedIds,ids:battle.enemyIds,
+   reward:battle.reward??null}:null,
+  stock:game.lootDeck,deck:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),
+ };
+}
+
+for(const [severity,hosted] of [[2,false],[4,true]]){
+ gameTest(`EN055 ${hosted?'hosted':'solo'} paid Deep Road entry ${hosted?'and bound 25 Gold':'for inspection Lore'}`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='PAIDSENTINEL'+Date.now()+Math.floor(Math.random()*100000),errors=[],sent=[];
+  const file=path.join(server.dir,room+'.json'),uid='dormant-sentinel-native';
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{const message=JSON.parse(String(payload));if(['COMBAT_COMMAND','MECHANICS_COMMAND'].includes(message.type))sent.push(message)}catch{}
+  }));
+  const view=page=>page.evaluate(dormantSentinelTravelView),save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const check=async state=>{for(const page of pages)await expect.poll(()=>view(page)).toEqual(state)};
+  const panel=page=>page.locator('#beastEncounterReward1061');
+  const dismiss=async()=>{
+   const feature=actor.locator('dialog#firstVisitDialog1061[open]');
+   if(await feature.isVisible()){
+    await feature.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+    await expect(feature).toBeHidden();
+   }
+  };
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const row={id:'EN055',quest:'Q028',event:'WE010',origin:'L101',site:'L102',remaining:['EN054'],earlier:'EN046'};
+   await actor.evaluate(prepareOmenTravel,{row,severity,hosted});
+   const state=await actor.evaluate(uid=>{
+    const deck=g.equipmentDecks.Legendary,index=deck.indexOf('EQ008');
+    if(index<0)throw Error('Missing the stocked Dragonsteel Longsword.');
+    deck.splice(index,1);
+    addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+    g.equipped.Aldric.Weapon='EQ008';
+    (g.equippedInstances1061??={}).Aldric??={};
+    g.equippedInstances1061.Aldric.Weapon={id:'EQ008',instanceId:'dormant-sentinel-native-dragonsteel'};
+    g.encDeck[0].uid=uid;
+    g.gold=37;g.campaign.c3Instability=6;
+    g.lootDeck=['LT001','LT031','LT039'];
+    render();
+    return serializableGameState();
+   },uid);
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   await dismiss();
+   const before={position:'0,0',actions:3,lore:0,gold:37,pressureUsed:false,roster:[],battle:null,
+    stock:['LT001','LT031','LT039'],deck:[uid,'omen-stock-EN054'],spent:['omen-prior-discard']};
+   await check(before);
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText('Dormant Sentinel');
+   await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+   const pending=hosted?save().explorationAuthority3305.pendingByHero.Aldric:await actor.evaluate(()=>pEnc);
+   expect(pending).toMatchObject({card:{id:'EN055',uid},source:'First Visit',severity});
+   const entered={...before,position:'1,0',actions:2,deck:['omen-stock-EN054']};
+   await check(entered);
+   await resolve(actor);
+   let opened,ready,settled;
+   if(hosted){
+    await expect.poll(async()=>(await view(actor)).battle?.stage).toBe('combat');
+    opened=await view(actor);
+    const {identity}=opened.roster[0];
+    expect(identity).toBeTruthy();
+    expect(opened).toEqual({...entered,pressureUsed:true,roster:[{id:'E055',hp:18,max:18,identity}],
+     battle:{stage:'combat',held:uid,ids:[identity],defeated:[],reward:null}});
+    await check(opened);await dismiss();
+    await expect(panel(actor)).toBeHidden();
+    const attack=async dragonStrike=>{
+     await actor.locator('#attack').click();
+     const target=encounterPicker(actor,'Choose attack target');
+     if(await target.isVisible())await target.getByRole('button',{name:/^Runic Sentry\b/}).click();
+     if(dragonStrike)await encounterPicker(actor,'Dragonsteel Longsword — Dragon Strike')
+      .getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
+    };
+    await attack(true);
+    await expect.poll(async()=>(await view(peer)).actions).toBe(1);
+    await expect.poll(async()=>(await view(peer)).roster[0]?.hp).toBeLessThan(18);
+    await expect(panel(actor)).toBeHidden();
+    expect((await view(actor)).gold).toBe(37);
+    await attack(false);
+    ready={...opened,actions:0,roster:[],battle:{...opened.battle,stage:'ready',defeated:[identity]}};
+    await check(ready);await dismiss();
+    await expect(panel(actor).getByRole('button',{name:'Take one Mechanical Part',exact:true})).toBeDisabled();
+    await expect(panel(peer)).toBeHidden();
+    await panel(actor).getByRole('button',{name:'Gain 25 Gold',exact:true}).click();
+    settled={...ready,gold:62,battle:{...ready.battle,stage:'resolved',held:null,reward:{choice:'gold',gold:25,lootIds:[]}},
+     spent:[...before.spent,uid]};
+    await check(settled);
+    expect(await actor.evaluate(dormantSentinelTravelView,save().game)).toEqual(settled);
+    expect(sent.some(message=>message.type==='COMBAT_COMMAND'&&message.data.changes?.some(change=>change.enemyId===identity&&change.remove))).toBe(true);
+    expect(sent.some(message=>message.type==='MECHANICS_COMMAND'&&message.data.op==='CLAIM_BEAST_ENCOUNTER_1061'&&message.data.choice==='gold')).toBe(true);
+    await open(peer,server);await join(peer,room,'Lyra');await check(settled);
+   }else{
+    settled={...entered,lore:1,spent:[...before.spent,uid]};
+    await check(settled);await dismiss();
+    expect(await view(actor)).toEqual(settled);
+    await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+    await check(settled);
+   }
+   await expect(panel(actor)).toBeHidden();
+   expect(errors).toEqual([]);
+   await info.attach('en055-paid-dormant-sentinel-travel',{contentType:'application/json',body:JSON.stringify({
+    hosted,severity,before,entered,opened:opened??null,ready:ready??null,settled,
+   })});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
