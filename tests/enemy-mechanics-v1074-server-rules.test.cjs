@@ -27943,3 +27943,112 @@ test('EQ031 room Phalanx protects both wielders only while together after their 
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
  verify(await read(resumed),0,1,1);
 });
+
+for(const accept of [true,false])test(`EQ035 room Lucien Riposte ${accept?'applies':'declines'} an owner-only Sweeping Arc`,async()=>{
+ const hero='Lucien',hp=8,card={id:'H015-005',uid:'physical-glaive-riposte',name:'Riposte',cost:1,speed:'Reaction'};
+ const {a:worker,b:owner,name}=await room('E001',{owner:'Aldric',peer:hero,round:1,
+  enemy:{hp:20,max:20,maxHp:20,armor:1,move:0},setup(g,enemy){
+   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+   Object.assign(g,{partyHeroes:['Aldric',hero],activeHero:'Aldric',hero:{x:2,y:0}});
+   g.heroRuntimeStates={[hero]:{x:0,y:0,hp,maxHp:hp,actions:2,attackOnlyActions:0,
+    conditions:['Protected',{name:'Barrier',remaining:2}],hand:[card],deck:[],discard:[]}};
+   g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ035',Armor:'EQ093',Accessory:[]};
+   g.inventory[hero]=[{id:'EQ035',key:'equipment:EQ035',kind:'equipment',qty:1}];
+   g.equipmentDecks={Legendary:[]};
+   const other={...copy(enemy),hp:8,max:8,maxHp:8,armor:50,conditions:['Stunned']};
+   g.tiles['0,0'].enemies.push({...copy(other),name:'Glaive Sweep Raider',enemyUid1074:'glaive-local-raider'});
+   g.tiles['1,0'].enemies.push({...copy(other),name:'Offsite Raider',enemyUid1074:'glaive-offsite-raider'});
+  }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const starting=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(starting,message=>message.type==='ROUND_RESOLVE')).data;
+ const before=(await worker.canonical()).data,phase=copy(before.game),enemy=one(phase),enemyId=enemy.roomEnemyId3301;
+ const local=phase.tiles['0,0'].enemies[1].roomEnemyId3301,offsite=phase.tiles['1,0'].enemies[0].roomEnemyId3301;
+ phase.phase='World Phase';
+ W.activationStart(phase,enemy);
+ const activationToken=enemy.enemyState1074.activationToken,hitId=`${activationToken}/1`;
+ const hit={attackResolved:true,heroHpBefore:hp,heroHpAfter:hp,heroKey:'0,0',enemyKey:'0,0'};
+ const send=(client,id,detail={})=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  targetId:hero,sourceUid:enemyId,postDamageCounter1061:{cardUid:card.uid,hitId,...detail}});
+ const result=(client,at,id)=>client.wait(at,message=>message.data?.id===id&&
+  ['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type));
+ const answer=(client,id,optionId)=>client.wait(client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),message=>
+  message.data?.id===id&&['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type));
+ const foreign=send(owner,'Glaive-foreign-worker',{stage:'offer',hit});
+ assert.equal((await result(owner,foreign,'Glaive-foreign-worker')).type,'ENEMY_CHOICE_REJECTED1074');
+ const offside=send(worker,'Glaive-offsite-source',{stage:'offer',hit:{...hit,enemyKey:'1,0'}});
+ assert.equal((await result(worker,offside,'Glaive-offsite-source')).data.optionId,'decline');
+ const initial=send(worker,'Glaive-actual-zero',{stage:'offer',hit});
+ const receipt=await owner.wait(0,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id==='Glaive-actual-zero');
+ assert.equal(receipt.data.hero,hero);
+ assert.equal((await answer(worker,receipt.data.id,'counter')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answer(owner,receipt.data.id,'counter')).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ const certified=await worker.wait(initial,message=>message.data?.id===receipt.data.id&&message.type==='ENEMY_CHOICE_RESULT1074');
+ assert.equal(certified.data.glaiveRiposte1061,true,certified.data.reason);
+ const unit=S.body(before.game,hero);
+ const strike={sourceEnemyId:enemyId,enemyId,enemyHpBefore:20,enemyHpAfter:12,incoming:8,afterDamage:8,
+  beforeState:copy(enemy.enemyState1074),heroConditions:[{name:'Barrier',remaining:2}],enemyConditions:[],
+  payment:{cardUid:card.uid,before:unit.actions,after:unit.actions-1,attackOnly:0,discarded:true},
+  attack:{eventId:'actual-glaive-riposte',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,
+   weaponId:'EQ035',equipmentCard1061:'BASIC',ranged:false,damageType:'Physical'}};
+ const settle=(id,receipt)=>send(worker,id,{stage:'settle',strike:receipt});
+ const forged=settle('Glaive-false-activation',{...strike,beforeState:{activationToken:'different-activation'}});
+ assert.match((await result(worker,forged,'Glaive-false-activation')).data.reason,/approved original Enemy activation/);
+ const at=settle('Glaive-final',strike);
+ const offer=(await owner.wait(0,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability==='EQ035.SweepingArc')).data;
+ assert.equal(offer.hero,hero);
+ assert.deepEqual(offer.options.map(option=>[option.id,option.label]),[[local,'Glaive Sweep Raider'],['decline','Decline Sweeping Arc']]);
+ assert.equal((await answer(worker,offer.id,local)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answer(owner,offer.id,offsite)).type,'ENEMY_CHOICE_REJECTED1074');
+ let responder=owner;
+ if(accept){
+  const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+  responder=await connect(name,hero);
+  const joining=responder.send('JOIN',{rejoinToken3321:credential});
+  const reopened=(await responder.wait(joining,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===offer.id)).data;
+  assert.deepEqual(reopened.options,offer.options);
+ }
+ const choice=accept?local:'decline';
+ assert.equal((await answer(responder,offer.id,choice)).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ const selected=await result(worker,at,'Glaive-final');
+ const sweep=accept?{enemyId:local,tileKey:'0,0',hpBefore:8,hpAfter:6,damage:2,defeated:false}:null;
+ assert.deepEqual(selected.data.glaiveSweepingArc1061,sweep);
+ assert.equal((await answer(responder,offer.id,choice)).data.duplicate,true);
+ assert.equal((await answer(responder,offer.id,accept?'decline':local)).type,'ENEMY_CHOICE_REJECTED1074');
+ const retry=settle('Glaive-repeat-settlement',strike);
+ assert.deepEqual((await result(worker,retry,'Glaive-repeat-settlement')).data.glaiveSweepingArc1061,sweep);
+ const board=copy(before),next=board.game;
+ Object.assign(next,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const nextUnit=S.body(next,hero),[paid]=nextUnit.hand.splice(0,1);
+ nextUnit.discard.push(paid);nextUnit.conditions=[];nextUnit.actions=unit.actions-1;
+ const figure=key=>W.find(next,key,false).en;
+ figure(enemyId).hp=12;
+ const finish=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:board}),message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ if(accept){
+  assert.match((await finish()).data.reason,/approved Sweeping Arc damage/);
+  figure(local).hp=6;
+ }
+ const file=path.join(dir,name+'.json'),frozen=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await finish()).data.reason,/save/i);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game,frozen);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const saved=await finish();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const check=state=>{
+  const heroState=S.body(state,hero);
+  assert.deepEqual(heroState.discard.map(entry=>entry.uid),[card.uid]);
+  assert.ok(!heroState.hand.some(entry=>entry.uid===card.uid));assert.equal(heroState.hp,hp);
+  assert.deepEqual([enemyId,local,offsite].map(id=>W.find(state,id,false).en.hp),[12,accept?6:8,8]);
+ };
+ check((await responder.canonical()).data.game);check(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const token=(await responder.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(responder.ws,'close');
+ responder.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ check((await restored.canonical()).data.game);
+});

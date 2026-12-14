@@ -680,8 +680,11 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const lanceExchange=event.weaponId==='EQ033'&&event.weaponAttack===true&&!event.equipmentRider1061?
   (braceHit?braceStrike:counter||(counterHit?postDamageStrike:null)):null;
  const lanceActivation=lanceExchange?.lanceActivation;
- const lanceConditions=lanceActivation?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
- if(lanceActivation){
+ const glaiveRiposte=counterHit&&event.weaponId==='EQ035'&&event.weaponAttack===true&&!event.equipmentRider1061?
+  postDamageStrike.glaiveRiposte:null;
+ const verifiedWeaponCounter=lanceActivation||glaiveRiposte;
+ const counterConditions=verifiedWeaponCounter?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
+ if(verifiedWeaponCounter){
   const armor=W.effectiveEnemyArmor(gg,en,event),exposed=Number(S.has(en,'Exposed'))*(1+Number(!!gg.shadowSignal));
   const {attackValue}=quiver.resolve(gg,event.attackerId,{key:W.find(gg,en).key},{primaryWeaponOnly:true,enemy:en,starterEventId:event.eventId});
   const withoutBonus=attackValue-W.enemyAttackPenalty(gg,en,event)-armor+exposed;
@@ -967,7 +970,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   (!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))?W.find(gg,en)?.key:null;
  if(cardTile)event.etchedCardOrigin1061={id:cardOrigin.id,uid:cardOrigin.uid};
  const enemyHpBefore=phaseStrike?num(en.hp):0;
- const heroConditions=lanceConditions??(phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null);
+ const heroConditions=counterConditions??(phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null);
  const enemyStatusSerial=num(en.statusEnemySerial33627);
  const phaseEnemyConditions=phaseStrike?copy(en.conditions||[]):null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
@@ -1162,18 +1165,21 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(lanceActivation)lanceExchange.lanceHit={attack:event,hpBefore:beforeHitHp,
   enemyId:en.roomEnemyId3301||W.uid(gg,en),activationToken:lanceActivation.id,
   result:{actual:result.actual,defeated:result.defeated}};
+ if(glaiveRiposte)postDamageStrike.glaiveHit={hero:event.attackerId,enemyId:en.roomEnemyId3301||W.uid(gg,en),
+  activationToken:glaiveRiposte.activation.id,copyId:glaiveRiposte.copyId,fromKey:glaiveRiposte.tileKey,
+  attack:event,hpBefore:beforeHitHp,hpAfter:num(en.hp),primaryDamage:result.actual};
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount-channelDamageApplied-starterCounterDamage-openChannelDamage),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   ...(braceHit&&braceStrike.arcaneBallista?{sourceEnemyId:braceStrike.sourceEnemyId,sourceActivationToken:braceStrike.sourceActivationToken}:{}),
   ...(braceHit&&braceStrike.steelBrace?{sourceEnemyId:braceStrike.sourceEnemyId}:{}),
-  ...(counterHit&&(postDamageStrike.arcaneBallista||postDamageStrike.lanceActivation)?{
+  ...(counterHit&&(postDamageStrike.arcaneBallista||postDamageStrike.lanceActivation||glaiveRiposte)?{
    sourceEnemyId:postDamageStrike.sourceEnemyId,payment:postDamageStrike.payment}:{}),
   ...(counterHit&&postDamageStrike.steelBasicCounter?{sourceEnemyId:postDamageStrike.sourceEnemyId}:{}),
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
   ...(stormcleaverCounter1061&&Object.keys(stormcleaverRolls).length?{stormcleaverRolls1061:stormcleaverRolls}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
-   ...(lanceActivation?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
+   ...(verifiedWeaponCounter?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...((overwatchHit||phaseStrike.arcaneBallista)&&event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
@@ -4128,6 +4134,40 @@ function currentLanceCounterActivation1061(game,en,hero,hitId,directEffect){
  const prefix=`${turn.id}/`;
  return typeof hitId==='string'&&hitId.startsWith(prefix)&&/^[1-9]\d*$/.test(hitId.slice(prefix.length))?turn:null;
 }
+function currentRiposteGlaive1061(game,en,hero,hit){
+ const activation=enemyTurns.findLast(entry=>entry.game===game&&entry.enemy===en);
+ const tileKey=W.find(game,en,false)?.key,copyId=W.glaiveRiposteCopy1061(game,hero,tileKey);
+ if(!copyId||immediateWorker||!activation||!openActivations.has(en)||W.enemyId(en)!=='E001'||hit.command||hit.directEffect||
+    activation.id!==en.enemyState1074?.activationToken||hit.hitId!==`${activation.id}/1`)return null;
+ const attack={...reactionDragonLanceAttack1061(hero),weaponId:'EQ035'};
+ if(W.A.redirectTarget(W.context(game,en,{attack,preview:true}),attack).redirectUid)return null;
+ return {activation,copyId,tileKey};
+}
+function applyRiposteGlaiveSweep1061(game,proof,targetId,expected){
+ if(G()!==game||!targetId)return;
+ const target=W.find(game,targetId,false);
+ if(!target||expected&&target.en.hp!==expected.hpBefore)throw Error('The approved Sweeping Arc target has changed.');
+ let result;
+ damageDepth++;
+ try{result=W.resolveGlaiveRiposteArc1061(game,proof,targetId,options())}finally{damageDepth--}
+ if(result.error||expected&&JSON.stringify(result)!==JSON.stringify(expected))
+  throw Error('The approved Sweeping Arc damage has changed.');
+ if(result.defeated){
+  window.recordKill32521?.(proof.hero,target.en,'Sweeping Arc');
+  target.t.enemies=target.t.enemies.filter(enemy=>enemy!==target.en);
+  window.q001AfterEnemyDefeat?.();
+  window.checkQ003Objective?.();
+ }
+}
+async function chooseRiposteGlaiveSweep1061(game,enemy,proof,attack){
+ const current=()=>G()===game&&openActivations.has(enemy)&&enemyTurns.includes(attack.activation);
+ const targets=W.glaiveRiposteArcTargets1061(game,proof);
+ if(!current()||!targets.length)return;
+ const targetId=await window.ascGameChoice.choose({title:'Glaive of the Eclipse — Sweeping Arc',
+  message:'Choose another Enemy in the Attack target’s Location to deal 2 Damage.',cancelLabel:'Decline Sweeping Arc',
+  options:targets.map(target=>({id:W.arcLightningTargetId(game,target),label:target.name,description:`${target.hp} Health`}))});
+ if(targetId&&current())applyRiposteGlaiveSweep1061(game,proof,targetId);
+}
 function reactionDragonLanceAttack1061(hero){
  return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
   damageType:'Physical',weaponId:'EQ033',equipmentCard1061:'BASIC'};
@@ -4346,6 +4386,7 @@ async function postDamageCounter1061(en,hero,hit){
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
  const lanceField=riposte?'dragonLanceRiposte1061':rule.id==='H012-018'?'dragonLanceBloodForBlood1061':null;
  let lanceActivation=lanceField&&currentLanceCounterActivation1061(game,en,hero,hit.hitId,hit.directEffect);
+ let glaiveRiposte=riposte&&currentRiposteGlaive1061(game,en,hero,hit);
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid,targetId:hero,sourceHash1074:C.source.sha256,
@@ -4360,35 +4401,48 @@ async function postDamageCounter1061(en,hero,hit){
    enemyRoute:!onOriginalTile&&!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
   if(!answer[lanceField])lanceActivation=null;
+  if(!answer.glaiveRiposte1061)glaiveRiposte=null;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
  }else if(!await confirmEnemyReaction1074(rule.label,
   `${en.name} dealt ${dealt} damage.`,`Use ${rule.label} (${cost} Action${cost===1?'':'s'})`))return;
  if(!canAttack()||!canPay()||lanceActivation&&lanceActivation!==currentLanceCounterActivation1061(game,en,hero,hit.hitId,hit.directEffect))return;
+ if(glaiveRiposte&&currentRiposteGlaive1061(game,en,hero,hit)?.activation!==glaiveRiposte.activation)return;
  const location=W.find(game,en),ballista=riposte&&weapons?.arcaneBallistaPlan(game,hero,{tileKey:location.key,basic:true});
  const frame=ballista?{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
   weaponId:'EQ058',equipmentCard1061:'BASIC',arcaneBallista1061:{...ballista,cardUid:card.uid}}:
-  lanceActivation?reactionDragonLanceAttack1061(hero):null;
+  lanceActivation?reactionDragonLanceAttack1061(hero):glaiveRiposte?{...reactionDragonLanceAttack1061(hero),weaponId:'EQ035'}:null;
  const defender=frame?redirect(en,frame):en,target=defender&&W.find(game,defender,false);
- if(!target||frame&&target.key!==location.key)return;
+ if(!target||frame&&target.key!==location.key||glaiveRiposte&&defender!==en)return;
  const actionsBefore=num(unit.actions),attackOnly=num(unit.attackOnlyActions);
  if(!window.spendExtraReaction(hero,card,payment))return;
  const steelBasicCounter=!rule.direct&&[game.equipped?.[hero]?.Weapon,game.equipped?.[hero]?.Offhand].includes('EQ015');
  const stormcleaverCounter1061=rule.id==='H012-018'&&handles(defender)&&S.wearWeapon(game,hero,'EQ018');
  const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:!rule.direct&&W.vampiricSwordCopy(game,hero),stormcleaverCounter1061,
-  lanceActivation,
+  lanceActivation,glaiveRiposte,
   ...(steelBasicCounter?{steelBasicCounter,sourceEnemyId:sourceUid}:{}),
   ...(ballista?{arcaneBallista:ballista.copy}:{}),
-  ...(ballista||lanceActivation?{sourceEnemyId:sourceUid,
+  ...(ballista||lanceActivation||glaiveRiposte?{sourceEnemyId:sourceUid,
    payment:{cardUid:card.uid,before:actionsBefore,after:num(unit.actions),attackOnly,discarded:unit.discard.some(row=>row.uid===card.uid)}}:{})};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
  const phaseWand=!!(bound&&wand);
  const routes=phaseWand||bound&&stormcleaverCounter1061?phaseArcLightningRoutes1061(game,phaseTxnId):null;
- if(bound||lanceActivation||ballista||maul||strike.vampiric||stormcleaverCounter1061||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
+ if(bound||lanceActivation||glaiveRiposte||ballista||maul||strike.vampiric||stormcleaverCounter1061||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
  try{
   if(ballista)firePhaseArcaneBallista1061(game,hero,target,frame,rule.label);
   else if(lanceActivation)fireReactionDragonLance1061(game,defender,hero,rule.label);
-  else if(rule.direct){
+  else if(glaiveRiposte){
+   const exposed=S.has(defender,'Exposed');
+   const damage=incoming(defender,0,frame);
+   if(exposed)consumeExposed(defender);
+   log(`Riposte: Lucien’s Glaive of the Eclipse deals ${damage} damage to ${defender.name}.`);
+   if(defender.hp<=0){
+    window.recordKill32521?.(hero,defender,rule.label);
+    target.t.enemies=target.t.enemies.filter(figure=>figure!==defender);
+    window.q001AfterEnemyDefeat?.();
+    window.checkQ003Objective?.();
+   }
+  }else if(rule.direct){
    let secondary;
    const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',
     equipmentCard1061:card.id,arcLightningCardUid1061:card.uid,authoritativePhaseArc1061:phaseWand},undefined,
@@ -4421,11 +4475,20 @@ async function postDamageCounter1061(en,hero,hit){
   if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result,card);
   if(strike.receipt)applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   rememberPhaseStrikeDamage1061(game,strike.enemy,result);
+  if(glaiveRiposte&&G()===game){
+   const proof=result.glaiveRiposte1061,primary=strike.glaiveHit;
+   if(!primary||proof?.activationToken!==glaiveRiposte.activation.id||proof.copyId!==glaiveRiposte.copyId||
+      proof.enemyId!==primary.enemyId||proof.hpAfter!==primary.hpAfter||proof.primaryDamage!==primary.primaryDamage)
+    throw Error('Riposte must settle the approved Glaive of the Eclipse Attack.');
+   const sweep=result.glaiveSweepingArc1061;
+   if(sweep)applyRiposteGlaiveSweep1061(game,proof,sweep.enemyId,sweep);
+  }
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
   await applyPhaseMaulChoice1061(game,hero,sourceUid,result);
   applyPhaseDivineResolve1061(game,hero,strike.enemy,result.divineResolve);
  }else if(lanceActivation&&strike.lanceHit?.result.defeated)await window.ascDragonLanceSkewerRuntime1061.chooseEnemyActivation(
   game,hero,lanceActivation.id,()=>G()===game&&openActivations.has(en)&&enemyTurns.includes(lanceActivation));
+ else if(glaiveRiposte&&strike.glaiveHit)await chooseRiposteGlaiveSweep1061(game,en,strike.glaiveHit,glaiveRiposte);
  else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
@@ -6062,11 +6125,12 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
    if(data.hero!==mpRole||data.fallback)return;
    const optionId=await showPhaseFreshTracks1061(data.options,controller.signal);
    if(optionId)answer={optionId};
-  }else if(data.ability==='EQ033.Skewer'){
+  }else if(['EQ033.Skewer','EQ035.SweepingArc'].includes(data.ability)){
    if(data.hero!==mpRole||data.fallback)return;
    const choices=data.options.filter(option=>option.id!=='decline'),decline=data.options.find(option=>option.id==='decline');
    if(!choices.length||!decline)return;
-   const optionId=await window.ascGameChoice.choose({title:'Dragon Lance — Skewer',message:data.prompt,
+   const title=data.ability==='EQ033.Skewer'?'Dragon Lance — Skewer':'Glaive of the Eclipse — Sweeping Arc';
+   const optionId=await window.ascGameChoice.choose({title,message:data.prompt,
     options:choices,cancelLabel:decline.label,signal:controller.signal});
    answer={optionId:optionId??decline.id};
   }
