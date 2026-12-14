@@ -1965,16 +1965,16 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction,energyShield=false}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction,energyShield=false,paidSoloWard=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
  const heroData=JSON.parse(index.match(/^const HERO_RUNTIME_DATA=(.*);$/m)[1]);
  const equipment=JSON.parse(index.match(/^const WORKBOOK_DATABASE=(.*);$/m)[1]).Equipment;
  const math=Object.create(Math);math.random=()=>ballistas?0:0.5;
- const prompts=[],log=[],options=()=>({});
+ const prompts=[],log=[],legacyEnergyShield=[],options=()=>({});
  const enemy=attackerId?W.find(game,attackerId,false)?.en:one(game);
- if(enemy&&!legacyRoute&&!objectiveEffect)W.activationStart(game,enemy);
+ if(enemy&&!legacyRoute&&!objectiveEffect&&!paidSoloWard)W.activationStart(game,enemy);
  const box={g:game,W,S,B:W.B,Math:math,copy,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
   distance:(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2),G:()=>game,context:enemy=>W.context(game,enemy,options()),
   findE(enemy){const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);return {x,y,t:game.tiles[found.key],en:enemy};},
@@ -2103,9 +2103,36 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
     closeGuardAttackArmor1061:box.closeGuardAttackArmor1061,settleCloseGuardAttack1061:box.settleCloseGuardAttack1061},
   });
   vm.runInContext(take(campaign,'async function c56ImmediateActivation(', 'function c56ObjectiveDestroyed('),ctx);
-  await box.c56ImmediateActivation(enemy,scriptedLabel);
+  if(paidSoloWard){
+   const parity=fs.readFileSync(path.join(root,'hero-card-parity-33611.js'),'utf8'),paidJobs=[];
+   const enemyId=en=>W.enemyId(en);
+   const quest=game.campaign.c56Quest;
+   Object.assign(box,{
+    C56_CFG:{Q066:{boss:'E120'}},C56_PAID_QUESTS:{},C56_SHARED_QUESTS:{},qid:()=>game.campaign.currentQuest,qs:()=>quest,
+    controlledHero:()=>paidSoloWard,heroActionCount:hero=>S.body(game,hero).actions,
+    spendHeroActions:(hero,amount)=>{S.body(game,hero).actions-=amount;},
+    tile:loc=>Object.values(game.tiles).find(row=>row.id===loc),enemyId,dist:()=>0,display:hero=>hero,
+    currentEnemySource:()=>enemy,pos:hero=>S.position(game,hero),st:hero=>S.body(game,hero),
+    isPartyHero:hero=>game.partyHeroes.includes(hero),
+    sameLoc:(first,second)=>W.key(S.position(game,first))===W.key(S.position(game,second)),
+    confirm(message){legacyEnergyShield.push(message);return false;},
+    spendReaction(_hero,cardId){legacyEnergyShield.push(cardId);return false;},
+    c56UnlockGate(){},check(){},setTimeout(callback){paidJobs.push(Promise.resolve().then(callback));},
+   });
+   vm.runInContext(take(runtime,'async function scriptedAldricDefense1061(', 'function recordBastionDragonfire1061('),ctx);
+   Object.assign(box.ascEnemyRuntime1074,{energyShieldAttack1061:box.energyShieldAttack1061,
+    scriptedAldricDefense1061:box.scriptedAldricDefense1061});
+   vm.runInContext(take(campaign,'function living(', '\n')+take(campaign,'function spend(', '\n')+
+    take(campaign,'function completeCount(', '\n')+take(campaign,'function objectiveAt(', '\n')+
+    take(campaign,'function c56ObjectiveDestroyed(', 'function c56FinalSetup(')+
+    take(campaign,'function action(', 'function transformTick('),ctx);
+   vm.runInContext(take(parity,' // Any-damage protection/lethal windows,', ' // Effects that used to subtract HP'),ctx);
+   box.action();
+   assert.equal(paidJobs.length,1);
+   await paidJobs[0];
+  }else await box.c56ImmediateActivation(enemy,scriptedLabel);
  }else await box.resolveAttack(enemy,box.heroTarget(target),{ability:'E001.BasicAttack'});
- return {log,prompts};
+ return {log,prompts,legacyEnergyShield};
 }
 
 for(const harmful of [false,true])test(`EQ069 Soul Shield prevents ${harmful?3:2} damage and saves its physical Spell in the room phase`,async t=>{
@@ -31107,5 +31134,241 @@ test('H010-017 Energy Shield hosted ordinary Goblin Attack lets Mira alone preve
  const after=(await b.canonical()).data.game;
  assert.equal(S.body(after,'Aldric').hp,before);
  assert.deepEqual(S.body(after,'Mira').discard,[energyShieldCard]);
+ assert.equal(after[rule.proofField],undefined);
+});
+
+for(const {target,accept,barrier} of [
+ {target:'Rowan',accept:true},{target:'Rowan',accept:false},{target:'Aldric',accept:true},
+ {target:'Rowan',accept:true,barrier:true},
+])test(`H010-017 solo Q066 paid final Mirror Ward ${barrier?'passes a fully blocked hit':accept?'accepts':'declines'} for ${target}`,async t=>{
+ const hero='Mira',victim='Rowan',hall='0,2',palace='0,1',ward='L224#0';
+ const card={...energyShieldCard,uid:'solo-q066-energy-shield-held'};
+ const game=fixture('E120',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q066',activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},[ward]:{loc:'L224',hp:1,max:2},
+   }}});
+  const [start,throne,mirror]=Object.values(g.tiles);
+  g.tiles={'0,0':{...start,id:'L219',edges:{S:1},enemies:[]},
+   [palace]:{...throne,id:'L223',terrain:'Ruins',edges:{N:1,S:1},revealed:true,enemies:[enemy]},
+   [hall]:{...mirror,id:'L224',terrain:'Ruins',edges:{N:1},revealed:true,enemies:[]}};
+  g.partyHeroes=target==='Aldric'?[victim,hero,'Aldric']:[victim,hero];g.activeHero=victim;
+  g.heroRuntimeStates={
+   [victim]:{hp:20,maxHp:20,x:0,y:2,actions:1,hand:[],discard:[],deck:[],
+    conditions:barrier?[{name:'Barrier',remaining:2}]:[],...(barrier?{locationArmorBuff:8,locationArmorBuffExpiresRound:3}:{})},
+   [hero]:{hp:22,maxHp:22,x:0,y:2,actions:1,conditions:[],hand:[card],deck:[],discard:[]},
+  };
+  g.hero={x:0,y:2};g.hp=19;
+  g.equipped.Aldric={Armor:'EQ093',Shield:'EQ079',Accessory:[]};
+  g.equipped[victim]={Accessory:[]};g.inventory[victim]=[];
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+ }});
+ const before=S.body(game,target).hp;
+ const observed=await resolvePrintedDodgeAttack(game,{target,steps:1,energyShield:true,applyStatusDamage:true,
+  scriptedLabel:'Q066 final Mirror Ward',paidSoloWard:victim,accept});
+ assert.equal(game.campaign.c56Quest.objectives[ward].hp,0);
+ assert.equal(S.body(game,victim).actions,0);
+ const vizier=one(game),measured=observed.log.find(line=>line.startsWith('Q066 final Mirror Ward:'));
+ assert.equal(W.find(game,vizier,false).key,palace);
+ assert.equal(vizier.activatedRound,game.round);
+ assert.ok(measured,observed.log.join('\n'));
+ const numbers=measured.match(/rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage/);
+ assert.ok(numbers,measured);
+ const [die,strike,armor,applied]=numbers.slice(1).map(Number),incoming=Math.max(1,die+strike-armor);
+ const expected=barrier?0:Math.max(0,incoming-(accept?2:0));
+ assert.equal(applied,expected);
+ assert.equal(S.body(game,target).hp,before-expected);
+ assert.deepEqual(observed.prompts.map(prompt=>prompt.title),barrier?[]:['Energy Shield']);
+ assert.deepEqual(observed.legacyEnergyShield,[]);
+ const mira=S.body(game,hero),spent=accept&&!barrier;
+ assert.equal(mira.actions,spent?0:1);
+ assert.deepEqual(mira.hand,spent?[]:[card]);assert.deepEqual(mira.discard,spent?[card]:[]);
+ assert.equal(require('../public/energy-shield-1061.js').namedDamageHandled(game,target),false);
+ t.diagnostic(`Paid Ward leaves E120 in Palace of Noon. Incoming ${incoming}; applied ${applied}; Mira's saved Action used ${spent}.`);
+});
+
+test('H010-017 Energy Shield hosted Q066 paid final Mirror Ward grants its one Vizier Attack and protects Rowan across one connection',async t=>{
+ const rule=require('../public/energy-shield-1061.js');
+ const hero='Mira',victim='Rowan',hall='0,2',palace='0,1',wardId='L224#0',name='Q066-ENERGY-SHIELD-PAID-WARD',roomFile=path.join(dir,name+'.json');
+ const card={...energyShieldCard,uid:'mira-q066-energy-shield-held'};
+ const seeded=fixture('E120',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q066',activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true}},
+    objectives:{'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},[wardId]:{loc:'L224',hp:1,max:2}}}});
+  const [start,throne,mirror]=Object.values(g.tiles);
+  g.tiles={'0,0':{...start,id:'L219',edges:{S:1},enemies:[]},
+   [palace]:{...throne,id:'L223',terrain:'Ruins',edges:{N:1,S:1},revealed:true,enemies:[enemy]},
+   [hall]:{...mirror,id:'L224',terrain:'Ruins',edges:{N:1},revealed:true,enemies:[]}};
+  g.partyHeroes=[victim,hero];g.activeHero=victim;
+  g.heroRuntimeStates={
+   [victim]:{hp:20,maxHp:20,x:0,y:2,actions:1,conditions:[],hand:[],deck:[],discard:[]},
+   [hero]:{hp:22,maxHp:22,x:0,y:2,actions:1,conditions:[],hand:[card],deck:[],discard:[]},
+  };
+  g.equipped[victim]={Accessory:[]};g.inventory[victim]=[];
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:victim,started:{[victim]:true,[hero]:true},actions:{[victim]:1,[hero]:1}};
+ }});
+ fs.writeFileSync(roomFile,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const worker=await connect(name,victim),owner=await connect(name,hero);
+ for(const player of [worker,owner])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const started=worker.messages.length;
+ const paid=await worker.rpc('MECHANICS_COMMAND','Q066_FINAL_MIRROR_WARD_1074',{id:'mira-shield-final-ward-paid',tileKey:hall,wardId});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.attackTileKey,paid.data.result.beforeHp,paid.data.result.afterHp],[1,palace,1,0]);
+ const announcement=await worker.wait(started,message=>message.type==='ENEMY_ACTIVATION_PENDING1074');
+ const enemyId=announcement.data.enemyId;
+ const job=(await worker.wait(worker.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  message=>message.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),game=state.game,vizier=W.find(game,enemyId,false).en;
+ const hitId=`${W.phaseToken(game)}:${W.uid(game,vizier)}:${Number(vizier.enemyState1074?.activationSerial||0)+1}/1`;
+ assert.equal(W.B.chooseTarget(W.context(game,vizier)).id,victim);
+ assert.equal(S.body(game,victim).actions,0);
+ assert.equal(S.body(game,hero).actions,1);
+ assert.equal(job.effect.key,palace);
+ let proof;
+ await resolvePrintedDodgeAttack(game,{target:victim,attackerId:enemyId,objectiveEffect:job.effect,energyShield:true,applyStatusDamage:true,
+  async requestChoice(holder,_phase,field,request){
+   assert.equal(holder,hero);assert.equal(field,'energyShield1061');assert.equal(request.hitId,hitId);
+   assert.deepEqual([request.target,request.location,request.enemyKey],[victim,hall,palace]);
+   const id='MIRA-ENERGY-SHIELD-Q066-WARD',ownerAt=owner.messages.length,workerAt=worker.send('ENEMY_CHOICE_REQUEST1074',{
+    id,phaseTxnId:job.token,targetId:hero,sourceUid:enemyId,sourceHash1074:C.source.sha256,[field]:request,
+   });
+   const result=message=>message.data?.id===id&&/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(message.type);
+   const offered=await owner.wait(ownerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+   assert.equal(offered.data.responderRole,hero);
+   assert.equal(offered.data.options[0].label,'Play Energy Shield (1 Action)');
+   const response={id,optionId:'shield'};
+   assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result)).type,'ENEMY_CHOICE_REJECTED1074');
+   owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+   const answer=await worker.wait(workerAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===id);
+   proof=answer.data.energyShield1061;
+   return answer.data;
+  },
+ });
+ assert.ok(proof.damage>2);assert.equal(proof.remaining,proof.damage-2);
+ t.diagnostic(`Paid Mirror Ward, fixed Vizier location, incoming ${proof.damage}, remaining ${proof.remaining}, exact card ${proof.cardUid}.`);
+ assert.equal(S.body(game,victim).hp,20-proof.remaining);
+ assert.equal(S.body(game,hero).actions,0);
+ assert.deepEqual(S.body(game,hero).discard,[card]);
+ assert.equal(W.find(game,enemyId,false).key,palace);
+ assert.equal(vizier.activatedRound,game.round);
+ const commit=()=>worker.wait(worker.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,
+  sourceHash1074:C.source.sha256,state}),message=>/^ENEMY_ACTIVATION_(ACK|REJECTED)1074$/.test(message.type));
+ S.body(game,hero).actions=1;
+ assert.match((await commit()).data.reason,/pay the approved Energy Shield Actions/);
+ S.body(game,hero).actions=0;
+ fs.mkdirSync(roomFile+'.tmp');
+ try{assert.match((await commit()).data.reason,/Energy Shield could not be saved/);}
+ finally{fs.rmdirSync(roomFile+'.tmp');}
+ const beforeRetry=(await owner.canonical()).data.game;
+ assert.equal(S.body(beforeRetry,victim).hp,20);
+ assert.deepEqual(S.body(beforeRetry,hero).hand,[card]);
+ assert.equal(beforeRetry.campaign.c56Quest.objectives[wardId].hp,0);
+ const committed=await commit();
+ assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
+ const after=(await owner.canonical()).data.game;
+ assert.deepEqual(S.body(after,hero).discard,[card]);
+ assert.equal(S.body(after,hero).actions,0);
+ assert.equal(S.body(after,victim).hp,20-proof.remaining);
+ assert.equal(after.campaign.c56Quest.objectives[wardId].hp,0);
+ assert.equal(W.find(after,enemyId,false).key,palace);
+});
+
+for(const mode of ['accept','decline','inspired','barrier','distant','no-actions','solo-accept'])test(
+ `H010-017 Energy Shield E097 ordinary Drowning Toll ${mode}`,async t=>{
+ const vm=require('node:vm'),rule=require('../public/energy-shield-1061.js'),sword=require('../public/knights-longsword-1061.js');
+ const card={...energyShieldCard,uid:'mira-drowning-toll-physical-shield'},victim='Aldric',hero='Mira',solo=mode==='solo-accept';
+ const {a,b,name}=await room('E097',{owner:victim,peer:hero,enemy:{encounterToken:'energy-shield-drowning-toll'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
+  g.partyHeroes=[victim,hero];g.activeHero=victim;g.hp=5;
+  g.conditions=mode==='inspired'?['Inspired']:mode==='barrier'?[{name:'Barrier',remaining:2}]:[];
+  g.tiles['0,0'].id='L176';g.activeEncounter320={token:'energy-shield-drowning-toll',id:'EN001'};
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:10,x:mode==='distant'?1:0,y:0,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const actions=mode==='no-actions'?0:1;
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:actions-3})).type,'TURN_COMMAND_ACK');
+ if(actions)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,hero),enemy=one(game),before=game.hp;
+ game.phase='World Phase';
+ let approval,requests=0;
+ const source=require('node:fs').readFileSync(path.resolve(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+ const take=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)+start.length));
+ const named=[{id:'shield',label:'Play Energy Shield (1 Action)'},{id:'decline',label:'Decline Reaction'}];
+ const ask=(id,request)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,energyShield1061:request});
+ const reply=id=>message=>message.data?.id===id&&message.type==='ENEMY_CHOICE_RESULT1074';
+ const box={W,S,G:()=>game,copy,handles:()=>true,ensure(){},openActivations:new WeakSet(),enemyTurns:[],
+  enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),equipmentPhaseId:()=>solo?undefined:job.phaseTxnId,
+  boundObjectiveRoom:()=>!solo,online:()=>!solo,heroCurrentHp:h=>S.body(game,h).hp,heroDisplayName:h=>h,log(){},
+  options:overrides=>overrides,elaraProtection:()=>new Map(),aegisEffectOptions:()=>({filterEffects:(_enemy,effects)=>effects}),
+  async namedHoldTheLine1061(){return null;},async phaseShiftTollDamage1061(_g,_en,_toll,effect){return effect;},
+  async soulShieldTollDamage1061(_g,_en,_toll,effect){return effect;},async boneProtectionToll1071(_g,_en,_toll,effect){return effect;},
+  async lastCitadelReaction1061(){},async drain(){},finishAegisGroups(){},
+  window:{ascEnergyShield1061:rule,ascKnightsLongsword1061:sword},
+  async confirmEnemyReaction1074(title,message,label){
+   assert.equal(solo,true);requests++;
+   assert.deepEqual([title,label],['Energy Shield','Play Energy Shield (1 Action)']);
+   assert.match(message,/^Aldric would suffer damage from .*Bell-Keeper/);
+   return true;
+  },
+  async roomEquipmentDamage(owner,phase,field,request){
+   assert.equal(solo,false);
+   requests++;
+   assert.deepEqual([owner,phase,field],[hero,job.phaseTxnId,'energyShield1061']);
+   assert.deepEqual([request.target,request.location,request.damage,request.directEffect.ability],[victim,'0,0',1,'E097.DrowningToll']);
+   assert.equal(request.hitId,sword.directHitId(request.directEffect));
+   for(const [id,fields] of [['wrong-copy',{cardUid:'different'}],['wrong-damage',{damage:2}],
+    ['wrong-source',{directEffect:{...request.directEffect,sourceUid:'different'}}]]){
+    assert.equal((await a.wait(ask(id,{...request,...fields}),reply(id))).data.optionId,'decline');
+   }
+   const id='MIRA-ENERGY-SHIELD-AUTHENTIC-TOLL',ownerAt=b.messages.length,workerAt=ask(id,request);
+   const offer=(await b.wait(ownerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id)).data;
+   assert.equal(offer.responderRole,hero);assert.equal(offer.fallback,false);assert.deepEqual(offer.options,named);
+   const response={id,optionId:mode==='accept'?'shield':'decline'};
+   assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),
+    message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+   b.send('ENEMY_CHOICE_RESPONSE1074',response);
+   approval=(await a.wait(workerAt,reply(id))).data;
+   return approval;
+  },
+ };
+ vm.runInContext(take('async function energyShieldTollDamage1061(', 'async function soulShieldAttack1061(')+
+  take('async function begin(', 'async function finish('),vm.createContext(box));
+ await box.begin(enemy);
+ const eligible=solo||mode==='accept'||mode==='decline',spent=solo||mode==='accept';
+ assert.equal(requests,Number(eligible));
+ if(eligible&&!solo)assert.equal(approval.answeredBy,hero);
+ if(spent&&!solo)assert.deepEqual(approval.energyShield1061,{target:victim,location:'0,0',cardUid:card.uid,cost:1,damage:1,remaining:0,
+  enemyId:enemy.roomEnemyId3301,hitId:sword.directHitId({sourceUid:W.uid(game,enemy),activationToken:enemy.enemyState1074.activationToken,
+   ability:'E097.DrowningToll',round:game.round,targetId:victim}),directAbility:'E097.DrowningToll'});
+ else assert.equal(approval?.energyShield1061,undefined);
+ const lost=Number(!spent&&!['inspired','barrier'].includes(mode));
+ assert.equal(game.hp,before-lost);
+ assert.equal(unit.actions,actions-Number(spent));
+ assert.deepEqual(unit.hand,spent?[]:[card]);assert.deepEqual(unit.discard,spent?[card]:[]);
+ if(mode==='inspired')assert.equal(S.has(S.body(game,victim),'Inspired'),false);
+ if(mode==='barrier')assert.deepEqual(S.body(game,victim).conditions,[{name:'Barrier',remaining:1}]);
+ assert.ok(game.tiles['0,0'].enemies.some(enemy=>W.enemyId(enemy)==='E096'));
+ t.diagnostic(`Drowning Toll: Health ${before}→${game.hp}, ${requests} Energy Shield request, physical copy spent ${spent}.`);
+ if(solo)return;
+ const fromRound=game.round;
+ Object.assign(game,{round:fromRound+1,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound,state}),
+  message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ if(spent){
+  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+  try{assert.match((await commit()).data.reason,/Energy Shield could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  assert.deepEqual(S.body((await b.canonical()).data.game,hero).hand,[card]);
+ }
+ const settled=await commit();assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.hp,before-lost);
+ assert.deepEqual(S.body(after,hero).discard,spent?[card]:[]);
  assert.equal(after[rule.proofField],undefined);
 });

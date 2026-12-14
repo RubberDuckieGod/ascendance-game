@@ -27,6 +27,16 @@
   (unit.discard??=[]).push(unit.hand.splice(index,1)[0]);
   return expected;
  }
- const api={hero,cardId,ability,cost,proofField,offer,play};
+ // Legacy damage wrappers do not consistently carry their options argument.
+ // Suppress only Mira's old prompt during this synchronous, already handled hit.
+ const namedDamage=new WeakMap();
+ function withNamedDamage(game,target,apply){
+  const previous=namedDamage.get(game);
+  namedDamage.set(game,target);
+  try{return apply()}
+  finally{if(previous===undefined)namedDamage.delete(game);else namedDamage.set(game,previous)}
+ }
+ const namedDamageHandled=(game,target)=>namedDamage.get(game)===target;
+ const api={hero,cardId,ability,cost,proofField,offer,play,withNamedDamage,namedDamageHandled};
  if(node)module.exports=api;else root.ascEnergyShield1061=api;
 })(globalThis);

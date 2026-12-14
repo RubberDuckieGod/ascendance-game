@@ -4,6 +4,7 @@ const {isDeepStrictEqual}=require('node:util');
 const rule=require('../public/energy-shield-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const {attackWitness}=require('./dodge-roll-1061.js');
+const {verifyTollDamage}=require('./phase-shift-1061.js');
 
 function offer(game,request,{immediateEnemy,redirect,spent=0}={}){
  const {target,damage,roll,cardUid,enemyId,hitId}=request;
@@ -21,6 +22,19 @@ function offer(game,request,{immediateEnemy,redirect,spent=0}={}){
  if(damage>maximum||!S.heroDamage(trial,target,damage,{isAttack:true,rangedAttack:ranged,meleeAttack:!ranged,
    damageType:W.enemyAttackDamageType1061(enemy,attacks[0]),armorSuppressed:W.heroEffects(trial,target,'suppressDefense').length>0}))return null;
  return {...reaction,enemyId,hitId};
+}
+
+function offerToll(game,request,{spent=0,redirect,redirectCost=0,aegis=false,withRules=(_,apply)=>apply()}={}){
+ const {directEffect,target,cardUid,damage,location}=request,S=W.S;
+ if(game.campaign?.currentQuest!=='Q051'||directEffect?.ability!=='E097.DrowningToll'||
+    directEffect.type!=='damage'||directEffect.unavoidable||!W.party(game).includes(target))return null;
+ const heroHp=S.body(game,target)?.hp;
+ const toll=verifyTollDamage(game,{...request,heroHp},{hero:target,redirect,redirectCost,aegis,useAuthoredTarget:true});
+ if(!toll||toll.damage!==damage)return null;
+ const reaction=rule.offer(toll.trial,target,damage,cardUid,{spent});
+ if(!reaction||reaction.location!==location||
+    !withRules(toll.trial,()=>S.heroDamage(toll.trial,target,damage,toll.damageOptions)))return null;
+ return {...reaction,...toll.receipt};
 }
 
 function validate(job,before,next,{immediate=false}={}){
@@ -43,4 +57,4 @@ function validate(job,before,next,{immediate=false}={}){
  delete next[rule.proofField];
  return null;
 }
-module.exports={offer,validate};
+module.exports={offer,offerToll,validate};
