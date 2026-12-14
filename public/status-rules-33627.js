@@ -304,7 +304,14 @@ function recoveryAmount(unit,amount,options={}){
  if(has(unit,'Scorched')){value=Math.max(0,value-1);remove(unit,'Scorched')}
  const scope=recoveryScopes.get(unit);if(has(unit,'Withered'))value=Math.min(value,scope?.remaining??1);
  value=Math.min(value,capacity);if(value&&recoveryInterceptor1074)value=Math.max(0,Math.min(value,Number(recoveryInterceptor1074(unit,value,options))||0));
- if(!options.outsideQuest)value=eclipseRecovery(options.game,options.hero,value,options.log);
+ if(!options.outsideQuest){
+  const {game,hero}=options;
+  if(value&&hero&&game?.beastEncounterRewards1061){
+   const encounters=typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
+   value=encounters?.fungalBloomRecovery?.(game,hero,value)??value;
+  }
+  value=eclipseRecovery(game,hero,value,options.log);
+ }
  if(scope&&has(unit,'Withered'))scope.remaining-=value;return value;
 }
 function additionalActions(unit,amount){

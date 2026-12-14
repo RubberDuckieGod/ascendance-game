@@ -172,6 +172,7 @@ const regionalEncounterTerrain={
  EN062:['forest','ancient forest'],
  EN064:['river','grove','spirit'],
  EN065:['spirit','grove','ancient forest'],
+ EN066:['fungal','forest'],
  EN072:['forest','grove','river'],
  EN074:['spirit','grove'],
  EN075:['hollow','root','ancient forest'],
@@ -189,6 +190,11 @@ const regionalEncounterTerrain={
  EN104:['solar','desert'],
 };
 const regionalTerrainEncounter=id=>Object.hasOwn(regionalEncounterTerrain,id);
+// Legacy Chapter I saves can omit Location traits. Keep the printed Outdoor IDs.
+const stonebrookOutdoor=new Set([
+ 'L001','L002','L003','L004','L005','L006','L007','L008','L009','L010','L011','L012','L013','L014','L016','L017',
+ 'L019','L020','L022','L024','L036','L037','L038','L039','L040','L041','L043','L044','L045','L046','L047','L049','L050',
+]);
 const arrowsTerrain=['crypt','ruins','buried city'];
 const stirringDeadTerrain=['underground','crypt','catacomb','ancient','buried city'];
 const encounterTerrain=location=>[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
@@ -205,6 +211,7 @@ function eligibleEncounterIndex(deck,location,source){
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
   if(card.id==='EN001'&&['Travel','First Visit','Encounter'].includes(source))return ['road','forest','plains'].includes(printedTerrain);
+  if(card.id==='EN003')return terrain.includes('outdoor')||stonebrookOutdoor.has(location?.id);
   if(card.id==='EN016')return terrain.includes('outdoor');
   if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
   if(card.id==='EN036')return terrain.includes('underground')||terrain.includes('sewer');

@@ -1890,6 +1890,89 @@ for(const [severity,hosted] of [[2,false],[7,true]]){
  });
 }
 
+const scoutPatrolTerrainRows=[
+ {site:'L012',siteName:'Cave Entrance',encounter:'EN003',encounterName:'Scout Patrol',stock:['omen-stock-EN012']},
+ {site:'L026',siteName:'Crystal Cavern',encounter:'EN012',encounterName:'Spider Webs',stock:['paid-omen-target']},
+];
+
+function scoutPatrolTerrainView(game=g){
+ const tile=game.tiles['1,0'];
+ return {quest:game.campaign.currentQuest,event:game.campaign.activeEvent,position:ascEnemyWorld1074.key(game.hero),
+  actions:game.actions,gold:game.gold,tile:tile.id,terrain:tile.terrain,traits:tile.traits,
+  stock:game.encDeck.map(card=>card.uid),discard:game.encDiscard.map(card=>card.uid)};
+}
+
+for(const sample of scoutPatrolTerrainRows)for(const hosted of [false,true]){
+ gameTest(`EN003 ${hosted?'hosted':'solo'} paid Q009 First Visit at ${sample.siteName} draws ${sample.encounterName}`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='PAIDSCOUTTERRAIN'+Date.now()+Math.floor(Math.random()*100000);
+  const file=path.join(server.dir,room+'.json'),errors=[],frames=[];
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{
+    const packet=JSON.parse(String(payload));
+    if(packet.type==='HERO_COMMAND'||packet.type==='EXPLORATION_COMMAND')frames.push(packet);
+   }catch{}
+  }));
+  const view=page=>page.evaluate(scoutPatrolTerrainView),save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  async function pending(){
+   const p=hosted?save().explorationAuthority3305.pendingByHero.Aldric:await actor.evaluate(()=>pEnc);
+   return p?.card?{id:p.card.id,uid:p.card.uid,reward:p.card.reward,source:p.source,severityMode:p.severityMode,
+    severity:p.severity,baseRoll:p.baseRoll}:null;
+  }
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const row={id:'EN003',quest:'Q009',event:'WE003',origin:'L018',site:sample.site,remaining:['EN012'],earlier:'EN020'};
+   const original=await actor.evaluate(prepareOmenTravel,{row,hosted});
+   const route=await actor.evaluate(()=>{
+    const from=g.tiles['0,0'],to=g.tiles['1,0'];
+    return {from:from.id,to:to.id,east:from.edges.E,west:to.edges.W,
+     legal:from.can.includes(to.terrain)&&to.can.includes(from.terrain)};
+   });
+   expect(route).toMatchObject({from:'L018',to:sample.site,east:1,west:1,legal:true});
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state:original}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   const before=await view(actor);
+   expect(before).toMatchObject({quest:'Q009',event:'WE003',position:'0,0',actions:3,tile:sample.site,terrain:'Cave',
+    stock:['paid-omen-target','omen-stock-EN012'],discard:['omen-prior-discard']});
+   expect(before.traits.includes('Outdoor')).toBe(sample.site==='L012');
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   const arrival=actor.locator('dialog#firstVisitDialog1061[open]');
+   if(await arrival.isVisible()){
+    await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+    await expect(arrival).toBeHidden();
+   }
+   await expect(actor.locator('#encName')).toHaveText(sample.encounterName);
+   const expected={...before,position:'1,0',actions:2,stock:sample.stock};
+   for(const page of pages)await expect.poll(()=>view(page)).toEqual(expected);
+   const draw=await pending();
+   expect(draw).toMatchObject({id:sample.encounter,uid:sample.site==='L012'?'paid-omen-target':'omen-stock-EN012',source:'First Visit'});
+   if(hosted)expect(draw).toMatchObject({severityMode:'rolled'});
+   if(sample.site==='L012')expect(draw.reward).toContain('After defeating every Scout from this encounter');
+   if(hosted){
+    const move=frames.findIndex(message=>message.type==='HERO_COMMAND'&&message.data.changes?.some(
+     change=>change.hero==='Aldric'&&change.to?.x===1&&change.to?.y===0));
+    const openVisit=frames.findIndex(message=>message.type==='EXPLORATION_COMMAND'&&message.data.op==='ENCOUNTER_DRAW'&&message.data.source==='First Visit');
+    expect(move).toBeGreaterThanOrEqual(0);expect(openVisit).toBeGreaterThan(move);
+    expect(await actor.evaluate(scoutPatrolTerrainView,save().game)).toEqual(expected);
+    await open(peer,server);await join(peer,room,'Lyra');
+   }else{
+    await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   }
+   for(const page of pages)await expect.poll(()=>view(page)).toEqual(expected);
+   const restored=await pending();
+   expect(restored).toEqual(draw);
+   expect(errors).toEqual([]);
+   await info.attach('en003-paid-q009-outdoor-terrain',{contentType:'application/json',body:JSON.stringify({
+    hosted,route,before,draw,after:await view(actor),restored,
+   })});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
 function prepareSickenedGroveExplore(hosted){
  init('Q037',['Aldric','Lyra']);lobbyClose();
  const authored=id=>{
@@ -1992,5 +2075,129 @@ for(const hosted of [false,true])gameTest(`Q037 paid Explore places both Critica
    expect(errors).toEqual([]);
    await info.attach('q037-paid-explore-critical-grove',{contentType:'application/json',body:JSON.stringify({hosted,before,pending,
     placed,persisted,frames,restored:await read(peer||actor)})});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+
+function fungalBloomNativeView(game=g){
+ const row=Object.values(game.beastEncounterRewards1061||{}).find(item=>item.cardId==='EN066');
+ return {position:ascEnemyWorld1074.key(game.hero),round:game.round,actions:game.actions,health:game.hp,gold:game.gold,
+  highGroup:!!game.campaign.c34Quest?.flags?.highGroupApplied,location:game.tiles['1,0'].id,
+  potions:game.inventory.Aldric.filter(item=>item.id==='LT002').reduce((total,item)=>total+item.qty,0),
+  discardedPotions:(game.lootDiscard||[]).filter(id=>id==='LT002').length,loot:game.lootDeck,
+  foes:ascEnemyWorld1074.all(game,false).map(({key,en})=>({key,id:enemyId322(en),hp:en.hp,max:en.max,uid:en.roomEnemyId3301})),
+  stock:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),
+  encounter:row?{tile:row.tileKey,stage:row.stage,copy:row.card?.uid??null,enemyIds:row.enemyIds,
+   defeatedIds:row.defeatedIds,reward:row.reward??null}:null};
+}
+for(const hosted of [false,true])gameTest(`EN066 paid Fungal Hollow First Visit ${hosted?'hosted victory Gold and rejoin':'solo recovery penalty and reload'}`,
+ async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='NATIVEFUNGAL'+Date.now()+Math.floor(Math.random()*100000),errors=[];
+  const file=path.join(server.dir,room+'.json'),name='Fungal Bloom',blight=hosted?5:7,severity=hosted?2:4;
+  const row={id:'EN066',quest:'Q038',event:'WE013',origin:'L136',site:'L137',remaining:['EN061'],earlier:'EN064'};
+  const read=page=>page.evaluate(fungalBloomNativeView);
+  const reward=actor.locator('#beastEncounterReward1061');
+  const dismiss=async()=>{
+   const dialog=actor.locator('dialog#firstVisitDialog1061[open]');
+   if(!await dialog.isVisible())return false;
+   await dialog.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(dialog).toBeHidden();
+   return true;
+  };
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   await actor.evaluate(prepareOmenTravel,{row,severity,hosted});
+   const state=await actor.evaluate(({blight,hosted})=>{
+    g.campaign.c4Blight=blight;
+    delete g.campaign.c34Quest.flags.highGroupApplied;
+    Object.assign(g,{gold:37,hp:3,lootDeck:['LT057','LT001','LT002','LT002'],lootDiscard:[],heroHand:[],heroDiscard:[]});
+    if(hosted){
+     const stock=Object.values(g.equipmentDecks).find(deck=>deck.includes('EQ008'));
+     if(!stock)throw Error('Missing the physical Dragonsteel Longsword.');
+     stock.splice(stock.indexOf('EQ008'),1);
+     addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+     g.equipped.Aldric.Weapon='EQ008';
+    }else{
+     g.inventory.Aldric=g.inventory.Aldric.filter(item=>item.id!=='LT002');
+     g.lootDeck=ascMasterworksDowntime1061.takeLootCopies(g.lootDeck,'LT002',2);
+     addInventoryItem('Aldric','LT002','loot',2);
+    }
+    render();return serializableGameState();
+   },{blight,hosted});
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   await dismiss();
+   const before=await read(actor);
+   expect(before).toMatchObject({position:'0,0',location:'L137',actions:3,health:3,gold:37,highGroup:false,foes:[],
+    stock:['paid-omen-target','omen-stock-EN061'],spent:['omen-prior-discard']});
+   if(!hosted)expect(before.potions).toBe(2);
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText(name);
+   await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+   await expect.poll(()=>read(actor)).toMatchObject({position:'1,0',actions:2,stock:['omen-stock-EN061']});
+   await resolve(actor);
+   const enemy=hosted?{id:'E069',hp:9,max:9}:{id:'E079',hp:17,max:17};
+   for(const page of pages)await expect.poll(()=>read(page)).toMatchObject({position:'1,0',actions:2,health:3,gold:37,
+    highGroup:!hosted,stock:['omen-stock-EN061'],spent:before.spent,
+    foes:[{key:'1,0',...enemy,uid:expect.any(String)}],
+    encounter:{tile:'1,0',stage:'combat',copy:'paid-omen-target',defeatedIds:[],reward:null}});
+   const combat=await read(actor);
+   expect(combat.encounter.enemyIds).toEqual(combat.foes.map(enemy=>enemy.uid));
+   await expect(reward).toBeHidden();
+   if(!hosted){
+    await dismiss();
+    const uses=[];
+    for(let use=1;use<=2;use++){
+     const potion=await actor.evaluate(()=>{
+      const held=heroInventory('Aldric').find(item=>item.id==='LT002');
+      if(!held)throw Error('Expected a physical Healing Potion.');
+      const offer=ascMechanicsRules33621.healingPotionOptions1082(g,'Aldric',held.key);
+      if(offer.targets?.length!==1||offer.targets[0]!=='Aldric')throw Error('Expected only Aldric to be eligible.');
+      return useConsumable('Aldric',held.key);
+     });
+     expect(potion).toMatchObject({targetHero:'Aldric',heal:2,cost:1});
+     await expect.poll(()=>read(actor)).toMatchObject({round:combat.round,actions:2-use,health:3+2*use,potions:2-use,
+      discardedPotions:use,loot:before.loot,encounter:combat.encounter});
+     uses.push(await read(actor));
+    }
+    const saved=await actor.evaluate(()=>buildSaveFile('Fungal Bloom after two Healing Potions'));
+    expect(await actor.evaluate(fungalBloomNativeView,saved.state.game)).toEqual(uses.at(-1));
+    await open(actor,server);
+    await actor.evaluate(save=>{lobbySetMultiplayerControls('local','LOCAL-FUNGAL','Aldric');applyLoadedSave(save);lobbyClose()},saved);
+    await expect.poll(()=>read(actor)).toEqual(uses.at(-1));
+    await info.attach('en066-paid-fungal-recovery-reload',{contentType:'application/json',
+     body:JSON.stringify({before,combat,uses,restored:await read(actor)})});
+   }else{
+    const paidAttack=async()=>{
+     const prior=await read(actor);
+     await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+     const strike=actor.getByRole('dialog',{name:/Dragonsteel Longsword/});
+     await expect.poll(async()=>await strike.isVisible()||(await read(actor)).actions===prior.actions-1).toBe(true);
+     if(await strike.isVisible())await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+     await expect.poll(async()=>((await read(actor)).foes[0]?.hp||0)<prior.foes[0].hp).toBe(true);
+    };
+    await paidAttack();
+    if((await read(actor)).foes.length)await paidAttack();
+    await expect.poll(async()=>await dismiss()||await reward.isVisible()).toBe(true);
+    await expect(reward).toContainText('Fungal Bloom reward');
+    await expect(reward.getByRole('button',{name:'Take one Fungal material',exact:true})).toBeDisabled();
+    await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+    const victory=await read(actor);
+    expect(victory.encounter).toMatchObject({stage:'ready',copy:'paid-omen-target',defeatedIds:combat.encounter.enemyIds});
+    await reward.getByRole('button',{name:'Gain 25 Gold',exact:true}).click();
+    const complete={gold:62,loot:before.loot,spent:[...before.spent,'paid-omen-target'],
+     encounter:{stage:'resolved',copy:null,reward:{choice:'gold',gold:25,lootIds:[]}}};
+    for(const page of pages)await expect.poll(()=>read(page)).toMatchObject(complete);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    expect(await actor.evaluate(fungalBloomNativeView,saved)).toMatchObject(complete);
+    await open(peer,server);await join(peer,room,'Lyra');await expect.poll(()=>read(peer)).toMatchObject(complete);
+    await info.attach('en066-paid-fungal-victory-rejoin',{contentType:'application/json',
+     body:JSON.stringify({before,combat,victory,restored:await read(peer)})});
+   }
+   expect(errors).toEqual([]);
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });

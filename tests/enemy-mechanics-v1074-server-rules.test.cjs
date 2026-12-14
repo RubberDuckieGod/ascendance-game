@@ -20210,6 +20210,127 @@ for(const choice of ['keep','bottom'])test(`EN003 Scout Patrol authenticates the
  assert.equal(require('../public/scout-patrol-1061.js').offer(saved,'Lyra'),null);
 });
 
+for(const [severity,companion] of [[5,'E001'],[7,'E011']])test(
+ `EN003 Severity ${severity} pays the stocked Map before the other Goblin falls`,{timeout:20000},async()=>{
+ const Patrol=require('../public/scout-patrol-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
+ const catalogue=require('../public/encounter-deck-rules-33624.js').catalog({campaign:{currentQuest:'Q003'}});
+ const card=id=>catalogue.find(row=>row.id===id);
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
+  g.equipped.Lyra.Weapon='EQ129';
+  g.encDeck=[{...card('EN003'),uid:'bound-patrol',fixedSeverity:severity},{...card('EN030'),uid:'inspected'},{...card('EN020'),uid:'next'}];
+  g.gold=100;
+  g.lootDeck=['LT066','LT076'];
+ }});
+ const savedFile=path.join(dir,name+'.json'),read=async(client=b)=>(await client.canonical()).data.game;
+ const paid=reply=>{assert.match(reply.type,/_ACK$/,reply.data.reason);return reply.data;};
+ const draw=paid(await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}})).result.pending;
+ assert.equal(draw.card.uid,'bound-patrol');assert.equal(draw.severity, severity);assert.equal(draw.severityMode,'fixed');
+ paid(await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:draw.encounterSerial33621}));
+ const before=await read(),enemies=before.tiles['0,0'].enemies;
+ assert.deepEqual(enemies.map(enemy=>enemy.enemyId),severity===5?['E004','E004','E001']:['E011','E004','E004']);
+ const scouts=enemies.filter(enemy=>enemy.enemyId==='E004'),other=enemies.find(enemy=>enemy.enemyId===companion);
+ const observe=game=>({gold:game.gold,loot:game.lootDeck,maps:game.inventory.Lyra.filter(item=>item.id==='LT076'),
+  other:game.tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===other.roomEnemyId3301)?.hp,
+  held:game.scoutPatrol1061.entries[String(draw.encounterSerial33621)].stage,
+  spent:game.encDiscard.map(entry=>entry.uid),actions:S.body(game,'Lyra').actions});
+ const payAttack=async(client,target)=>{
+  paid(await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'attack',combatPending33621:true}));
+  const current=await read();
+  const amount=Attack.preview(current,'Lyra',{key:'0,0'}).attackValue;
+  const {event,changes}=damagePacket(current,amount,{attackerKind:'hero',weaponAttack:true},target.roomEnemyId3301);
+  assert.equal(event.afterDamage>=target.hp,true);
+  return {changes,enemyEvents1074:[event]};
+ };
+ const waiting={gold:100,loot:['LT066','LT076'],maps:[],other:other.hp,held:'combat',spent:[],actions:3};
+ assert.deepEqual(observe(before),waiting);
+ paid(await a.rpc('COMBAT_COMMAND','',await payAttack(a,scouts[0])));
+ assert.deepEqual(observe(await read()),{...waiting,actions:2});
+ const lastScout={id:'last-bound-scout',...await payAttack(a,scouts[1])};
+ fs.mkdirSync(savedFile+'.tmp');
+ try{
+  assert.match((await a.rpc('COMBAT_COMMAND','',lastScout)).data.reason,/could not be saved/i);
+  assert.deepEqual(observe(await read()),{...waiting,actions:1});
+ }finally{fs.rmdirSync(savedFile+'.tmp');}
+ paid(await a.rpc('COMBAT_COMMAND','',lastScout));
+ assert.equal((await a.rpc('COMBAT_COMMAND','',lastScout)).data.duplicate,true);
+ const map={id:'LT076',kind:'loot',key:'loot:LT076',qty:1},granted={...waiting,loot:['LT066'],maps:[map],actions:1};
+ const mapCheckpoint=await read();
+ assert.deepEqual(observe(mapCheckpoint),granted);
+ assert.deepEqual(observe(JSON.parse(fs.readFileSync(savedFile,'utf8')).state.game),granted);
+ assert.equal(Patrol.offer(mapCheckpoint,'Lyra'),null);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(a.ws,'close');a.ws.terminate();await disconnected;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(observe(await read(resumed)),granted);
+ paid(await resumed.rpc('TURN_COMMAND','CLAIM_TURN'));
+ paid(await resumed.rpc('COMBAT_COMMAND','',await payAttack(resumed,other)));
+ const victorious=await read(),offer=Patrol.offer(victorious,'Lyra');
+ assert.equal(offer.top,'Quiet Road');
+ const final={...granted,other:undefined,gold:110,held:'choice',actions:0};
+ assert.deepEqual(observe(victorious),final);
+ paid(await resumed.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',{receipt:offer.id,expected:offer.expected,choice:'bottom'}));
+ const settled=await read();
+ assert.deepEqual(observe(settled),{...final,held:'resolved',spent:['bound-patrol']});
+ assert.deepEqual(settled.encDeck.map(entry=>entry.uid),['next','inspected']);
+});
+
+for(const [tileId,tileName,traits,addWeb,expected] of [
+ ['L012','Cave Entrance',['Outdoor','Cave Entrance'],false,'EN003'],
+ ['L026','Crystal Cavern',['Underground','Crystal Cavern'],false,null],
+ ['L026','Crystal Cavern',['Underground','Crystal Cavern'],true,'EN012'],
+])test(`EN003 Q009 First Visit ${tileName} ${addWeb?'preserves Patrol stock and draws Webs':expected?'admits the Outdoor Scout Patrol':'rejects an indoor Scout Patrol'}`,
+ {timeout:20000},async()=>{
+ const deck=require('../public/encounter-deck-rules-33624.js').catalog({campaign:{currentQuest:'Q009'}});
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
+  g.tiles['0,0']={id:tileId,name:tileName,terrain:'Cave',type:tileId==='L012'?'Cave Entrance':'Cavern',traits,
+   revealed:true,revealResolved:true,visited:false,enc:true,encounterLevel:tileId==='L012'?2:3,edges:{E:1},enemies:[]};
+  g.encDeck=[{...deck.find(card=>card.id==='EN003'),uid:'printed-patrol'}];
+  if(addWeb)g.encDeck.push({...deck.find(card=>card.id==='EN012'),uid:'printed-webs'});
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const view=game=>({actions:S.body(game,'Lyra').actions,stock:game.encDeck.map(card=>card.uid),
+  discard:game.encDiscard.map(card=>card.uid),visited:game.tiles['0,0'].visited,gold:game.gold});
+ const before=view(await read());
+ const draw=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0}});
+ const file=path.join(dir,name+'.json');
+ if(!expected){
+  const denied=await draw();
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(denied.data.reason,/No eligible Travel Encounter/);
+  assert.deepEqual(view(await read()),before);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),before);
+  return;
+ }
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await draw();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/i);
+  assert.deepEqual(view(await read()),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await draw();
+ assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+ const pending=accepted.data.result.pending;
+ assert.equal(pending.card.id,expected);
+ assert.equal(pending.card.uid,addWeb?'printed-webs':'printed-patrol');
+ assert.equal(pending.severityMode,'rolled');
+ assert.equal(pending.severity,pending.baseRoll);
+ const after={...before,stock:addWeb?['printed-patrol']:[]};
+ assert.deepEqual(view(await read()),after);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const restored=await resumed.canonical();
+ assert.deepEqual(restored.data.explorationAuthority3305.pendingByHero.Lyra.card,pending.card);
+ assert.deepEqual(view(restored.data.game),after);
+});
+
 for(const encounter of [{id:'EN003',name:'Scout Patrol'},{id:'EN026',name:"Chieftain's Scouts"}])test(
  `${encounter.id} ${encounter.name} saved escape leaves fixed Severity alone and modifies only the next rolled draw`,{timeout:20000},async()=>{
  const Patrol=require('../public/scout-patrol-1061.js'),Encounter=require('../public/encounter-effects-v1070.js');
