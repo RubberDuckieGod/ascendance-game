@@ -106,3 +106,67 @@ test('H011-013 H013-013 direct Arcane movement preserves exact first-card equipm
  assert.equal(play(martial,'Lucien','H015-011').cost,1);
  assert.equal(martial.heroRuntimeStates.Lucien.archmageStaffRound32612,undefined);
 });
+
+const vaultId='H015-012',vaultHero='Lucien',vaultUid='actual-printed-vault';
+function vaultFixture(actions=2){
+ const game=fixture(vaultHero,'H015-011',{actions});
+ const unit=game.heroRuntimeStates[vaultHero];
+ unit.hand=[{id:vaultId,name:'Vault',uid:vaultUid,cost:1,category:'Movement',speed:'Action'}];
+ Object.assign(game.campaign,{currentQuest:'Q010',activeEvent:'WE004'});
+ Object.assign(game.tiles['0,0'],{id:'L018',name:'Abandoned Mine',enemies:[],rubbleSearch:true,rubble1058:true,
+  rubbleIntroducedDifficultTerrain1058:true,traits:['Mine','Difficult Terrain']});
+ Object.assign(game.tiles['1,0'],{id:'L031',name:'Goblin Mines'});
+ Object.assign(game.tiles['2,0'],{id:'L012',name:'Cave Entrance'});
+ return game;
+}
+const playVault=(game,extra={})=>rules.playCard(game,vaultHero,
+ {cardId:vaultId,cardUid:vaultUid,tileKey:'1,0',...extra},{commandId:'paid-vault'});
+const continueVault=(game,choiceId,tileKey)=>rules.resolveChoice(game,vaultHero,{choiceId,tileKey},
+ {commandId:'continued-vault'});
+const clearVaultEntry=(game,move)=>rules.completeEntry(game,vaultHero,{tileKey:move.tileKey,entryId:move.entryReceipt.id});
+test('H015-012 direct Vault pays Cave-In once and finishes a saved second crossing outside its start',()=>{
+ const game=vaultFixture(),origin=game.tiles['0,0'];
+ const first=playVault(game);
+ assert.equal(first.error,undefined,first.error);
+ assert.deepEqual([first.cardUid,first.cost,first.tileKey],[vaultUid,2,'1,0']);
+ assert.deepEqual(custody(game),[0,1,0,[],[vaultUid]]);
+ assert.equal(origin.rubbleSearch,undefined);
+ assert.equal(origin.rubble1058,undefined);
+ assert.deepEqual(origin.traits,['Mine']);
+ const [choice]=rules.passiveChoices(game,vaultHero);
+ assert.equal(choice.cardUid,vaultUid);
+ assert.match(continueVault(game,choice.id,'2,0').error,/current Location/);
+ const restored=JSON.parse(JSON.stringify(game));
+ assert.equal(clearVaultEntry(restored,first).completed,true);
+ assert.deepEqual(rules.secondMoveCardDestinations1061(restored,vaultHero,choice).map(move=>move.key),['2,0']);
+ assert.match(continueVault(restored,choice.id,'0,0').error,/legal connected/);
+ assert.deepEqual(custody(restored),[0,1,0,[],[vaultUid]]);
+ const second=continueVault(restored,choice.id,'2,0');
+ assert.deepEqual([second.cost,second.tileKey],[0,'2,0']);
+ assert.deepEqual(custody(restored),[0,2,0,[],[vaultUid]]);
+ assert.equal(restored.heroRuntimeStates[vaultHero].nextAttackBonus,1);
+ assert.equal(clearVaultEntry(restored,second).completed,true);
+ assert.match(continueVault(restored,choice.id,'2,0').error,/current/);
+});
+
+test('H015-012 direct Vault keeps its exact card and Rubble when the first crossing is refused',()=>{
+ const game=vaultFixture(1),origin=game.tiles['0,0'],before=custody(game);
+ assert.match(playVault(game).error,/full movement costs/);
+ assert.deepEqual(custody(game),before);
+ assert.equal(origin.rubbleSearch,true);
+ game.heroRuntimeStates[vaultHero].actions=2;
+ origin.enemies=[{id:'E001',hp:6}];
+ assert.match(playVault(game).error,/full movement costs/);
+ origin.enemies=[];
+ origin.edges.E={blocked:true};
+ assert.match(playVault(game).error,/full movement costs/);
+ origin.edges.E=true;
+ assert.match(playVault(game,{cardUid:'other-vault'}).error,/actual Vault/);
+ assert.equal(origin.rubbleSearch,true);
+ assert.deepEqual(custody(game),[2,0,0,[vaultUid],[]]);
+ const first=playVault(game);
+ assert.equal(clearVaultEntry(game,first).completed,true);
+ const [choice]=rules.passiveChoices(game,vaultHero);
+ assert.equal(continueVault(game,choice.id,null).declined,true);
+ assert.deepEqual(custody(game),[0,1,0,[],[vaultUid]]);
+});

@@ -4557,7 +4557,12 @@ function applyWorldEventResolution(ev,forced){
  let completed=campaignCompletedCount(ev),all=completed===ev.quests.length,req=campaignRequiredComplete(ev);
  if(all){recordCampaignEffect(`${ev.id} reward: ${ev.allReward}`);if(ev.id==='WE001'){awardPartyXp(50);recordCampaignEffect('WE001: +1 Party Morale.');recordCampaignEffect('WE001: remove one Goblin Scout from Q004.')}log(`WORLD EVENT REWARD — ${ev.allReward}`)}
  else if(req){recordCampaignEffect(`${ev.id} result: ${ev.normalReward}`);log(`WORLD EVENT RESULT — ${ev.normalReward}`)}
- else{recordCampaignEffect(`${ev.id} penalty: ${ev.penalty}`);if(ev.id==='WE001'){g.reputation=(g.reputation||0)-1;recordCampaignEffect('WE001 penalty: add one Goblin Raider to the first encounter of Q004.')}log(`WORLD EVENT PENALTY — ${ev.penalty}`)}
+ else{
+  recordCampaignEffect(`${ev.id} penalty: ${ev.penalty}`);
+  if(ev.id==='WE001'){g.reputation=(g.reputation||0)-1;recordCampaignEffect('WE001 penalty: add one Goblin Raider to the first encounter of Q004.')}
+  if(ev.id==='WE005'&&forced)g.reputation=Math.max(-5,Math.min(6,Number(g.reputation||0)-1));
+  log(`WORLD EVENT PENALTY — ${ev.penalty}`);
+ }
  if(forced){
    ev.required.forEach(id=>{if(questStatus(id)!=='Completed')g.campaign.questStatus[id]='Failed'});
    ev.quests.filter(x=>x.type==='Optional').forEach(x=>{if(questStatus(x.id)!=='Completed')g.campaign.questStatus[x.id]='Unavailable'});

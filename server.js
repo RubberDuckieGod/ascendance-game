@@ -14585,8 +14585,8 @@ wss.on('connection',ws=>{
    const chooseJudgment=moveChoice?.type===healingSummons33627.judgmentChoiceType1061;
    const repeatingShotAction=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-002'||moveChoice?.type==='repeatingShot1061';
    const lyraStrikeMove=healingSummons33627.isLyraStrikeMove1061(moveChoice);
-   const windStepMove=moveChoice?.type===healingSummons33627.windStepChoice1061;
-   const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||moveChoice?.type==='attackMoveCard1061'||lyraStrikeMove||windStepMove;
+   const secondMoveCard=healingSummons33627.isSecondMoveCardChoice1061(moveChoice);
+   const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||moveChoice?.type==='attackMoveCard1061'||lyraStrikeMove||secondMoveCard;
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
    const rallyingPresence=cmd.op==='RALLYING_PRESENCE';
    const nightSovereign=cmd.op==='NIGHT_SOVEREIGN_1061';
@@ -15457,7 +15457,7 @@ wss.on('connection',ws=>{
      // crash the room process or commit a partly resolved card.
      result=withEnemyRules1074(trial,()=>resolveCardEffect33627(trial,hero,cmd,id));
      if(result.purification?.some(effect=>effect.reward?.gold))r.goldContext1067={source:'Encounter reward',hero,cardId:'EN052',detail:'All Fractures cleared'};
-     if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove||windStepMove)&&!result.error)for(const move of result.enemyEntries1074||[]){
+     if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove||secondMoveCard)&&!result.error)for(const move of result.enemyEntries1074||[]){
       const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);
       const who=move.hero;
       partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,who,{x:fx,y:fy},{x,y},resourceDie1058);
@@ -18620,13 +18620,14 @@ wss.on('connection',ws=>{
     entry.tileKey===enemyWorld1074.key(statusRules33627.position(game,ws.role));
    const settlingBow=worldTreeBow1061.pending(game,ws.role)||
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
+   const settlingVault=healingSummons33627.vaultSettlementPending1061(game,ws.role);
    const settlingScoutAhead=ws.role==='Lyra'&&game?.[scoutAheadDrawField1061];
    const settlingAnimalSpeech=ws.role==='Thorne'&&healingSummons33627.currentAnimalSpeech1061(game);
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
    const heldTemporalMove=currentTemporalClaim1061(r);
    const settlingTemporalMove=heldTemporalMove?.kind==='move'&&heldTemporalMove.plan.target===ws.role;
-   if(turn33618?.turnHero===ws.role&&!settlingTemporalMove&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   if(turn33618?.turnHero===ws.role&&!settlingVault&&!settlingTemporalMove&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

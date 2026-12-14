@@ -85,3 +85,103 @@ test('WE009 hosted all-three settlement records Survey Network openly, saves onc
   assert.equal(saved.campaign.c3Instability,3);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('WE005 authenticated advances distinguish all three quests, Main quests alone, and the final-day penalty',{timeout:22000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we005-curfew-')),port=await freePort(),clients=[];
+ const cases=[
+  {branch:'ALL',day:4,attempts:[['Q013','Completed',1],['Q014','Completed',2],['Q015','Completed',3]]},
+  {branch:'MAIN',day:3,attempts:[['Q013','Completed',1],['Q014','Completed',2]]},
+  {branch:'DEADLINE',day:5,attempts:[['Q013','Completed',1],['Q014','Failed',5]]}
+ ];
+ const join=async(room,hero,credential)=>{
+  const socket=await client(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',credential?{rejoinToken3321:credential}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const snapshot=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const advance=(socket,cmd)=>socket.wait(socket.send('WORLD_EVENT_ADVANCE_33627',cmd),m=>['WORLD_EVENT_ADVANCE_ACK_33627','WORLD_EVENT_ADVANCE_REJECTED_33627'].includes(m.type));
+ const outcome=game=>({
+  event:game.campaign.activeEvent,quest:game.campaign.currentQuest,day:game.campaign.day,downtime:game.campaign.downtime,
+  xp:game.xp,general:game.reputation,crownWatch:game.campaign.factionReputation3342.crownWatch,
+  witness:game.partyQuestItems,questStatus:game.campaign.questStatus,effects:game.campaign.effects
+ });
+ let proc;
+ try{
+  for(const scenario of cases){
+   const game=fixture(),history=scenario.attempts.map(([quest,outcome,day])=>({event:'WE005',quest,outcome,day}));
+   const last=history.at(-1);
+   const questStatus={Q013:'Available',Q014:'Available',Q015:'Available'};
+   for(const attempt of history)if(attempt.outcome==='Completed')questStatus[attempt.quest]='Completed';
+   // Q015 already granted the physical Witness Testimony before the chapter settlement.
+   if(scenario.branch==='ALL')game.partyQuestItems.push('LT162');
+   Object.assign(game.campaign,{instanceId32537:'CURFEW-'+scenario.branch,activeEvent:'WE005',currentQuest:last.quest,
+    day:scenario.day,history,lastQuestOutcome:{quest:last.quest,outcome:last.outcome,day:last.day},questStatus,
+    factionReputation3342:{crownWatch:2}});
+   scenario.room='WE005-CURFEW-'+scenario.branch;
+   scenario.file=path.join(dir,scenario.room+'.json');
+   fs.writeFileSync(scenario.file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  proc=await server(dir,port);
+  for(const scenario of cases){
+   const all=scenario.branch==='ALL',deadline=scenario.branch==='DEADLINE';
+   const {socket:host,credential}=await join(scenario.room,'Rowan'),{socket:peer}=await join(scenario.room,'Lyra');
+   scenario.credential=credential;
+   const before=await snapshot(host),source=outcome(before.data.game);
+   const cmd={id:'WE005-SETTLE-'+scenario.branch,baseRevision:before.revision,fromEvent:'WE005',fromQuest:source.quest,questEpoch33626:0};
+   scenario.cmd=cmd;
+   const read=()=>JSON.parse(fs.readFileSync(scenario.file,'utf8')).state.game;
+   if(deadline){
+    fs.mkdirSync(scenario.file+'.tmp');
+    try{
+     const rejected=await advance(host,cmd);
+     assert.equal(rejected.type,'WORLD_EVENT_ADVANCE_REJECTED_33627');
+     assert.match(rejected.data.reason,/could not be saved/);
+     assert.deepEqual(outcome((await snapshot(peer)).data.game),source);
+     assert.deepEqual(outcome(read()),source);
+     assert.equal(read().worldEventAuthority33627?.commands?.[cmd.id],undefined);
+    }finally{fs.rmdirSync(scenario.file+'.tmp');}
+   }
+   const accepted=await advance(host,cmd);
+   assert.equal(accepted.type,'WORLD_EVENT_ADVANCE_ACK_33627',accepted.data.reason);
+   assert.equal(accepted.data.duplicate,false);
+   const receipt=accepted.data.receipt,advanced=accepted.data.state.game,actual=outcome(advanced);
+   scenario.receipt=receipt;scenario.actual=actual;
+   assert.equal(receipt.forced,deadline);
+   assert.equal(receipt.settlement.all,all);
+   assert.equal(receipt.settlement.required,!deadline);
+   assert.deepEqual(receipt.settlement.xpByHero,all?{Rowan:50,Lyra:50}:{});
+   assert.deepEqual([actual.event,actual.quest,actual.day,actual.downtime],['WE006','Q016',1,true]);
+   assert.deepEqual(actual.xp,all?{Rowan:250,Lyra:350}:{Rowan:200,Lyra:300});
+   assert.equal(actual.general,deadline?3:4);
+   assert.equal(actual.crownWatch,all?3:2);
+   assert.deepEqual(actual.witness,all?['LT162']:[]);
+   assert.equal(actual.questStatus.Q013,'Completed');
+   assert.equal(actual.questStatus.Q014,deadline?'Failed':'Completed');
+   assert.equal(actual.questStatus.Q015,all?'Completed':deadline?'Unavailable':'Available');
+   assert.equal(actual.questStatus.Q016,'Available');
+   const label=all?'reward':deadline?'penalty':'result';
+   assert.equal(actual.effects.length,1);
+   assert.match(actual.effects[0],new RegExp('^WE005 '+label+':'));
+   assert.equal(advanced.gold,37);
+   assert.deepEqual(advanced.tiles,before.data.game.tiles);
+   assert.deepEqual(advanced.campaign.history,before.data.game.campaign.history);
+   assert.deepEqual(outcome(read()),actual);
+   assert.deepEqual(read().worldEventAuthority33627.commands[cmd.id],receipt);
+   assert.deepEqual(outcome((await snapshot(peer)).data.game),actual);
+   const duplicate=await advance(host,cmd);
+   assert.equal(duplicate.data.duplicate,true);
+   assert.deepEqual(duplicate.data.receipt,receipt);
+   assert.deepEqual(outcome(read()),actual);
+  }
+  for(const c of clients)c.close();await stop(proc);proc=await server(dir,port);
+  for(const {room,credential,cmd,receipt,actual,branch} of cases){
+   const {socket}=await join(room,'Rowan',credential);
+   assert.deepEqual(outcome((await snapshot(socket)).data.game),actual);
+   const replay=await advance(socket,cmd);
+   assert.equal(replay.data.duplicate,true);
+   assert.deepEqual(replay.data.receipt,receipt);
+   assert.deepEqual(outcome(replay.data.state.game),actual);
+   t.diagnostic(JSON.stringify({branch,receipt,outcome:actual,rejoined:true}));
+  }
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

@@ -56,7 +56,11 @@ function settle(g,eligible){
   }
   if(event.id==='WE001'){effect('WE001: +1 Party Morale.');effect('WE001: remove one Goblin Scout from Q004.');result.recordedEffects=['WE001: +1 Party Morale.','WE001: remove one Goblin Scout from Q004.']}
  }else if(eligible.required)effect(event.id+' result: '+event.normalReward);
- else{effect(event.id+' penalty: '+event.penalty);if(event.id==='WE001'){g.reputation=Number(g.reputation||0)-1;effect('WE001 penalty: add one Goblin Raider to the first encounter of Q004.')}}
+ else{
+  effect(event.id+' penalty: '+event.penalty);
+  if(event.id==='WE001'){g.reputation=Number(g.reputation||0)-1;effect('WE001 penalty: add one Goblin Raider to the first encounter of Q004.')}
+  if(event.id==='WE005'&&eligible.forced)g.reputation=Math.max(-5,Math.min(6,Number(g.reputation||0)-1));
+ }
  authority.settlements[key]=clone(result);return result;
 }
 function advance(before,cmd={},options={}){
