@@ -21,6 +21,42 @@ test('Eagle Eye allows the unchanged or permuted top at short Exploration deck s
  }
 });
 
+test('Eagle Eye finishes Exploration before elective same-window follow-ups and preserves Encore’s next-turn expiry',()=>{
+ const S=require('../public/status-rules-33627.js');
+ const g=game();
+ g.partyHeroes=['Rowan','Cassian'];g.activeHero='Rowan';g.levels={...g.levels,Cassian:7};
+ g.heroRuntimeStates.Rowan={x:0,y:0,hp:6,actions:3,conditions:['Inspired'],hand:[{id:'H005-012',uid:'eagle',speed:'Action'}]};
+ g.heroRuntimeStates.Cassian={x:0,y:0,hp:6,actions:2,conditions:[],hand:[],deck:[{id:'H008-001',uid:'maestro'}],
+  statusActivation33627:{start:'earlier-cassian'}};
+ g.pool=['L004','L005','L006','L007'].map(id=>({id,name:id}));
+ g.searchDeck=[{id:'SD001'}];
+ assert.deepEqual(R.startEagleEye1061(g,'Rowan','eagle'),{awaitingOrder:true});
+ assert.deepEqual(R.eagleEyeBenefits1061(g),[]);
+ assert.match(R.answerEagleEyeMaestro1061(g,'Cassian',{token:'eagle',accept:true}).error,/current Eagle Eye follow-up/);
+ assert.deepEqual(R.orderEagleEye1061(g,'Rowan',{token:'eagle',order:[2,0,1]}),{ordered:true,awaitingMaestro:true});
+ assert.deepEqual(g.pool.map(card=>card.id),['L006','L004','L005','L007']);
+ assert.deepEqual(g.searchDeck,[{id:'SD001'}]);
+ assert.deepEqual(R.eagleEyeBenefits1061(g),[{id:'maestro'},{id:'encore',recipients:['Cassian']}]);
+ assert.deepEqual(R.answerEagleEyeMaestro1061(g,'Cassian',{token:'eagle',accept:false}),{declined:true,awaitingMaestro:true});
+ assert.equal(g.eagleEyeMaestroUsed1061,undefined);
+ assert.deepEqual(R.answerEagleEyeMaestro1061(g,'Cassian',{token:'eagle',accept:true,benefit:'encore',recipient:'Cassian'}),
+  {recipient:'Cassian',inspired:true});
+ assert.equal(R.currentEagleEye1061(g),null);
+ const unit=R.body(g,'Cassian');
+ assert.equal(unit.hand.length,0);
+ assert.equal(unit.actions,2);
+ assert.deepEqual(S.expire(unit,'end',{token:'earlier-cassian'}),[]);
+ assert.equal(S.has(unit,'Inspired'),true);
+ assert.deepEqual(S.expire(unit,'start',{token:'next-cassian'}),[]);
+ assert.deepEqual(S.expire(unit,'end',{token:'next-cassian'}),[{status:'Inspired',kind:'remove'}]);
+ const stale=structuredClone(g);delete stale.eagleEyeEncoreUsed1061;
+ R.preserveEagleEye1061(g,stale);
+ assert.equal(stale.eagleEyeEncoreUsed1061,g.round);
+ stale.round++;
+ R.preserveEagleEye1061(g,stale);
+ assert.equal(stale.eagleEyeEncoreUsed1061,undefined);
+});
+
 test('Animal Speech uses the short normal Exploration Deck and can keep its original order or discard one physical Location',()=>{
  for(const [size,discardIndex] of [[0,null],[1,0],[2,null],[4,0],[4,1]]){
   const g=game(),card={id:'H007-011',uid:'animal-one',cost:1,speed:'Action'};

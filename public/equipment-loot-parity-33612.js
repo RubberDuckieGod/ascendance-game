@@ -461,7 +461,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1}return r}}
 }
 
 function dragonsteelAttack(hero,enemy){
@@ -779,7 +779,8 @@ function installDefenseHealing(){
 }
 
 const activeEquipmentAbilities33612={
- EQ020:{name:'Worldsplitter — Earthshatter'},
+ EQ020:{name:'Worldsplitter — Earthshatter',label:'Earthshatter',rule:'earthshatter1061',receipt:'earthshatter'},
+ EQ027:{name:'Titan’s Maul — Earthquake',label:'Earthquake',rule:'earthquake1061',receipt:'earthquake'},
  EQ051:{name:'Starfall Longbow — Falling Star'},
  EQ120:{name:'Starfall Staff — Starfall'},
 };
@@ -795,21 +796,23 @@ function finishAreaEquipment33612(game,world,hero,result,name){
  }
  renderx();return true;
 }
-async function useEarthshatter33612(hero,prompt){
- const game=G(),world=globalThis.ascEnemyWorld1074,ability=world.earthshatter1061,claim=ability.ready(game,hero);
- if(!claim){logx('Worldsplitter — Earthshatter requires a living Enemy here and an unused Encounter ability.');return false}
+async function usePhysicalAreaEquipment33612(hero,prompt,equipment){
+ const game=G(),world=globalThis.ascEnemyWorld1074,ability=world[equipment.rule],claim=ability.ready(game,hero);
+ const {name,label,receipt}=equipment;
+ if(!claim){logx(name+' requires an in-range Enemy and an unused Encounter ability.');return false}
  const round=game.round,activationSeq=game.roomAuthority3300?.activationSeq;
- const accepted=await prompt.confirm({title:activeEquipmentAbilities33612.EQ020.name,
-  message:`At ${game.tiles[claim.origin].name}, deal 4 Physical Damage to every Enemy and Knock Down survivors.`,
-  acceptLabel:'Use Earthshatter',declineLabel:'Cancel'});
+ const message=receipt==='earthquake'?
+  'Deal 3 Physical Damage to each Enemy in your Location and connected Locations. Knock Down survivors.':
+  `At ${game.tiles[claim.origin].name}, deal 4 Physical Damage to every Enemy and Knock Down survivors.`;
+ const accepted=await prompt.confirm({title:name,message,acceptLabel:'Use '+label,declineLabel:'Cancel'});
  if(!accepted||G()!==game||game.round!==round||game.roomAuthority3300?.activationSeq!==activationSeq||
     globalThis.controlledHero?.()!==hero)return false;
  if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom){
-  if(!globalThis.mpConnected?.()){logx('Reconnect before using Earthshatter.');return false}
-  return !!(await globalThis.ascMechanics33621?.command(ability.op,{...claim,activationSeq},hero))?.earthshatter;
+  if(!globalThis.mpConnected?.()){logx('Reconnect before using '+label+'.');return false}
+  return !!(await globalThis.ascMechanics33621?.command(ability.op,{...claim,activationSeq},hero))?.[receipt];
  }
  const result=ability.cast(game,hero,claim,{commandId:crypto.randomUUID(),log:logx});
- return finishAreaEquipment33612(game,world,hero,result,activeEquipmentAbilities33612.EQ020.name);
+ return finishAreaEquipment33612(game,world,hero,result,name);
 }
 async function useFallingStar33612(hero,prompt){
  const game=G(),world=globalThis.ascEnemyWorld1074,bow=world.fallingStarLongbow1061,ready=bow.ready(game,hero);
@@ -860,14 +863,15 @@ async function activeEquipmentAbility33612(h,id){
  if(!prompt){logx('EQUIPMENT: choices are still loading.');return false}
  activeEquipmentChoice33612=true;
  try{
-  if(id==='EQ020')return await useEarthshatter33612(h,prompt);
+  const physical=activeEquipmentAbilities33612[id];
+  if(physical.rule)return await usePhysicalAreaEquipment33612(h,prompt,physical);
   if(id==='EQ051')return await useFallingStar33612(h,prompt);
   return await useStarfallStaff33612(h,prompt);
  }finally{activeEquipmentChoice33612=false}
 }
 function installActiveEquipmentUI(){
  globalThis.activateEquipment33612=activeEquipmentAbility33612;
- if(typeof globalThis.renderInventory!=='function')return;const old=globalThis.renderInventory;globalThis.renderInventory=function(){let r=old.apply(this,arguments);try{let h=globalThis.controlledHero?.();for(const id of ['EQ020','EQ051','EQ120']){if(!eq(h,id))continue;let def=globalThis.equipmentById?.(id);for(const card of document.querySelectorAll('#equippedList .invCard')){if(!def||!card.textContent.includes(def.name)||card.querySelector(`[data-active-eq="${id}"]`))continue;let box=card.querySelector('.invActions')||(()=>{let x=document.createElement('div');x.className='invActions';card.appendChild(x);return x})(),b=document.createElement('button');b.textContent='Use Ability';b.dataset.activeEq=id;b.onclick=()=>activeEquipmentAbility33612(h,id);box.prepend(b)}}}catch(e){logx(`EQUIPMENT UI: ${e}`)}return r}
+ if(typeof globalThis.renderInventory!=='function')return;const old=globalThis.renderInventory;globalThis.renderInventory=function(){let r=old.apply(this,arguments);try{let h=globalThis.controlledHero?.();for(const id of Object.keys(activeEquipmentAbilities33612)){if(!eq(h,id))continue;let def=globalThis.equipmentById?.(id);for(const card of document.querySelectorAll('#equippedList .invCard')){if(!def||!card.textContent.includes(def.name)||card.querySelector(`[data-active-eq="${id}"]`))continue;let box=card.querySelector('.invActions')||(()=>{let x=document.createElement('div');x.className='invActions';card.appendChild(x);return x})(),b=document.createElement('button');b.textContent='Use Ability';b.dataset.activeEq=id;b.onclick=()=>activeEquipmentAbility33612(h,id);box.prepend(b)}}}catch(e){logx(`EQUIPMENT UI: ${e}`)}return r}
 }
 
 function installStatusAndCardHooks(){

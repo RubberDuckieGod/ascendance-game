@@ -575,6 +575,61 @@ test('EQ020 hosted Earthshatter saves fixed local Physical damage and survivor K
  assert.equal(ability.ready(reopened,hero),null);
 });
 
+test('EQ027 hosted Earthquake saves the exact Maul, local and connected damage, and one Encounter use',async()=>{
+ const ability=W.earthquake1061,hero='Lyra';
+ const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12},setup(g,first){
+  g.activeEncounter320={token:'earthquake-room'};
+  first.encounterToken='earthquake-room';
+  g.equipped[hero].Weapon='EQ027';
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ027',instanceId:'crafted-titans-maul'}}};
+  g.equipmentDecks={Legendary:['EQ059']};
+  const add=(enemyUid1074,hp)=>({...structuredClone(first),hp,enemyUid1074});
+  g.tiles['1,0'].enemies=[add('earthquake-connected-survivor',8),add('earthquake-connected-defeat',2)];
+  g.tiles['2,0'].enemies=[add('earthquake-outside',10)];
+ }});
+ const read=async()=>(await wearer.canonical()).data.game,before=await read();
+ const ready=ability.ready(before,hero);
+ assert.equal(ready.copy,'crafted-titans-maul');
+ const command={...ready,activationSeq:before.roomAuthority3300.activationSeq,id:'room-earthquake',damage:99};
+ const cast=(data=command,actor=wearer)=>actor.rpc('MECHANICS_COMMAND',ability.op,data);
+ assert.equal((await cast({...command,id:'wrong-earthquake-owner',hero},peer)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await cast({...command,id:'wrong-earthquake-turn',activationSeq:0})).data.reason,/current turn/);
+ const remote=before.tiles['2,0'].enemies[0].roomEnemyId3301;
+ assert.match((await cast({...command,id:'wrong-earthquake-group',targets:[...ready.targets,remote]})).data.reason,/in-range Enemies/);
+ assert.match((await cast({...command,id:'wrong-earthquake-copy',copy:'another-maul'})).data.reason,/current Titan/);
+ const save=path.join(dir,name+'.json');fs.mkdirSync(save+'.tmp');
+ try{
+  assert.match((await cast()).data.reason,/Earthquake could not be saved/);
+  assert.deepEqual(await read(),before);
+ }finally{fs.rmdirSync(save+'.tmp');}
+ const accepted=await cast();
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result.enemyDamage.map(({tileBefore,hpAfter,removed})=>[tileBefore,hpAfter,removed]),
+  [['0,0',6,false],['1,0',5,false],['1,0',0,true]]);
+ const after=await read();
+ for(const location of ['0,0','1,0']){
+  assert.equal(after.tiles[location].enemies.length,1);
+  assert.equal(S.has(after.tiles[location].enemies[0],'Knocked Down'),true);
+ }
+ assert.equal(after.tiles['2,0'].enemies[0].hp,10);
+ assert.equal(S.body(after,hero).actions,S.body(before,hero).actions);
+ assert.equal(after.heroKills3259[hero],1);
+ assert.deepEqual(after.equippedInstances1061,before.equippedInstances1061);
+ assert.deepEqual(after.equipmentDecks,before.equipmentDecks);
+ assert.equal((await cast()).data.duplicate,true);
+ assert.match((await cast({...command,id:'second-earthquake'})).data.reason,/current Titan/);
+ assert.deepEqual((await peer.canonical()).data.game,after);
+ const credential=(await wearer.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+ const reopened=(await restored.canonical()).data.game;
+ assert.deepEqual(reopened.earthquake1061,saved.earthquake1061);
+ assert.deepEqual(reopened.tiles,saved.tiles);
+ assert.equal(ability.ready(reopened,hero),null);
+});
+
 test('EQ051 hosted Falling Star saves fixed Radiant damage to the named group and holds usage across rejoin',async()=>{
  const ability=W.fallingStarLongbow1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12,conditions:['Hidden']},setup(g,first){
@@ -4628,6 +4683,47 @@ test('Fortress Plate keeps the printed Push and Pull out of authenticated Enemy 
   assert.equal(saved.lyra.x,0);
   assert.equal(saved.lyra.hp,id==='E010'?7:8);
   assert.equal(saved.equipped.Lyra.Armor,'EQ093');
+ }
+});
+
+test('EQ027 authenticated Enemy Phase preserves Unstoppable against printed Push, Pull and Knocked Down',async()=>{
+ for(const {id,ability} of [{id:'E010',ability:'CrushingBlow'},{id:'E060',ability:'ReelIn'}]){
+  const {a,b,name}=await room(id,{setup(g,en){
+   g.equipped.Lyra.Weapon='EQ027';
+   g.equipmentDecks={Legendary:[]};
+   if(id==='E060'){
+    g.hero.x=1;
+    g.tiles['0,0'].enemies.pop();
+    g.tiles['1,0'].enemies.push(en);
+   }
+  }});
+  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const at=a.messages.length;
+  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  const job=(await a.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+  const state=(await a.canonical()).data,g=state.game,source=one(g),logs=[];
+  g.phase='Enemy Phase';
+  const options={log(line){logs.push(line);(g.adventureLog??=[]).unshift(line)}};
+  let plan;
+  if(id==='E010'){
+   const lyra=W.normalHero(g,'Lyra');
+   const hit={type:'damage',targetId:'Lyra',sourceId:id,sourceUid:W.uid(g,source),amount:1,ability:`${id}.${ability}`};
+   assert.equal(W.apply(g,hit,options),true);
+   plan=W.run(g,source,'afterDamage',[lyra,1],options);
+  }else plan=W.activationStart(g,source,options);
+  assert.ok(plan.effects.some(effect=>effect.type==='moveHero'&&effect.ability===`${id}.${ability}`&&effect.toKey==='1,0'));
+  assert.ok(logs.some(line=>line.includes('Titan’s Maul — Unstoppable')));
+  assert.equal(W.apply(g,{type:'status',targetId:'Lyra',sourceUid:W.uid(g,source),status:'Knocked Down',ability},options),false);
+  Object.assign(g,{round:job.round+1,phase:'Hero Phase'});
+  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',result),packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type));
+  assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+  assert.equal(saved.lyra.x,0);
+  assert.equal(saved.lyra.hp,id==='E010'?7:8);
+  assert.equal(saved.equipped.Lyra.Weapon,'EQ027');
+  assert.equal(S.has(saved.lyra,'Knocked Down'),false);
  }
 });
 

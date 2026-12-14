@@ -149,7 +149,7 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
+  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
      options.pikePhalanx&&['EQ029','EQ031'].includes(weapon)){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
@@ -1298,6 +1298,85 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native M
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(
+ `H005-012 ${multi?'hosted':'solo'} Eagle Eye orders Exploration with co-located level 7 Cassian`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Rowan','Cassian'],actor:'Rowan',cards:{Rowan:['H005-012'],Cassian:[]},
+  deckCards:{Cassian:['H008-001','H008-002']},heroLevels:{Cassian:7},heroXp:{Cassian:2700},
+  heroes:{Rowan:{conditions:['Inspired']}},poolCards:['L004','L005','L006','L007']},multi);
+ const [rowan,cassian=rowan]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const r=runtimeHeroState('Rowan'),c=runtimeHeroState('Cassian');
+  const R=ascHealingSummonsRules33627,S=ascStatusRules33627;
+  return {
+   level:g.levels.Cassian,actions:heroActionCount('Rowan'),cassianActions:heroActionCount('Cassian'),
+   rowanHand:r.hand.map(card=>card.uid),rowanDiscard:r.discard.map(card=>card.uid),
+   cassianDeck:c.deck.map(card=>card.uid),cassianHand:c.hand.map(card=>card.uid),
+   exploration:g.pool.map(card=>card.id),search:g.searchDeck.map(card=>({id:card.id,uid:card.uid})),
+   inspired:{rowan:S.has(r,'Inspired'),cassian:S.has(c,'Inspired')},
+   encoreDuration:c.statusDurations33628?.Inspired?.duration??null,
+   followUps:R.eagleEyeBenefits1061(g).map(benefit=>benefit.id),
+  };
+ });
+ const top=rowan.getByRole('dialog',{name:'Eagle Eye: Choose the top Location',exact:true});
+ const next=cassian.getByRole('dialog',{name:'Eagle Eye: Choose Cassian’s next follow-up',exact:true});
+ const maestro=cassian.getByRole('dialog',{name:'Maestro: Cassian may draw 1 card',exact:true});
+ const encore=cassian.getByRole('dialog',{name:'Encore: Give Inspired to a different Hero',exact:true});
+ const followUps=cassian.getByRole('button',{name:'Resolve Cassian’s follow-ups',exact:true});
+ let before,pending,ordered,first,after;
+ try{
+  before=await read(rowan);
+  expect(before).toMatchObject({level:7,actions:3,rowanHand:[expect.any(String)],rowanDiscard:[],
+   cassianDeck:[expect.any(String),expect.any(String)],cassianHand:[],inspired:{rowan:true,cassian:false},
+   followUps:[]});
+  expect(before.exploration.slice(0,4)).toEqual(['L004','L005','L006','L007']);
+  expect(before.search.length).toBeGreaterThan(2);
+  await rowan.locator('#runtimeHeroHand').getByRole('button',{name:/^Eagle Eye/}).click();
+  await expect(top.getByRole('button',{name:'Goblin Lookout · L006',exact:true})).toBeVisible();
+  if(multi)await expect(cassian.getByRole('dialog',{name:'Eagle Eye: Choose the top Location',exact:true})).toBeHidden();
+  await expect(followUps).toBeHidden();
+  const paid={...before,actions:2,rowanHand:[],rowanDiscard:before.rowanHand};
+  await expect.poll(()=>read(rowan)).toEqual(paid);
+  pending=await read(rowan);
+  await top.getByRole('button',{name:'Goblin Lookout · L006',exact:true}).click();
+  await rowan.getByRole('dialog',{name:'Eagle Eye: Choose the next Location',exact:true})
+   .getByRole('button',{name:'River Crossing · L004',exact:true}).click();
+  const reordered={...paid,exploration:['L006','L004','L005',...before.exploration.slice(3)],followUps:['maestro','encore']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(reordered);
+  ordered=await read(rowan);
+  const drawn={cassianDeck:before.cassianDeck.slice(1),cassianHand:[before.cassianDeck[0]]};
+  const granted={inspired:{rowan:true,cassian:true},encoreDuration:'Until the end of your next turn.'};
+  if(multi){
+   await expect(rowan.getByRole('button',{name:'Resolve Cassian’s follow-ups',exact:true})).toBeHidden();
+   await followUps.click();
+   await next.getByRole('button',{name:'Encore',exact:true}).click();
+   await encore.getByRole('button',{name:'Cassian Vale',exact:true}).click();
+   await expect.poll(()=>read(rowan)).toEqual({...reordered,...granted,followUps:['maestro']});
+   first=await read(rowan);
+   await cassian.getByRole('button',{name:'Answer Cassian’s Maestro',exact:true}).click();
+   await maestro.getByRole('button',{name:'Draw 1 card',exact:true}).click();
+  }else{
+   await next.getByRole('button',{name:'Maestro',exact:true}).click();
+   await maestro.getByRole('button',{name:'Draw 1 card',exact:true}).click();
+   await expect.poll(()=>read(rowan)).toEqual({...reordered,...drawn,followUps:['encore']});
+   first=await read(rowan);
+   await followUps.click();
+   await encore.getByRole('button',{name:'Cassian Vale',exact:true}).click();
+  }
+  const settled={...reordered,...drawn,...granted,followUps:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  after=await read(rowan);
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('eagle-eye-level-seven-exploration',{contentType:'application/json',
+   body:JSON.stringify({before,pending,ordered,first,after,dialogs})});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])for(const site of ['ordinary','ward','printed'])test(
  `H004-012 ${multi?'hosted':'solo'} native Arcane Intellect ${site==='ordinary'?'persists the ally’s physical discard':site==='ward'?'waives the ally discard at an active Arcane Ward':'requires the ally’s discard at unmarked Scholar’s Row'}`,
  async({browser},info)=>{
@@ -1891,6 +1970,51 @@ for(const multi of [false,true])test(`EQ020 ${multi?'hosted':'solo'} Earthshatte
   await reload(room,restored,{claimTurn:false});
   await expect.poll(()=>read(room.pages[restored])).toEqual(after);
   await info.attach('worldsplitter-local-earthshatter',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ027 ${multi?'hosted':'solo'} Earthquake uses the physical Maul on its open connected group`,async({browser},info)=>{
+ const hero='Garruk',room=await setup(browser,{
+  party:multi?[hero,'Lyra']:[hero],actor:hero,equipped:{[hero]:{Weapon:'EQ027'}},
+  equippedInstances:{[hero]:{Weapon:{id:'EQ027',instanceId:'native-crafted-titans-maul'}}},
+  activeEncounterToken:'titans-maul-native',
+  tiles:{'0,0':{edges:{W:false,E:true}}},
+  enemies:[
+   {id:'E001',patch:{hp:9,max:9,armor:9,conditions:['Hidden']}},
+   {id:'E002',key:'1,0',patch:{hp:8,max:8,armor:7}},
+   {id:'E003',key:'1,0',patch:{hp:2,max:2,armor:9}},
+   {id:'E004',key:'2,0',patch:{hp:11,max:11}},
+   {id:'E006',key:'-1,0',patch:{hp:12,max:12}},
+  ],
+ },multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(hero=>({
+  actions:heroActionCount(hero),state:Object.fromEntries(ascEnemyWorld1074.all(g).map(({key,en})=>
+   [enemyId322(en),[key,en.hp,ascStatusRules33627.has(en,'Knocked Down')]])),
+  ready:ascEnemyWorld1074.earthquake1061.ready(g,hero)?.copy??null,
+  weapon:g.equipped[hero].Weapon,stock:g.equipmentDecks.Legendary,
+ }),hero);
+ try{
+  const before=await read(owner),use=owner.locator('#equippedList [data-active-eq="EQ027"]');
+  const chooser=owner.getByRole('dialog',{name:'Titan’s Maul — Earthquake',exact:true});
+  expect(before).toMatchObject({actions:3,weapon:'EQ027',ready:'native-crafted-titans-maul',
+   state:{E001:['0,0',9,false],E002:['1,0',8,false],E003:['1,0',2,false],E004:['2,0',11,false],E006:['-1,0',12,false]}});
+  expect(before.stock).not.toContain('EQ027');
+  await owner.locator('#inventoryBtn').click();
+  await use.click();
+  await expect(chooser).toContainText('3 Physical Damage');
+  await chooser.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await read(owner)).toEqual(before);
+  await use.click();
+  await chooser.getByRole('button',{name:'Use Earthquake',exact:true}).click();
+  const after={...before,ready:null,state:{
+   E001:['0,0',6,true],E002:['1,0',5,true],E004:['2,0',11,false],E006:['-1,0',12,false],
+  }};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  const restored=multi?1:0;
+  await reload(room,restored,{claimTurn:false});
+  await expect.poll(()=>read(room.pages[restored])).toEqual(after);
+  await info.attach('titans-maul-earthquake',{contentType:'application/json',body:JSON.stringify({multi,before,after})});
  }finally{await room.close()}
 });
 
@@ -10723,6 +10847,38 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ093 Immovable st
   }
  }
  await info.attach('fortress-plate-forced-movement',{body:JSON.stringify(results,null,2),contentType:'application/json'});
+});
+
+for(const multi of [false,true])for(const [id,key,consequence] of [
+ ['E010','0,0','Push'],['E060','1,0','Pull'],['E021','-2,0','Knocked Down'],
+])test(`EQ027 ${multi?'hosted':'solo'} Unstoppable prevents the actual ${id} ${consequence}`,async({browser},info)=>{
+ const hero='Garruk',room=await setup(browser,{
+  quest:'Q004',party:[hero,'Lyra'],actor:hero,
+  heroes:{Lyra:{key:'3,0',stealth:true,vanishUntargetable:true}},
+  equipped:{[hero]:{Weapon:'EQ027'}},
+  tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
+  enemies:[{id,key,patch:{attack:11,...(id==='E021'?{}:{move:0})}}],
+ },multi);
+ const [host]=room.pages;
+ const read=page=>page.evaluate(({hero,id})=>{
+  const row=ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)===id);
+  return {hp:heroCurrentHp(hero),position:heroPos(hero),down:heroHasCondition(hero,'Knocked Down'),
+   weapon:g.equipped[hero].Weapon,moved:row?.en.enemyState1074?.moved,
+   blocks:g.adventureLog.filter(line=>typeof line==='string'&&line.includes('Titan’s Maul — Unstoppable prevents the Push or Pull.')).length};
+ },{hero,id});
+ try{
+  const before=await read(host);
+  expect(before).toMatchObject({position:{x:0,y:0},down:false,weapon:'EQ027',blocks:0});
+  await finishRound(room);
+  const after=await read(host);
+  expect(after).toMatchObject({position:{x:0,y:0},down:false,weapon:'EQ027',blocks:id==='E021'?0:1});
+  if(id!=='E060')expect(after.hp).toBeLessThan(before.hp);
+  if(id==='E021')expect(after.moved).toBe(2);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(room.pages[multi?1:0])).toEqual(after);
+  await info.attach('titans-maul-unstoppable',{contentType:'application/json',body:JSON.stringify({multi,id,consequence,before,after})});
+ }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ087 Overlapping Plates saves the first ranged reduction after Reach and melee`,async({browser})=>{
