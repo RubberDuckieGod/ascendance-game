@@ -3427,15 +3427,19 @@ test('WE001 solo Advance and first WE002 setup give each Hero Inspired until the
 
 
 function prepareWE001Q004Roster({outcome}){
- const all=outcome==='all',expired=outcome==='expired';
- const current=outcome==='main'?'Q002':'Q003';
+ const all=outcome==='all',partial=outcome==='partial',expired=['expired','floor','partial'].includes(outcome);
+ const current=outcome==='main'||partial?'Q002':'Q003';
  init(current,['Aldric']);
  lobbySetMultiplayerControls('local','WE001-Q004-ROSTER','Aldric');lobbyClose();
  const c=g.campaign,history=[{event:'WE001',quest:'Q001',outcome:'Completed',day:1}];
  c.instanceId32537='we001-q004-roster-'+outcome;
  if(expired&&!ascMasterworksDowntimeCapability1061.activateFresh(g))
   throw Error('Expected a fresh actual Masterworks campaign before restoring its later checkpoint.');
- if(expired)history.push(
+ if(partial)history.push(
+  {event:'WE001',quest:'Q002',outcome:'Retreated',day:2},
+  {event:'WE001',quest:'Q003',outcome:'Completed',day:3},
+  {event:'WE001',quest:'Q002',outcome:'Failed',day:4});
+ else if(expired)history.push(
   {event:'WE001',quest:'Q002',outcome:'Retreated',day:2},
   {event:'WE001',quest:'Q002',outcome:'Failed',day:3},
   {event:'WE001',quest:'Q003',outcome:'Retreated',day:4});
@@ -3445,10 +3449,10 @@ function prepareWE001Q004Roster({outcome}){
  }
  Object.assign(c,{activeEvent:'WE001',currentQuest:current,
   day:expired?5:all?4:3,downtime:!expired,history,lastQuestOutcome:history.at(-1),
-  questStatus:{Q001:'Completed',Q002:expired?'Available':'Completed',Q003:all?'Completed':'Available'},
+  questStatus:{Q001:'Completed',Q002:expired?'Available':'Completed',Q003:all||partial?'Completed':'Available'},
   afterQuestExplore32920:{active:false,quest:current},afterQuestExploreDismissed32920:{[current]:true},
   heroFates:{},effects:[]});
- g.reputation=4;g.xp.Aldric=200;g.levels.Aldric=2;g.gold=37;
+ g.reputation=outcome==='floor'?-5:4;g.xp.Aldric=200;g.levels.Aldric=2;g.gold=37;
  g.tiles['0,0'].enemies=[];g.phase='Hero Phase';g.actions=3;
  render();
 }
@@ -3464,21 +3468,24 @@ function inspectWE001Q004Roster(){
   })))};
 }
 
-for(const outcome of ['all','main','expired'])test(`WE001 solo ${outcome} settlement sets the first paid Q004 reveal roster`,async({page},info)=>{
+for(const outcome of ['all','main','expired','floor','partial'])test(`WE001 solo ${outcome} settlement sets the first paid Q004 reveal roster`,async({page},info)=>{
+ const expired=['expired','floor','partial'].includes(outcome),current=outcome==='partial'?'Q002':'Q003';
+ const reputation=outcome==='floor'?-5:4;
  await open(page);await page.evaluate(prepareWE001Q004Roster,{outcome});
  const read=()=>page.evaluate(inspectWE001Q004Roster);
  const before=await read();
- expect(before).toMatchObject({event:'WE001',downtime:outcome!=='expired',general:4,xp:200,roster:[]});
- if(outcome==='expired'){
+ expect(before).toMatchObject({event:'WE001',downtime:!expired,general:reputation,xp:200,roster:[]});
+ if(expired){
   await page.locator('#campaignRetreatTop').click();
-  const confirmation=page.getByRole('dialog',{name:'Retreat from Q003?',exact:true});
+  const confirmation=page.getByRole('dialog',{name:`Retreat from ${current}?`,exact:true});
   await expect(confirmation).toContainText('consumes the current Campaign Day');
   await confirmation.getByRole('button',{name:'Retreat Quest',exact:true}).click();
  }else await page.locator('#questTransition').getByRole('button',{name:/^Advance to WE002/}).click();
  await expect.poll(read).toMatchObject({event:'WE002',quest:'Q004',day:1,downtime:true,
-  general:outcome==='expired'?3:4,xp:outcome==='all'?250:200,roster:[]});
+  general:outcome==='expired'?3:reputation,xp:outcome==='all'?250:200,roster:[]});
  const advanced=await read();
- if(outcome==='expired')expect(advanced.last).toMatchObject({quest:'Q003',outcome:'Retreated',day:5});
+ if(expired)expect(advanced.last).toMatchObject({quest:current,outcome:'Retreated',day:5});
+ if(outcome==='partial')expect(advanced.ledger).toMatchObject({Q001:'Completed',Q002:'Failed',Q003:'Completed'});
  await page.locator('#questTransition').getByRole('button',{name:/^Begin Q004/}).click();
  const narrative=page.locator('#questNarrativeBegin3341');
  await expect(async()=>{
@@ -3502,7 +3509,7 @@ for(const outcome of ['all','main','expired'])test(`WE001 solo ${outcome} settle
  await choice.click();
  const scout={location:'L001',id:'E004',openingScout:true};
  const raider={location:'L001',id:'E001',openingScout:false};
- const roster=outcome==='all'?[scout]:outcome==='expired'?[scout,scout,raider]:[scout,scout];
+ const roster=outcome==='all'?[scout]:outcome==='expired'||outcome==='floor'?[scout,scout,raider]:[scout,scout];
  await expect.poll(read).toMatchObject({event:'WE002',quest:'Q004',downtime:false,opening:true,
   forestPlaced:true,trails:1,actions:opening.actions-1,roster});
  const revealed=await read();
@@ -3513,6 +3520,42 @@ for(const outcome of ['all','main','expired'])test(`WE001 solo ${outcome} settle
  await page.evaluate(value=>{applyLoadedSave(value);lobbyClose()},save);
  await expect.poll(read).toEqual(revealed);
  await info.attach('we001-q004-first-paid-reveal',{body:JSON.stringify({outcome,before,advanced,opening,revealed,restored:await read()}),contentType:'application/json'});
+});
+
+test('WE001 solo all-three settlement awards XP to Downed Lyra and preserves a Lost Hero',async({page},info)=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q003',['Aldric','Lyra','Seraphine']);
+  lobbySetMultiplayerControls('local','WE001-XP','Aldric');lobbyClose();
+  const history=['Q001','Q002','Q003'].map((quest,index)=>({event:'WE001',quest,outcome:'Completed',day:index+1}));
+  Object.assign(g.campaign,{instanceId32537:'we001-down-saved',downtime:true,activeEvent:'WE001',currentQuest:'Q003',day:4,
+   history,lastQuestOutcome:history.at(-1),questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Completed'},
+   afterQuestExplore32920:{active:false,quest:'Q003'},afterQuestExploreDismissed32920:{Q003:true},heroFates:{
+    Lyra:{status:'Downed',quest:'Q003',day:3},Seraphine:{status:'Lost',quest:'Q003',day:3}}});
+  Object.assign(g,{xp:{Aldric:200,Lyra:475,Seraphine:300},levels:{Aldric:2,Lyra:2,Seraphine:2}});
+  g.lyra.hp=0;g.seraphine.hp=0;render();
+ });
+ const read=()=>page.evaluate(()=>{
+  const participants=['Aldric','Lyra','Seraphine'];
+  const partyProgress=values=>Object.fromEntries(participants.map(hero=>[hero,values[hero]]));
+  return {event:g.campaign.activeEvent,quest:g.campaign.currentQuest,day:g.campaign.day,downtime:g.campaign.downtime,
+   xp:partyProgress(g.xp),levels:partyProgress(g.levels),hp:{Lyra:g.lyra.hp,Seraphine:g.seraphine.hp},fates:g.campaign.heroFates,
+   inspiration:g.campaign.we001OpeningInspiration1061??null};
+ });
+ const before=await read();
+ expect(before).toMatchObject({event:'WE001',downtime:true,xp:{Aldric:200,Lyra:475,Seraphine:300},
+  hp:{Lyra:0,Seraphine:0},inspiration:null});
+ await page.locator('#questTransition').getByRole('button',{name:/^Advance to WE002/}).click();
+ const expected={...before,event:'WE002',quest:'Q004',day:1,xp:{Aldric:250,Lyra:525,Seraphine:300},
+  levels:{Aldric:2,Lyra:3,Seraphine:2},inspiration:{state:'pending'}};
+ await expect.poll(read).toEqual(expected);
+ const settled=await read();
+ const save=await page.evaluate(()=>buildSaveFile('Goblin Raids XP settlement with Downed Lyra'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascWorldEventChain33627?.ready());
+ await page.evaluate(value=>{applyLoadedSave(value);lobbyClose()},save);
+ await expect.poll(read).toEqual(expected);
+ await info.attach('we001-goblin-raids-down-hero-xp',{body:JSON.stringify({before,settled,restored:await read()}),contentType:'application/json'});
 });
 
 test('World Event: a rapid hosted Advance waits for the completed Quest Downtime save',async({browser},info)=>{

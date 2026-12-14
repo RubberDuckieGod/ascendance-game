@@ -4564,16 +4564,17 @@ function applyWorldEventResolution(ev,forced){
  if(all){
   recordCampaignEffect(`${ev.id} reward: ${ev.allReward}`);
   if(ev.id==='WE001'){
-   awardPartyXp(50);
-   recordCampaignEffect(window.ascWorldEventRules33627.queueWE001OpeningInspiration(g));
+   const rules=window.ascWorldEventRules33627;
+   awardPartyXp(50,undefined,rules.we001XpRecipients(g));
+   recordCampaignEffect(rules.queueWE001OpeningInspiration(g));
    recordCampaignEffect('WE001: remove one Goblin Scout from Q004.');
   }
   log(`WORLD EVENT REWARD — ${ev.allReward}`);
  }
  else if(req){recordCampaignEffect(`${ev.id} result: ${ev.normalReward}`);log(`WORLD EVENT RESULT — ${ev.normalReward}`)}
- else{
+ else if(ev.id!=='WE001'||completed<2){
   recordCampaignEffect(`${ev.id} penalty: ${ev.penalty}`);
-  if(ev.id==='WE001'){g.reputation=(g.reputation||0)-1;recordCampaignEffect('WE001 penalty: add one Goblin Raider to the first encounter of Q004.')}
+  if(ev.id==='WE001')recordCampaignEffect(window.ascWorldEventRules33627.applyWE001Penalty(g));
   if(ev.id==='WE005'&&forced)g.reputation=Math.max(-5,Math.min(6,Number(g.reputation||0)-1));
   log(`WORLD EVENT PENALTY — ${ev.penalty}`);
  }
@@ -4595,9 +4596,8 @@ function advanceWorldEvent(reason='normal progression',forced=false){
  log(`WORLD EVENT BEGINS: ${next.id} — ${next.name}. Campaign Day resets to Day 1.`);
  render();
 }
-function awardPartyXp(amount,completedQuest){
+function awardPartyXp(amount,completedQuest,eligible=partyHeroes().filter(h=>!heroDefeated(h))){
  g.xp=g.xp||{};g.levels=g.levels||{};
- const eligible=partyHeroes().filter(h=>!heroDefeated(h));
  eligible.forEach(h=>{if(!g.levels[h])g.levels[h]=heroLevel(h);g.xp[h]=Number(g.xp[h]||0)+amount});
  if(completedQuest)window.ascQuestTransition33626?.captureQuestXP?.(completedQuest,eligible);
  refreshHeroLevels(true);
