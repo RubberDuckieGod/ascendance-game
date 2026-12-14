@@ -9,8 +9,8 @@ const passiveInFlight=new Set();
 const done=Symbol('Done');
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const attackMoveChoice=choice=>choice?.type==='attackMoveCard1061'||R.isLyraStrikeMove1061(choice);
-const followUpMove=choice=>attackMoveChoice(choice)||R.isSecondMoveCardChoice1061(choice);
-const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit'||followUpMove(choice));
+const followUpMove=choice=>attackMoveChoice(choice)||R.isSecondMoveCardChoice1061(choice)||choice?.type===R.dashingAssaultReturn1061;
+const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit'||followUpMove(choice)||R.isDashingAssaultChoice1061(choice));
 const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
 function permitted(h){
  if(!g||h!==controlledHero()||!R.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pSearch||pEnc||!mpCanControl(h))return false;
@@ -290,7 +290,7 @@ async function resolveOwnedPassives(h){
  for(let count=0;count<100;count++){
   const q=R.passiveChoices(g,h)[0];if(!q)return true;const args={choiceId:q.id};
   const {id,type}=q;
-  const movementChoice=q.type==='moveCardBenefit'||followUpMove(q);
+  const movementChoice=q.type==='moveCardBenefit'||followUpMove(q)||R.isDashingAssaultChoice1061(q);
   const movementReady=()=>!g.healingEntries33627?.[h]&&permitted(h);
   if((movementChoice||q.type==='repeatingShot1061')&&!movementReady())return false;
   const choices=actionChoices(h,()=>{
@@ -314,6 +314,18 @@ async function resolveOwnedPassives(h){
     const {benefit,drawAtTotem}=R.CARDS[q.card.id];
     args.mode=drawAtTotem?'draw':await choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
     if(!args.mode)return false;
+   }else if(type===R.dashingAssaultAttack1061){
+    const targets=R.dashingAssaultAttackTargets1061(g,h,q.tileKey);
+    const chosen=targets.length?await choose(targets,'Dashing Assault: choose an Enemy',
+     ({en})=>`Attack ${en.name} · ${en.hp} Health`,true,null):null;
+    if(!chosen&&targets.length)return false;
+    args.targetId=chosen?String(chosen.en.roomEnemyId3301||globalThis.ascEnemyWorld1074.uid(g,chosen.en)):null;
+   }else if(type===R.dashingAssaultReturn1061){
+    const destinations=R.dashingAssaultReturnMoves1061(g,h,q);
+    const move=await choose(destinations,'Dashing Assault: return to your previous Location?',
+     row=>`Return to ${row.t.name}`+(row.cost?` · ${row.cost} extra Action${row.cost===1?'':'s'}`:''),true,'Stay here');
+    args.tileKey=move?.key??null;
+    if(move){args.entryChoices=await cardMoveEntryChoices(h,move.key,choices);if(!args.entryChoices)return false}
    }else if(followUpMove(q)){
     const destinations=R.isSecondMoveCardChoice1061(q)?R.secondMoveCardDestinations1061(g,h,q):
      type==='attackMoveCard1061'?R.attackMoveCardDestinations1061(g,h,q.cardId):R.lyraStrikeMoves1061(g);
@@ -348,7 +360,7 @@ async function resolveOwnedPassives(h){
    const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
   }
-  if(R.isSecondMoveCardChoice1061(q)&&out?.entryReceipt)await processEntry(out.entryReceipt);
+  if((R.isSecondMoveCardChoice1061(q)||R.isDashingAssaultChoice1061(q))&&out?.entryReceipt)await processEntry(out.entryReceipt);
  }
  return false;
 }
@@ -1123,7 +1135,7 @@ function install(){
   if(op==='CARD_ENTRY_COMPLETE')return R.completeEntry(game,h,args);
   if(op==='ROCKET_BOOTS_CONTINUE')return R.continueRocketBoots(game,h,args,game===g?{log}:{});
   if(op==='PERFECT_FINALE_CONTINUE_1061')return R.continuePerfectFinale(game,h,args,game===g?{log}:{});
-  if(op==='RESOLVE_HEAL_PASSIVE')return R.resolveChoice(game,h,args,game===g?{log}:{});
+  if(op==='RESOLVE_HEAL_PASSIVE')return R.resolveChoice(game,h,args,game===g?{log,kill:creditKill}:{});
   if(op==='FIRE_TURRET')return R.fireTurret(game,h,args,game===g?{log,kill:creditKill}:{});
   if(op==='DEFEAT_SPIRIT_WOLF')return R.defeat(game,h,args);
   return actionBefore.apply(this,arguments);

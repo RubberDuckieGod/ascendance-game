@@ -212,7 +212,14 @@ function fixture(options={}){
    g.lootDeck.splice(index,1);
    addInventoryItem(hero,'LT142','loot',1);
   }
-  if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
+  if(options.orbOwner===hero){
+   if(options.finiteOrb){
+    const stock=g.lootDeck.indexOf('LT150');
+    if(stock<0)throw Error('Missing the stocked Orb of Ages.');
+    g.lootDeck.splice(stock,1);
+   }
+   addInventoryItem(hero,'LT150');
+  }
   if(options.masterEngineerPotionOwners?.includes(hero)){
    const index=g.lootDeck.indexOf('LT001');
    if(index<0)throw Error('Missing the stocked Minor Healing Potion.');
@@ -23347,6 +23354,75 @@ for(const [hosted,occupied] of [[false,true],[true,true],[false,false],[true,fal
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`H015-009 ${hosted?'hosted':'solo'} native Dashing Assault resolves its paid Cave-In, named Attack and ${hosted?'return':'stay'}`,
+ async({browser},info)=>{
+ const hero='Lucien',cardId='H015-009',site='1,0',uid='dashing-cave-in-native';
+ const room=await setup(browser,{quest:'Q010',actor:hero,party:[hero,'Mira'],turnActions:{[hero]:4,Mira:3},
+  cards:{[hero]:[cardId]},heroes:{Mira:{key:'-2,0'}},searchCard:'SD058',searchCardUid:uid,
+  questState:{activeEvent:'WE004',questStatus:{Q010:'Available'}},
+  tiles:{'0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   edges:{N:true,E:true,W:true},rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,searchCount:0,searchLimit:1},
+  [site]:{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],edges:{N:true,E:true,W:true}},
+  '2,0':{id:'L012',name:'Cave Entrance',terrain:'Cave',traits:['Outdoor','Cave Entrance'],edges:{N:true,W:true}}},
+  enemies:[{id:'E001',key:site,patch:{hp:5,max:5,armor:1}},{id:'E002',key:'2,0',patch:{hp:6,max:6}}]},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,cardId,site})=>{
+  const body=runtimeHeroState(hero),mine=g.tiles['0,0'];
+  const choice=ascHealingSummonsRules33627.passiveChoices(g,hero)[0];
+  return {x:body.x,actions:heroActionCount(hero),hand:body.hand.filter(card=>card.id===cardId).map(({uid})=>uid),
+   discard:body.discard.filter(card=>card.id===cardId).map(({uid})=>uid),rubble:!!mine.rubbleSearch,weak:!!mine.rubble1058,
+   traits:mine.traits,search:(g.partySearchDiscard1058||[]).map(({uid})=>uid),hp:g.tiles[site].enemies[0]?.hp??0,
+   offsite:g.tiles['2,0'].enemies[0].hp,choice:choice?{id:choice.id,type:choice.type,cardUid:choice.cardUid,start:choice.start}:null};
+ },{hero,cardId,site});
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Dashing Assault\b/});
+ const first=owner.getByRole('dialog',{name:'Dashing Assault: choose a connected revealed Location (Cancel keeps the card)',exact:true});
+ const attack=owner.getByRole('dialog',{name:'Dashing Assault: choose an Enemy',exact:true});
+ const retreat=owner.getByRole('dialog',{name:'Dashing Assault: return to your previous Location?',exact:true});
+ try{
+  const before=await read(owner),[physical]=before.hand;
+  expect(before).toEqual({x:0,actions:4,hand:[expect.any(String)],discard:[],rubble:false,weak:true,
+   traits:['Underground','Mine','Difficult Terrain'],search:[],hp:5,offsite:6,choice:null});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(copy=>pSearch?.card?.uid===copy,uid);
+  await owner.locator('#resolveSearch').click();
+  const searched={...before,actions:3,rubble:true,search:[uid]};
+  await check(searched);
+  await button.click();
+  await first.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(searched);
+  await button.click();
+  await first.getByRole('button',{name:'Goblin Mines · 1 extra Action',exact:true}).click();
+  await expect(attack.getByRole('button',{name:'Attack Goblin Raider · 5 Health',exact:true})).toBeVisible();
+  await expect(attack.getByRole('button',{name:/Goblin Archer|Skip Attack|Stay here/})).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('dialog',{name:/^Dashing Assault:/})).toHaveCount(0);
+  const waiting=await read(owner);
+  expect(waiting.choice).toEqual({id:expect.any(String),type:'dashingAssaultAttack1061',cardUid:physical,start:'0,0'});
+  const moved={...searched,x:1,actions:0,hand:[],discard:[physical],rubble:false,weak:false,traits:['Underground','Mine'],choice:waiting.choice};
+  await check(moved);
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await check(moved);
+   await owner.getByRole('button',{name:'Resolve Dashing Assault',exact:true}).click();
+  }
+  await attack.getByRole('button',{name:'Attack Goblin Raider · 5 Health',exact:true}).click();
+  await expect(retreat.getByRole('button',{name:'Return to Abandoned Mine',exact:true})).toBeVisible();
+  await expect(retreat.getByRole('button',{name:/Goblin Mines|Cave Entrance/})).toHaveCount(0);
+  const struck={...moved,hp:0,choice:{...waiting.choice,type:'dashingAssaultReturn1061'}};
+  await check(struck);
+  await retreat.getByRole('button',{name:hosted?'Return to Abandoned Mine':'Stay here',exact:true}).click();
+  const settled={...struck,x:hosted?0:1,choice:null};
+  await check(settled);
+  await reload(room,0,{claimTurn:false});
+  await check(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('h015-009-dashing-assault',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,searched,moved,struck,settled,restored:await read(owner)})});
+ }finally{await room.close()}
+});
+
 test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before its named Arrival',async({browser},info)=>{
  const hero='Lyra',site='1,0',gland='LT083',unrelated='LT031';
  const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,cards:{[hero]:[]},lootStock:[unrelated,gland],
@@ -25702,4 +25778,85 @@ for(const hosted of [false,true])test(
   await info.attach('eq119-wardblade-paid-attack',{contentType:'application/json',body:JSON.stringify(report)});
   await room.close();
  }
+});
+
+for(const hosted of [true,false])test(`H004-011 ${hosted?'hosted':'solo'} named Temporal Stasis saves Lyra during an Orb of Ages Fire Bomb activation`,async({browser},info)=>{
+ test.setTimeout(95000);
+ const victim='Lyra',hero='Vaelis',reserve='Seraphine',cardId='H004-011',sourceUid='fixture-E014-0';
+ const origin='0,0',site='1,0',casterSite='2,0',fireId='q007-orb-stasis-fire-bomb';
+ const room=await setup(browser,{quest:'Q007',round:3,party:[victim,hero,reserve],actor:victim,threeClients:true,
+  orbOwner:victim,finiteOrb:true,heroes:{[victim]:{key:origin,hp:4,maxHp:8},[hero]:{key:casterSite},[reserve]:{key:origin}},
+  cards:{[hero]:[cardId],[victim]:['H002-003'],[reserve]:[]},deckCards:{[victim]:['H002-001','H002-004']},turnActions:{[victim]:3,[hero]:3},
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},
+  tiles:{[origin]:{id:'L047',name:'Merchant Caravan',terrain:'Road',edges:{E:true},visited:true,revealed:true,revealResolved:true},
+   [site]:{id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:true,E:true},visited:true,revealed:true,revealResolved:true},
+   [casterSite]:{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},visited:true,revealed:true,revealResolved:true}},
+  enemies:[{id:'E014',key:casterSite,patch:{conditions:['Stunned']}}],enemyPieces:[{id:fireId,key:site,kind:'Fire',sourceId:'E014',sourceUid,
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'}]},hosted);
+ const [owner,caster=owner,observer]=room.pages,errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,victim,cardId}){
+  const W=ascEnemyWorld1074,S=W.S,mage=S.body(game,hero),lyra=S.body(game,victim);
+  const copies=zone=>zone.filter(card=>card.id===cardId).map(card=>card.uid);
+  const scenario=ascMechanicsRules33621.orbScenarioKey(game);
+  return {round:game.round,hp:lyra.hp,key:W.key(S.position(game,victim)),actions:lyra.actions,
+   stasis:lyra[ascTemporalStasis1061.field]??null,actor:game.roomAuthority3300?.turnHero??null,
+   start:game.roomAuthority3300?.startSeqByHero[victim]??null,vaelisActions:mage.actions,vaelisTurn:mage.statusActivation33627?.start??null,
+   hand:copies(mage.hand),discard:copies(mage.discard),victimHand:game.lyraHand.map(card=>card.uid),victimDeck:game.lyraDeck.map(card=>card.uid),
+   orbStock:game.lootDeck.filter(id=>id==='LT150').length,orbCopies:game.inventory[victim].filter(row=>row.id==='LT150').reduce((sum,row)=>sum+row.qty,0),
+   orbUsed:!!game.extraTurns33621?.used?.[scenario],extra:game.extraTurns33621?.active?.[victim]??null};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,victim,cardId});
+ const chooser=caster.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+ const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state;
+ try{
+  const initial=await read(owner);
+  expect(initial).toMatchObject({hp:4,key:origin,actions:3,orbCopies:1,orbStock:0,orbUsed:false,hand:[expect.any(String)],
+   victimHand:[expect.any(String)],victimDeck:[expect.any(String),expect.any(String)]});
+  await owner.locator('#board .tile[data-key="1,0"]').click();
+  await expect.poll(()=>read(owner)).toMatchObject({round:initial.round,hp:2,key:site,actions:2,stasis:null,orbUsed:false});
+  const before=await read(owner),started=Date.now();
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expect(chooser).toContainText(hosted?'Fire Bomb would defeat Lyra Nightshade.':'Lyra Nightshade would be defeated.');
+  let held=null,waitMs=null;
+  if(hosted){
+   held=disk().temporalStasisHeroClaim1061;
+   expect(held).toMatchObject({kind:'orb',owner:hero,plan:{target:victim,from:site,cardUid:before.hand[0],cost:2,beforeHealth:2,lethalDamage:2,
+    fire:{id:fireId,key:site,sourceUid}}});
+   await expect(owner.getByRole('dialog',{name:'Temporal Stasis',exact:true})).toHaveCount(0);
+   await expect(observer.getByRole('dialog',{name:'Temporal Stasis',exact:true})).toHaveCount(0);
+   await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='TEMPORAL_STASIS_ORB_WAIT1061'&&packet.data?.commandId===id),held.commandId);
+   await reload(room,1,{claimTurn:false});
+   await expect(chooser).toBeVisible();
+   expect(disk().temporalStasisHeroClaim1061.requestId).toBe(held.requestId);
+   await new Promise(resolve=>setTimeout(resolve,Math.max(0,8500-(Date.now()-started))));
+   waitMs=Date.now()-started;
+   expect(waitMs).toBeGreaterThan(8000);
+   expect(await read(owner,disk().game)).toEqual(before);
+   expect(await owner.evaluate(()=>document.querySelector('#log')?.innerText||'')).not.toMatch(/Room command timed out/);
+  }
+  await chooser.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
+  const settledShape={round:before.round,hp:1,key:'9999,9999',actions:0,stasis:{from:site,draw:false,cardUid:before.hand[0]},
+   vaelisActions:before.vaelisActions-2,hand:[],discard:before.hand,victimHand:before.victimHand,victimDeck:before.victimDeck,
+   orbCopies:1,orbStock:0,orbUsed:true,extra:'LT150',...(hosted?{start:before.start+1,actor:null}:{})};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settledShape);
+  if(hosted){
+   expect(await read(owner,disk().game)).toMatchObject(settledShape);
+   expect(disk().temporalStasisHeroClaim1061).toBeUndefined();
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toMatchObject(settledShape);
+  }
+  const settled=await read(owner);
+  if(hosted){
+   await finishRound(room);
+   expect(await read(owner)).toMatchObject({round:before.round+1,key:'9999,9999',hp:1});
+   await claim(room,hero);
+  }else await owner.evaluate(hero=>switchHero(hero),hero);
+  const returnShape={round:before.round+Number(hosted),key:site,hp:1,stasis:null,orbCopies:1,orbUsed:true,victimHand:before.victimHand};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(returnShape);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(returnShape);
+  expect(errors).toEqual([]);
+  await info.attach('temporal-stasis-orb-fire-activation',{body:JSON.stringify({hosted,initial,before,held,waitMs,settled,returned:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
 });

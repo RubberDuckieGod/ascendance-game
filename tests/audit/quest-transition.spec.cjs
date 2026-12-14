@@ -3425,6 +3425,96 @@ test('WE001 solo Advance and first WE002 setup give each Hero Inspired until the
  await info.attach('we001-first-we002-inspired',{body:JSON.stringify({before,pending,opened,firstEnded,restored,ended}),contentType:'application/json'});
 });
 
+
+function prepareWE001Q004Roster({outcome}){
+ const all=outcome==='all',expired=outcome==='expired';
+ const current=outcome==='main'?'Q002':'Q003';
+ init(current,['Aldric']);
+ lobbySetMultiplayerControls('local','WE001-Q004-ROSTER','Aldric');lobbyClose();
+ const c=g.campaign,history=[{event:'WE001',quest:'Q001',outcome:'Completed',day:1}];
+ c.instanceId32537='we001-q004-roster-'+outcome;
+ if(expired&&!ascMasterworksDowntimeCapability1061.activateFresh(g))
+  throw Error('Expected a fresh actual Masterworks campaign before restoring its later checkpoint.');
+ if(expired)history.push(
+  {event:'WE001',quest:'Q002',outcome:'Retreated',day:2},
+  {event:'WE001',quest:'Q002',outcome:'Failed',day:3},
+  {event:'WE001',quest:'Q003',outcome:'Retreated',day:4});
+ else{
+  history.push({event:'WE001',quest:'Q002',outcome:'Completed',day:2});
+  if(all)history.push({event:'WE001',quest:'Q003',outcome:'Completed',day:3});
+ }
+ Object.assign(c,{activeEvent:'WE001',currentQuest:current,
+  day:expired?5:all?4:3,downtime:!expired,history,lastQuestOutcome:history.at(-1),
+  questStatus:{Q001:'Completed',Q002:expired?'Available':'Completed',Q003:all?'Completed':'Available'},
+  afterQuestExplore32920:{active:false,quest:current},afterQuestExploreDismissed32920:{[current]:true},
+  heroFates:{},effects:[]});
+ g.reputation=4;g.xp.Aldric=200;g.levels.Aldric=2;g.gold=37;
+ g.tiles['0,0'].enemies=[];g.phase='Hero Phase';g.actions=3;
+ render();
+}
+
+function inspectWE001Q004Roster(){
+ const c=g.campaign,q=c.genericQuest;
+ return {event:c.activeEvent,quest:c.currentQuest,downtime:c.downtime,day:c.day,general:g.reputation,xp:g.xp.Aldric,
+  last:c.lastQuestOutcome,ledger:c.questStatus,actions:g.actions,opening:q?.flags?.startingScouts3304===true,
+  trails:q?.counters?.trails??null,forestPlaced:q?.flags?.q004CanonicalReveals1061?.L001===true,
+  roster:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>({
+   key,location:tile.id,id:ascEnemyWorld1074.enemyId(enemy),openingScout:ascQ004ScoutJournal1061.isOpeningScout(g,enemy),
+   uid:enemy.roomEnemyId3301??enemy.enemyUid1074??null
+  })))};
+}
+
+for(const outcome of ['all','main','expired'])test(`WE001 solo ${outcome} settlement sets the first paid Q004 reveal roster`,async({page},info)=>{
+ await open(page);await page.evaluate(prepareWE001Q004Roster,{outcome});
+ const read=()=>page.evaluate(inspectWE001Q004Roster);
+ const before=await read();
+ expect(before).toMatchObject({event:'WE001',downtime:outcome!=='expired',general:4,xp:200,roster:[]});
+ if(outcome==='expired'){
+  await page.locator('#campaignRetreatTop').click();
+  const confirmation=page.getByRole('dialog',{name:'Retreat from Q003?',exact:true});
+  await expect(confirmation).toContainText('consumes the current Campaign Day');
+  await confirmation.getByRole('button',{name:'Retreat Quest',exact:true}).click();
+ }else await page.locator('#questTransition').getByRole('button',{name:/^Advance to WE002/}).click();
+ await expect.poll(read).toMatchObject({event:'WE002',quest:'Q004',day:1,downtime:true,
+  general:outcome==='expired'?3:4,xp:outcome==='all'?250:200,roster:[]});
+ const advanced=await read();
+ if(outcome==='expired')expect(advanced.last).toMatchObject({quest:'Q003',outcome:'Retreated',day:5});
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q004/}).click();
+ const narrative=page.locator('#questNarrativeBegin3341');
+ await expect(async()=>{
+  if(await narrative.isVisible())await narrative.click();
+  expect(await read()).toMatchObject({quest:'Q004',downtime:false,opening:false,trails:0,roster:[]});
+ }).toPass({timeout:10000});
+ await declineDeepheartVisit(page);
+ await page.evaluate(()=>{
+  const index=g.pool.findIndex(tile=>tile.id==='L001');
+  if(index<0)throw Error('Missing the actual Q004 Forest Path card.');
+  g.pool.unshift(g.pool.splice(index,1)[0]);
+  // Isolate the scripted reveal from the later ordinary Travel Deck.
+  g.encDeck=[];render();
+ });
+ const opening=await read();
+ await expect.poll(()=>page.evaluate(()=>heroActionCount('Aldric'))).toBeGreaterThan(0);
+ await page.locator('#explore').click();
+ await expect(page.locator('#locName')).toContainText('L001');
+ const choice=page.locator('#placements').getByRole('button',{name:/^Place [NSEW] ·/}).first();
+ await expect(choice).toBeVisible();
+ await choice.click();
+ const scout={location:'L001',id:'E004',openingScout:true};
+ const raider={location:'L001',id:'E001',openingScout:false};
+ const roster=outcome==='all'?[scout]:outcome==='expired'?[scout,scout,raider]:[scout,scout];
+ await expect.poll(read).toMatchObject({event:'WE002',quest:'Q004',downtime:false,opening:true,
+  forestPlaced:true,trails:1,actions:opening.actions-1,roster});
+ const revealed=await read();
+ expect(revealed.roster).toHaveLength(roster.length);
+ const save=await page.evaluate(()=>buildSaveFile('Q004 first actual reveal after WE001'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
+ await page.evaluate(value=>{applyLoadedSave(value);lobbyClose()},save);
+ await expect.poll(read).toEqual(revealed);
+ await info.attach('we001-q004-first-paid-reveal',{body:JSON.stringify({outcome,before,advanced,opening,revealed,restored:await read()}),contentType:'application/json'});
+});
+
 test('World Event: a rapid hosted Advance waits for the completed Quest Downtime save',async({browser},info)=>{
  test.setTimeout(65000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBlackSunKey});

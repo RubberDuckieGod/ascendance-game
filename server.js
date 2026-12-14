@@ -1295,6 +1295,7 @@ function currentTemporalClaim1061(r){
  const {target}=held.plan;
  if(held.kind==='move')return t.turnHero===target&&!t.passed?.[target]&&
   enemyGrantActivation1074(g,target)===held.plan.move.activation?held:null;
+ if(held.kind==='orb')return t.activationSeq===held.activation&&!eligibleExtraTurn33621(g,t,target,'LT150').error?held:null;
  return !t.turnHero&&!t.started?.[target]?held:null;
 }
 function releaseTemporalClaimForDeparture1061(r,hero){
@@ -1312,9 +1313,10 @@ function releaseTemporalClaimForDeparture1061(r,hero){
  delete r.latestState[temporalClaimField1061];
 }
 function offerTemporalClaim1061(rn,peer,held){
- if(!held||!peer?.joinReady||peer.role!==held.owner)return;
+ if(!held||!peer?.joinReady)return;
  const {requestId,commandId,plan}=held;
- send(peer,{type:'TEMPORAL_STASIS_HERO_CLAIM_OFFER1061',room:rn,from:'SERVER',
+ if(held.kind==='orb'&&peer.role===plan.target)send(peer,{type:'TEMPORAL_STASIS_ORB_WAIT1061',room:rn,from:'SERVER',data:{commandId}});
+ if(peer.role===held.owner)send(peer,{type:'TEMPORAL_STASIS_HERO_CLAIM_OFFER1061',room:rn,from:'SERVER',
   data:{requestId,commandId,target:plan.target,cost:plan.cost}});
 }
 function prepareTemporalClaim1061(r,rn,cmd,hero,bone,statusReaction,breakFree){
@@ -1328,11 +1330,14 @@ function prepareTemporalClaim1061(r,rn,cmd,hero,bone,statusReaction,breakFree){
  const start=startHeroTurnStatuses33621(trial,turn,hero,temporalClaimReaction1061(trial,preparation),true);
  const held=temporalStasisClaim1061.hold(trial,{target:hero,token:start.statusToken,requestId:crypto.randomUUID(),commandId:String(cmd.id)});
  if(!held)return {reaction:temporalClaimReaction1061(g,preparation)};
+ return saveTemporalClaim1061(r,rn,{...held,preparation},'the Claim');
+}
+function saveTemporalClaim1061(r,rn,held,retry){
  const baseline=temporalClaimBaseline1061(r);
- r.latestState[temporalClaimField1061]={...held,preparation};
+ r.latestState[temporalClaimField1061]=held;
  if(!saveRoomState(rn,r.latestState)){
   Object.assign(r,baseline);
-  return {error:'The Temporal Stasis choice could not be saved. Retry the Claim.'};
+  return {error:`The Temporal Stasis choice could not be saved. Retry ${retry}.`};
  }
  for(const peer of r.clients)offerTemporalClaim1061(rn,peer,held);
  return {waiting:true};
@@ -1340,7 +1345,8 @@ function prepareTemporalClaim1061(r,rn,cmd,hero,bone,statusReaction,breakFree){
 function temporalClaimBaseline1061(r){
  return {...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300),
   processedHero3303:new Map(r.processedHero3303),processedCombat3301:new Map(r.processedCombat3301),
-  processedResource3310:new Map(r.processedResource3310),enemyTombstones3301:new Set(r.enemyTombstones3301)};
+  processedResource3310:new Map(r.processedResource3310),enemyTombstones3301:new Set(r.enemyTombstones3301),
+  mechanicsCommands33621:new Set(r.mechanicsCommands33621??gameFromRoom3300(r)?.mechanicsProcessed33621??[])};
 }
 function answerTemporalClaim1061(r,rn,ws,answer){
  const held=currentTemporalClaim1061(r),g=gameFromRoom3300(r),t=r.turnAuthority3300;
@@ -1352,10 +1358,12 @@ function answerTemporalClaim1061(r,rn,ws,answer){
  if(!held||ws.role!==held.owner||answer.requestId!==held.requestId||answer.commandId!==held.commandId||typeof answer.accept!=='boolean')
   return reply('REJECTED',{reason:'Only Vaelis may answer the current Temporal Stasis choice.'});
  if(held.kind==='move')return answerTemporalMove1061(r,rn,ws,held,answer,reply);
- const {target}=held.plan;
- const trial=clone3301(g),turn=clone3301(t);
- const start=startHeroTurnStatuses33621(trial,turn,target,temporalClaimReaction1061(trial,held.preparation),true);
- const outcome=temporalStasisClaim1061.settle(trial,held,ws.role,answer);
+ const {target}=held.plan,orb=held.kind==='orb';
+ const projected=orb?projectOrbStasisStart1061(r,target,held.preparation):null;
+ const trial=orb?projected?.game:clone3301(g),turn=orb?projected?.turn:clone3301(t);
+ const start=orb?projected?.start:startHeroTurnStatuses33621(trial,turn,target,temporalClaimReaction1061(trial,held.preparation),true);
+ const outcome=start&&temporalStasisClaim1061.settle(trial,held,ws.role,answer);
+ const commandType=orb?'MECHANICS_COMMAND':'TURN_COMMAND',reason=orb?'orb-temporal-stasis':'claim_turn';
  const baseline=temporalClaimBaseline1061(r);
  const retry=()=>{
   Object.assign(r,baseline);
@@ -1365,15 +1373,16 @@ function answerTemporalClaim1061(r,rn,ws,answer){
  if(!outcome){
   delete r.latestState[temporalClaimField1061];
   if(!saveRoomState(rn,r.latestState))return retry();
-  const reason='The Claim or Fire Bomb changed. Claim the turn again.';
-  for(const peer of r.clients)if(peer.role===target)send(peer,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',
-   data:{id:held.commandId,reason,turn:turnPublic3300(r)}});
-  return reply('REJECTED',{reason});
+  const error=orb?'Orb of Ages or Fire Bomb changed. Use the Orb again.':'The Claim or Fire Bomb changed. Claim the turn again.';
+  for(const peer of r.clients)if(peer.role===target)send(peer,{type:commandType+'_REJECTED',room:rn,from:'SERVER',
+   data:{id:held.commandId,reason:error,turn:turnPublic3300(r)}});
+  return reply('REJECTED',{reason:error});
  }
 
 
  r.latestState={...r.latestState,game:outcome.game};
  r.turnAuthority3300=turn;
+ if(orb)r.heroSeq3303=projected.heroSeq;
  delete r.latestState[temporalClaimField1061];
  r.latestState[temporalClaimReceipt1061]={requestId:held.requestId,commandId:held.commandId,accept:answer.accept,
   target,round:turn.round,scope:held.plan.scope};
@@ -1385,10 +1394,13 @@ function answerTemporalClaim1061(r,rn,ws,answer){
   (outcome.game.adventureLog??=[]).unshift('Temporal Stasis: Vaelis spends '+outcome.play.cost+(outcome.play.cost===1?' Action. ':' Actions. ')+target+' remains at 1 Health and leaves the battlefield.');
  }
  const life=finishHeroTurnStart33621(r,target,start);
+ const orbResult=orb?{extraTurn:'LT150',drawn:life.drawn}:null;
+ if(orb)Object.assign(r.latestState[temporalClaimReceipt1061],{kind:'orb',result:orbResult});
  turn.turnHero=life.canActivate?target:null;
  turn.activationSeq=Number(turn.activationSeq||0)+1;turn.seq++;
  r.revision=Number(r.revision||0)+1;
- rememberCommand3300(r,held.commandId,{op:'CLAIM_TURN',hero:target,round:turn.round});
+ if(orb)rememberMechanicsCommand33621(r,held.commandId);
+ else rememberCommand3300(r,held.commandId,{op:'CLAIM_TURN',hero:target,round:turn.round});
  applyTurnAuthorityToGame3300(r);
  if(!saveRoomState(rn,r.latestState))return retry();
  broadcastResources3310(r,rn,{reason:'hero-activation-status',by:target});
@@ -1396,14 +1408,15 @@ function answerTemporalClaim1061(r,rn,ws,answer){
  for(const peer of r.clients){
   send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,
    boneStatusOnly1071:!!held.preparation.bone,data:r.latestState});
-  if(peer.role===target)send(peer,{type:'TURN_COMMAND_ACK',room:rn,from:'SERVER',
-   data:{id:held.commandId,op:'CLAIM_TURN',hero:target,turn:turnPublic3300(r),heroTurnStarted:life.started,
-    ...(life.status?.breakFreeStart?{breakFreeStart1061:life.status.breakFreeStart}:{})}});
+  if(peer.role===target)send(peer,{type:commandType+'_ACK',room:rn,from:'SERVER',
+   data:{id:held.commandId,turn:turnPublic3300(r),...(orb?{result:orbResult}:{
+    op:'CLAIM_TURN',hero:target,heroTurnStarted:life.started,
+    ...(life.status?.breakFreeStart?{breakFreeStart1061:life.status.breakFreeStart}:{})})}});
  }
  if(life.status?.breakFreeStart?.enemyChanged)broadcastCombat3301(r,rn,{reason:'break-free-clears-stunned',by:target});
  reply('ACK',{accepted:answer.accept});
- broadcastTurn3300(r,rn,{reason:'claim_turn'});
- maybeRequestRoundResolution3300(r,rn,'claim_turn');
+ broadcastTurn3300(r,rn,{reason});
+ maybeRequestRoundResolution3300(r,rn,reason);
 }
 function temporalMovePlan1061(game,actor,command){
  const paid=game.enemyRules1074?.heroActionSpends?.[actor]?.temporalStasisMovePayment1061;
@@ -1488,6 +1501,12 @@ function buildTurnAuthority3300(r,carrySeq=0){
   modern&&startedHeroes.length===1?startedHeroes[0]:null;
  return {round:Number(g.round||1),phase:String(g.phase||'Hero Phase'),actions,started,startSeqByHero,firstActivationHero,passed,pendingByHero,turnHero,activationSeq:Number(saved.activationSeq||0),seq:Math.max(Number(carrySeq||0),Number(saved.seq||0)),resolving:false,resolveToken:null,resolverRole:null,resolveRequestedAt:0};
 }
+function rememberMechanicsCommand33621(r,id){
+ r.mechanicsCommands33621??=new Set(gameFromRoom3300(r).mechanicsProcessed33621||[]);
+ r.mechanicsCommands33621.add(id);
+ while(r.mechanicsCommands33621.size>1000)r.mechanicsCommands33621.delete(r.mechanicsCommands33621.values().next().value);
+ gameFromRoom3300(r).mechanicsProcessed33621=[...r.mechanicsCommands33621];
+}
 function extraTurnState33621(g){return g.extraTurns33621||(g.extraTurns33621={used:{},active:{}})}
 function extraTurnStatusFingerprint1061(g,t){
  return garrukStatusReaction1061.fingerprint(g,{...t,seq:0},0,0);
@@ -1506,14 +1525,45 @@ function stageExtraTurn33621(g,t,hero,source,key){
  statusRules33627.expireVolatileMagic1061(g,hero);
  if(st)for(const flag of ['turnAttackBonus','nextAttackBonus','connectedAttackThisTurn','movedTurn'])st[flag]=0;
 }
-function beginExtraTurn33621(r,hero,source,{earnedKey,reaction,side}={}){
+function orbStasisStartReaction1061(seed,reaction){
+ return seed?{...reaction,random:reaction?.random??temporalClaimRandom1061(seed),
+  returnRandom:temporalClaimRandom1061(seed+'-return')}:reaction;
+}
+function projectOrbStasisStart1061(r,hero,preparation){
+ const game=clone3301(gameFromRoom3300(r)),turn=clone3301(r.turnAuthority3300);
+ const simulated={...r,latestState:{...r.latestState,game},turnAuthority3300:turn,processedHero3303:new Map(r.processedHero3303)};
+ const eligible=eligibleExtraTurn33621(game,turn,hero,'LT150');
+ if(eligible.error)return null;
+ const choice=preparation.garruk;
+ const reaction=choice?garrukStatusReaction1061.resolution(game,choice.side,choice.token,hit=>
+  preparation.garrukAccept&&garrukStatusReaction1061.sameHit(choice,hit)?hit.cardUid:null):null;
+ if(reaction)reaction.random=()=>choice.random;
+ finishHeroStatuses33627(simulated,hero,choice?.side==='end'?reaction:null);
+ if(heroDefeated3300(game,hero))return null;
+ stageExtraTurn33621(game,turn,hero,'LT150',eligible.key);
+ const start=startHeroTurnStatuses33621(game,turn,hero,orbStasisStartReaction1061(preparation.seed,choice?.side==='start'?reaction:null),false);
+ return {game,turn,start,heroSeq:simulated.heroSeq3303};
+}
+function prepareOrbStasis1061(r,rn,cmd,hero,extraReaction){
+ const game=gameFromRoom3300(r),turn=r.turnAuthority3300;
+ if(!party3300(game).includes(temporalStasis1061.hero)||!temporalStasisClaim1061.fireAt(game,hero))return {};
+ if(r.enemyActivation1074||r.phaseTxn3320)return {error:'Finish the current Enemy activation before using Orb of Ages in Fire.'};
+ const preparation={seed:crypto.randomUUID(),garruk:extraReaction?.pending?game[garrukStatusReaction1061.field]:null,
+  garrukAccept:cmd.garrukStatusChoice1061?.accept===true};
+ const projected=projectOrbStasisStart1061(r,hero,preparation);
+ const held=projected&&temporalStasisClaim1061.hold(projected.game,{target:hero,token:projected.start.statusToken,
+  requestId:crypto.randomUUID(),commandId:String(cmd.id)});
+ return held?saveTemporalClaim1061(r,rn,{...held,kind:'orb',activation:turn.activationSeq,preparation},'Orb of Ages'):
+  {seed:preparation.seed};
+}
+function beginExtraTurn33621(r,hero,source,{earnedKey,reaction,side,startSeed}={}){
  const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
  const eligible=eligibleExtraTurn33621(g,t,hero,source,earnedKey);
  if(eligible.error)return eligible;
  finishHeroStatuses33627(r,hero,side==='end'?reaction:null);
  if(heroDefeated3300(g,hero)){t.seq++;applyTurnAuthorityToGame3300(r);return {extraTurn:null,ended:true,fatal:true}}
  stageExtraTurn33621(g,t,hero,source,eligible.key);
- const life=startHeroTurn33621(r,hero,side==='start'?reaction:null);
+ const life=startHeroTurn33621(r,hero,orbStasisStartReaction1061(startSeed,side==='start'?reaction:null));
  t.turnHero=life.canActivate?hero:null;t.activationSeq++;t.seq++;
  applyTurnAuthorityToGame3300(r);
  return {extraTurn:source,drawn:life.drawn};
@@ -1763,7 +1813,8 @@ function pendingGoblinTrapQuestDefeat1061(g){
  return !!defeat&&defeat.quest===g.campaign?.currentQuest&&defeat.round===g.round&&goblinTrapQuestDefeat1061(g);
 }
 function maybeRequestRoundResolution3300(r,rn,reason='turn-state',settledHero=null){
- if(currentTemporalClaim1061(r)?.kind==='move')return false;
+ const temporal=currentTemporalClaim1061(r);
+ if(temporal?.kind==='move'||temporal?.kind==='orb')return false;
  const activeGame1074=gameFromRoom3300(r),trapDefeat=pendingGoblinTrapQuestDefeat1061(activeGame1074);
  if(trapDefeat)reason='goblin-trap-quest-defeat';
  else if(!r.enemyActivation1074&&locationQuest33627.q002WagonsDestroyed(activeGame1074))reason='q002-wagons-destroyed';
@@ -14057,8 +14108,9 @@ wss.on('connection',ws=>{
    if(!departure&&(restorationMutations1061.has(m.type)||['START_ADVENTURE','PARTY_LORE_COMMAND',
       'ENEMY_ACTIVATION_REQUEST1074','ENEMY_ACTIVATION_RESULT1074','ENEMY_CHOICE_RESPONSE1074',
       'ENEMY_CHOICE_REQUEST1074','BONE_END_STATUS_CHOICE1071'].includes(m.type))){
-    if(m.type===(heldTemporalClaim.kind==='move'?'HERO_COMMAND':'TURN_COMMAND')&&
-       m.data?.id===heldTemporalClaim.commandId&&ws.role===heldTemporalClaim.plan.target){
+    const heldType=heldTemporalClaim.kind==='orb'?'MECHANICS_COMMAND':heldTemporalClaim.kind==='move'?'HERO_COMMAND':'TURN_COMMAND';
+    if(m.type===heldType&&m.data?.id===heldTemporalClaim.commandId&&ws.role===heldTemporalClaim.plan.target&&
+       (heldTemporalClaim.kind!=='orb'||m.data.op==='EXTRA_TURN')){
      for(const peer of r.clients)offerTemporalClaim1061(rn,peer,heldTemporalClaim);
      return;
     }
@@ -14634,7 +14686,8 @@ wss.on('connection',ws=>{
    const repeatingShotAction=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-002'||moveChoice?.type==='repeatingShot1061';
    const lyraStrikeMove=healingSummons33627.isLyraStrikeMove1061(moveChoice);
    const secondMoveCard=healingSummons33627.isSecondMoveCardChoice1061(moveChoice);
-   const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||moveChoice?.type==='attackMoveCard1061'||lyraStrikeMove||secondMoveCard;
+   const dashingChoice=healingSummons33627.isDashingAssaultChoice1061(moveChoice);
+   const chooseMoveBenefit=dashingChoice||moveChoice?.type==='moveCardBenefit'||moveChoice?.type==='attackMoveCard1061'||lyraStrikeMove||secondMoveCard;
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
    const rallyingPresence=cmd.op==='RALLYING_PRESENCE';
    const nightSovereign=cmd.op==='NIGHT_SOVEREIGN_1061';
@@ -14669,6 +14722,13 @@ wss.on('connection',ws=>{
    if(partyEncounterClaim&&(!ws.joinReady||!ws.rejoinToken3321||
       restoreClaims3321(r)[hero]?.hash!==hashRejoin3321(ws.rejoinToken3321))){
     reject(`Only the authenticated Hero may choose the ${partyEncounterClaim.name} reward.`);return;
+   }
+   const priorOrb=r.latestState?.[temporalClaimReceipt1061];
+   if(priorOrb?.kind==='orb'&&priorOrb.commandId===id&&priorOrb.scope===enemyWorld1074.scope(g)){
+    if(priorOrb.target!==hero||cmd.op!=='EXTRA_TURN'||Number(cmd.round)!==priorOrb.round){
+     reject('That command id belongs to another Orb of Ages use.');return;
+    }
+    send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,result:priorOrb.result,turn:turnPublic3300(r)}});return;
    }
    const priorTwinfangDecline=cardTwinDecline&&twinfangFlurry1061.cardDeclineReceipt(g,hero,id);
    if(priorTwinfangDecline){
@@ -14874,6 +14934,9 @@ wss.on('connection',ws=>{
    const extraReaction=extraTurnSource?prepareGarrukExtraTurn1061(r,rn,ws,cmd,extraTurnSource):null;
    if(extraReaction?.waiting)return;
    if(extraReaction?.error){reject(extraReaction.error);return}
+   const orbStasis=extraTurnSource==='LT150'?prepareOrbStasis1061(r,rn,cmd,hero,extraReaction):null;
+   if(orbStasis?.waiting)return;
+   if(orbStasis?.error){reject(orbStasis.error);return}
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
@@ -14887,7 +14950,7 @@ wss.on('connection',ws=>{
      ...(ascendantWillCard||areaEquipmentCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||keepBackChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
    if(extraTurnSource){
-    result=beginExtraTurn33621(r,hero,extraTurnSource,extraReaction?.sourceOptions);
+    result=beginExtraTurn33621(r,hero,extraTurnSource,{...extraReaction?.sourceOptions,startSeed:orbStasis?.seed});
     if(!result.error&&extraReaction?.pending)delete g[garrukStatusReaction1061.field];
    }
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
@@ -15504,8 +15567,19 @@ wss.on('connection',ws=>{
      // These reducers mutate only the detached trial; malformed choices may not
      // crash the room process or commit a partly resolved card.
      result=withEnemyRules1074(trial,()=>resolveCardEffect33627(trial,hero,cmd,id));
+     if(dashingChoice&&result.dashingAssaultAttack&&result.enemyDamage?.length){
+      rememberVerifiedAttack1061(trial,hero,id);
+      for(const hit of result.enemyDamage){
+       const defeated=hit.removed&&enemyMap3301(g).get(hit.enemyId)?.enemy;
+       if(defeated)locationQuest33627.awardRaiderKey(trial,hero,{...defeated,hp:0},{beforeHp:hit.hpBefore,removed:true});
+      }
+      partyResourceSources1058.combat(trial,result.enemyDamage);
+      C1058.evidenceGain(trial,partyResources1058.balances(g).evidence,'combat');
+      C1058.afterCombat(trial,C1058.battleBefore(g));partyResourceSources1058.exposeKiller(trial);
+      encounterCompletion33627.closeDefeated(trial,encounterCompletion33627.capture(g),{actor:hero,commandId:id,applied:result.enemyDamage});
+     }
      if(result.purification?.some(effect=>effect.reward?.gold))r.goldContext1067={source:'Encounter reward',hero,cardId:'EN052',detail:'All Fractures cleared'};
-     if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove||secondMoveCard)&&!result.error)for(const move of result.enemyEntries1074||[]){
+     if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove||secondMoveCard||dashingChoice)&&!result.error)for(const move of result.enemyEntries1074||[]){
       const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);
       const who=move.hero;
       partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,who,{x:fx,y:fy},{x,y},resourceDie1058);
@@ -15676,8 +15750,7 @@ wss.on('connection',ws=>{
      else beginExtraTurn33621(r,hero,'EQ044',{earnedKey:key});
     }
    }
-   r.mechanicsCommands33621.add(id);while(r.mechanicsCommands33621.size>1000)r.mechanicsCommands33621.delete(r.mechanicsCommands33621.values().next().value);
-   r.latestState.game.mechanicsProcessed33621=[...r.mechanicsCommands33621];
+   rememberMechanicsCommand33621(r,id);
    if(sabotage1061){
     const game=r.latestState.game,receipts=game.sabotageActionReceipts1061??=[];
     receipts.push({id,hero,op:cmd.op,tileKey:cmd.tileKey,round:t.round,epoch:questEpoch33626(r),
@@ -16585,6 +16658,10 @@ wss.on('connection',ws=>{
    const combatReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&!t.resolving&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!combatReaction33621){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before committing combat.",combat:combatPublic3301(r)}});return}
    ensureEnemyIds3301(g,r);const encounterBefore33627=encounterCompletion33627.capture(g),strongboxBefore1061=q002Strongbox1061.capture(g);
+   if(healingSummons33627.isDashingAssaultChoice1061(healingSummons33627.passiveChoices(g,hero)[0])||
+      Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.equipmentCard1061==='H015-009')){
+    rejectPerfectForm('Finish the current Dashing Assault through its paid named choices.');return;
+   }
    const localStrike=planPaidLocalStrike1061(r,g,t,hero,cmd);
    if(localStrike?.error){rejectPerfectForm(localStrike.error);return}
    const wardbladeBasic=planWardbladeBasic1061(r,g,t,hero,cmd);
@@ -18651,10 +18728,10 @@ wss.on('connection',ws=>{
    const diskState=r.pendingRouteMoveRefund1061?null:loadRoomState(rn);
    if(diskState){r.latestState=diskState;if(!r.revision)r.revision=1}
    if(r.latestState){ensureHeroStore3303(r);ensureExploreStore3305(r)}
-   const statusOffer=currentGarrukStatusOffer1061(r);
-   if(statusOffer)offerGarrukStatus1061(r,rn,ws,statusOffer);
+   const temporal=currentTemporalClaim1061(r),statusOffer=currentGarrukStatusOffer1061(r);
+   if(statusOffer&&temporal?.preparation?.garruk?.requestId!==statusOffer.requestId)offerGarrukStatus1061(r,rn,ws,statusOffer);
    const boneEnd=currentBoneStatus1071(r);if(boneEnd)sendBoneStatus1071(ws,rn,boneEnd);
-   offerTemporalClaim1061(rn,ws,currentTemporalClaim1061(r));
+   offerTemporalClaim1061(rn,ws,temporal);
    const blightOffer=r.latestState?.[blightGarrukOfferField1061];
    if(blightOffer&&typeof blightOffer.accepted!=='boolean'&&blightGarrukContext1061(r,blightOffer.actor,blightOffer.choice)?.stamp===blightOffer.stamp)offerBlightGarruk1061(rn,ws,blightOffer);
    send(ws,{type:r.latestState?'ROOM_STATE':'ROOM_EMPTY',room:rn,from:'SERVER',revision:r.revision||0,data:r.latestState||null});if(r.latestState){send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});send(ws,{type:'HERO_STATE',room:rn,from:'SERVER',data:heroPublic3303(r)});send(ws,{type:'EXPLORATION_STATE',room:rn,from:'SERVER',data:explorationPublic3305(r)});send(ws,{type:'RESOURCE_STATE',room:rn,from:'SERVER',data:resourcePublic3310(r)});send(ws,{type:'PHASE_STATE',room:rn,from:'SERVER',data:phasePublic3311(r)});send(ws,{type:'CAMPAIGN_AUTH_STATE',room:rn,from:'SERVER',data:syncCampaignAuthority3321(r,rn,r.latestState)});send(ws,{type:'PHASE_JOB_STATE',room:rn,from:'SERVER',data:phaseJobPublic3320(r)})}
@@ -18692,9 +18769,9 @@ wss.on('connection',ws=>{
    const settlingAnimalSpeech=ws.role==='Thorne'&&healingSummons33627.currentAnimalSpeech1061(game);
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
-   const heldTemporalMove=currentTemporalClaim1061(r);
-   const settlingTemporalMove=heldTemporalMove?.kind==='move'&&heldTemporalMove.plan.target===ws.role;
-   if(turn33618?.turnHero===ws.role&&!settlingMoveCard&&!settlingTemporalMove&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   const heldTemporal=currentTemporalClaim1061(r);
+   const settlingTemporal=(heldTemporal?.kind==='move'||heldTemporal?.kind==='orb')&&heldTemporal.plan.target===ws.role;
+   if(turn33618?.turnHero===ws.role&&!settlingMoveCard&&!settlingTemporal&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

@@ -11140,6 +11140,7 @@ if(typeof addHeroCondition==='function'){
   if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action')
    return window.ascHealingSummons33627?.playEagleEye1061(card,playExtraCard);
   if(card.id==='H011-020'&&card.speed==='Action')return chooseHandCataclysm(h,card);
+  if(h==='Lucien'&&card.id==='H015-009'&&card.speed==='Action')return window.ascHealingSummons33627?.play(card);
   if(h==='Lucien'&&card.id==='H015-002'&&card.speed==='Action')return chooseHandLungingStrike(h,card);
   if(card.speed==='Action'&&card.category==='Attack'&&mechanics?.needsWorldheartStance(h)){
    if(pendingHandAttack||!handAttackAvailable(h,card)||!await mechanics.prepareWorldheartAttack(h))return false;
@@ -11429,7 +11430,7 @@ if(typeof addHeroCondition==='function'){
        if(!heroDefeated(h)&&remaining)atk(h,c,remaining);
        return true;
      }
-     if(['H012-007','H012-009','H015-009'].includes(id)){let old={...heroPos(h)};if(!moveOne(h,id==='H015-009',c.name))return false;q=chooseEnemy(h,0,c.name);if(!q)return false;let bb={'H012-007':2,'H012-009':3,'H015-009':3}[id];let rr=atk(h,c,q,bb);if(id==='H012-007'&&rr.dead){let q2=chooseEnemy(h,0,'Rampage: bonus basic Attack');if(q2)atk(h,c,q2,0)}if(id==='H015-009'&&confirm('Dashing Assault: move back?'))enterHeroLocation(h,old.x,old.y,'Dashing Assault');return true}
+     if(['H012-007','H012-009'].includes(id)){if(!moveOne(h,false,c.name))return false;q=chooseEnemy(h,0,c.name);if(!q)return false;let bb={'H012-007':2,'H012-009':3}[id];let rr=atk(h,c,q,bb);if(id==='H012-007'&&rr.dead){let q2=chooseEnemy(h,0,'Rampage: bonus basic Attack');if(q2)atk(h,c,q2,0)}return true}
      if(id==='H015-020'){if(usedOnce(c))return false;for(let step=0;step<2;step++){if(!moveOne(h,true,'Perfect Finale'))break;let qx=chooseEnemy(h,0,'Perfect Finale: choose Enemy to Attack');if(qx)atk(h,c,qx,3)}return true}
      if(id==='H011-002'){
       const plan=takeHandAttackPlan(h,c);

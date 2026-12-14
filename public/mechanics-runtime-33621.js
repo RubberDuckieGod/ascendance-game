@@ -381,9 +381,22 @@ function localExtra(h,source,encounter=R.encounter(g)){
   for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
   const root=window.ascHeroRuntime3362?.root()||(game.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});
   if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
-  status?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);
-  if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete game.passedHeroes32521?.[h];
-  log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
+  status?.heroStart(h,{extra:true});
+  const complete=(afterFire=false)=>{
+   const active=!heroDefeated(h)&&!(afterFire&&window.ascStatusRules33627.offBoard(b));
+   if(active){
+    drawCardsForHero(h,2);
+    if(!heroHasCondition(h,'Stunned'))delete game.passedHeroes32521?.[h];
+   }else if(afterFire)(game.passedHeroes32521??={})[h]=true;
+   if(active||!afterFire)log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);
+   render();return {extraTurn:source};
+  };
+  const fire=orb&&window.ascEnemyRuntime1074?.waitForOrbFireStasis1061(game,h);
+  if(!fire)return complete();
+  const entry=localExtraChoice??{game},round=game.round;
+  localExtraChoice=entry;
+  return fire.then(settled=>settled&&G()===game&&game.round===round&&localExtraChoice===entry?complete(true):{cancelled:true})
+   .finally(()=>{if(localExtraChoice===entry)localExtraChoice=null;});
  };
  const waiting=status?.heroEnd(h)?.waiting;
  if(!waiting)return finish();
@@ -398,7 +411,7 @@ function localExtra(h,source,encounter=R.encounter(g)){
    while(offer){
     if(offer.game!==game||offer.hero!==h||offer.token!==token||!await offer.promise||!current())return {cancelled:true};
     const next=status.heroEnd(h)?.waiting;
-    if(!next)return finish();
+    if(!next)return await finish();
     if(next===offer)return {cancelled:true};
     offer=next;
    }
