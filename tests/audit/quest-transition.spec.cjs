@@ -3354,6 +3354,77 @@ test('Black Sun Key: hosted native Colossus defeat and final paid Anchor produce
  }finally{await connected.close()}
 });
 
+
+function prepareWE001InspiredSolo(){
+ init('Q003',['Aldric','Lyra']);
+ lobbySetMultiplayerControls('local','WE001-INSPIRED-SOLO','Aldric');lobbyClose();
+ const history=['Q001','Q002','Q003'].map((quest,index)=>({event:'WE001',quest,outcome:'Completed',day:index+1}));
+ Object.assign(g.campaign,{instanceId32537:'we001-inspired-solo-opening',activeEvent:'WE001',currentQuest:'Q003',
+  day:4,downtime:true,questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Completed'},
+  history,lastQuestOutcome:history.at(-1),effects:[],heroFates:{},
+  afterQuestExplore32920:{active:false,quest:'Q003'},afterQuestExploreDismissed32920:{Q003:true}});
+ g.xp={Aldric:200,Lyra:300};g.levels={Aldric:2,Lyra:2};g.gold=37;
+ g.tiles['0,0'].enemies=[];render();
+}
+
+function inspectWE001InspiredSolo(){
+ const c=g.campaign,details=hero=>{
+  const body=ascStatusRules33627.body(g,hero);
+  return {condition:ascStatusRules33627.has(body,'Inspired'),
+   sources:(body.statusDurations33628?.Inspired?.sources||[]).map(entry=>entry.source)};
+ };
+ return {event:c.activeEvent,quest:c.currentQuest,downtime:c.downtime,receipt:c.we001OpeningInspiration1061??null,
+  round:g.round,xp:g.xp,gold:g.gold,aldric:details('Aldric'),lyra:details('Lyra')};
+}
+
+test('WE001 solo Advance and first WE002 setup give each Hero Inspired until their own first End',async({page},info)=>{
+ const none={condition:false,sources:[]},inspired={condition:true,sources:['WE001']};
+ const view=()=>page.evaluate(inspectWE001InspiredSolo);
+ await open(page);
+ await page.evaluate(prepareWE001InspiredSolo);
+ const before=await view();
+ expect(before).toMatchObject({event:'WE001',quest:'Q003',downtime:true,receipt:null,gold:37,
+  xp:{Aldric:200,Lyra:300},aldric:none,lyra:none});
+ const transition=page.locator('#questTransition');
+ await transition.getByRole('button',{name:/^Advance to WE002/}).click();
+ const waiting={event:'WE002',quest:'Q004',downtime:true,receipt:{state:'pending'},gold:37,
+  xp:{Aldric:250,Lyra:350},aldric:none,lyra:none};
+ await expect.poll(view).toMatchObject(waiting);
+ const pending=await view();
+ await transition.getByRole('button',{name:/^Begin Q004/}).click();
+ const opening={...waiting,downtime:false,round:1,receipt:{state:'applied',quest:'Q004',heroes:['Aldric','Lyra']},
+  aldric:inspired,lyra:inspired};
+ const narrative=page.locator('#questNarrativeBegin3341');
+ await expect(async()=>{
+  if(await narrative.isVisible())await narrative.click();
+  expect(await view()).toMatchObject(opening);
+ }).toPass({timeout:10000});
+ await declineDeepheartVisit(page);
+ const opened=await view();
+ await expect.poll(()=>page.evaluate(()=>controlledHero())).toBe('Aldric');
+ const pass=page.locator('#pass32521');
+ await expect(pass).toBeEnabled();
+ await pass.click();
+ await expect.poll(view).toMatchObject({...opening,aldric:none});
+ const firstEnded=await view();
+ const save=await page.evaluate(()=>buildSaveFile('WE001 opening after Aldric’s first End'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
+ await page.evaluate(state=>{applyLoadedSave(state);lobbyClose()},save);
+ await expect.poll(view).toEqual(firstEnded);
+ const restored=await view();
+ await declineDeepheartVisit(page);
+ await page.evaluate(()=>{if(controlledHero()!=='Lyra')switchHero('Lyra')});
+ await expect.poll(()=>page.evaluate(()=>controlledHero())).toBe('Lyra');
+ expect((await view()).lyra).toEqual(inspired);
+ await expect(pass).toBeEnabled();
+ await pass.click();
+ const {round,...after}=opening;
+ await expect.poll(view).toMatchObject({...after,aldric:none,lyra:none});
+ const ended=await view();
+ await info.attach('we001-first-we002-inspired',{body:JSON.stringify({before,pending,opened,firstEnded,restored,ended}),contentType:'application/json'});
+});
+
 test('World Event: a rapid hosted Advance waits for the completed Quest Downtime save',async({browser},info)=>{
  test.setTimeout(65000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBlackSunKey});

@@ -828,6 +828,21 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(hostedGuidance)event.spiritMark1061=spiritMark;
  }
  const roarRules=window.ascHealingSummonsRules33627;
+ const warpath=event.isAttack&&event.attackerKind==='hero'&&!event.equipmentRider1061&&
+  roarRules?.warpathReceipt1061(gg,event.attackerId);
+ const warpathBasis=weaponBasis??event.vanguardAttackBasis1061;
+ if(warpath&&warpathBasis){
+  const attackBonus=warpath.cardUids.length,damage=W.roundAttackBonusDamage(amount,warpathBasis,0,attackBonus);
+  if(damage!==null){
+   amount+=damage;
+   const shift=basis=>({...basis,withoutBonus:basis.withoutBonus+attackBonus});
+   if(weaponBasis)weaponBasis=shift(weaponBasis);
+   if(quiverDamage)quiverDamage=shift(quiverDamage);
+   if(event.vanguardAttackBasis1061)event.vanguardAttackBasis1061=shift(event.vanguardAttackBasis1061);
+   if(online())event.warpath1061={...warpath,minimum:warpathBasis.minimum,withoutBonus:warpathBasis.withoutBonus};
+   roarRules.takeWarpath1061(gg,event.attackerId);
+  }
+ }
  const roarBonus=event.isAttack&&event.attackerKind==='hero'&&!event.equipmentRider1061&&roarRules?.battleRoarBonus1061(gg,event.attackerId);
  const roarBasis=weaponBasis??event.vanguardAttackBasis1061;
  if(roarBonus&&roarBasis){

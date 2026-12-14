@@ -3994,7 +3994,7 @@ const WORLD_EVENTS={
  ],required:['Q001','Q002'],next:'WE002',
  effects:'Goblin enemies gain +1 Movement during their first activation each round. Common Equipment only between quests. +1 Travel Encounter rolls.',
  encounterSeverityModifier:1,
- allReward:'All 3 completed: each Hero +50 XP; +1 Party Morale; remove one Goblin Scout from Q004.',
+ allReward:'All 3 completed: each Hero +50 XP; after full setup of the first Quest in WE002, each participating non-Defeated Hero gains Inspired until the end of their first turn; remove one Goblin Scout from Q004.',
  normalReward:'Q001 + Q002 completed: no additional World Event reward.',
  penalty:'Fewer than 2 quests completed: add one Goblin Raider to the first encounter of Q004 and lose 1 Reputation.'},
  WE002:{id:'WE002',name:'Goblin Warbands',dayLimit:6,quests:[
@@ -4555,7 +4555,15 @@ function renderQuestTransition(){
 }
 function applyWorldEventResolution(ev,forced){
  let completed=campaignCompletedCount(ev),all=completed===ev.quests.length,req=campaignRequiredComplete(ev);
- if(all){recordCampaignEffect(`${ev.id} reward: ${ev.allReward}`);if(ev.id==='WE001'){awardPartyXp(50);recordCampaignEffect('WE001: +1 Party Morale.');recordCampaignEffect('WE001: remove one Goblin Scout from Q004.')}log(`WORLD EVENT REWARD — ${ev.allReward}`)}
+ if(all){
+  recordCampaignEffect(`${ev.id} reward: ${ev.allReward}`);
+  if(ev.id==='WE001'){
+   awardPartyXp(50);
+   recordCampaignEffect(window.ascWorldEventRules33627.queueWE001OpeningInspiration(g));
+   recordCampaignEffect('WE001: remove one Goblin Scout from Q004.');
+  }
+  log(`WORLD EVENT REWARD — ${ev.allReward}`);
+ }
  else if(req){recordCampaignEffect(`${ev.id} result: ${ev.normalReward}`);log(`WORLD EVENT RESULT — ${ev.normalReward}`)}
  else{
   recordCampaignEffect(`${ev.id} penalty: ${ev.penalty}`);

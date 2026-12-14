@@ -23262,6 +23262,86 @@ for(const [hosted,crossing,decline] of [
  }finally{await room.close()}
 });
 
+for(const [hosted,occupied] of [[false,true],[true,true],[false,false],[true,false]])test(
+ `H012-015 ${hosted?'hosted':'solo'} native Warpath pays shared Cave-In and ${occupied?'boosts only its next Attack':'keeps an empty arrival unboosted'}`,
+ async({browser},info)=>{
+ const hero='Garruk',cardId='H012-015',searchId='SD058',site='1,0';
+ const room=await setup(browser,{quest:'Q010',actor:hero,party:[hero,'Aldric'],turnActions:{[hero]:occupied?4:3,Aldric:3},
+  heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[cardId,cardId,'H012-001']},
+  ...(occupied?{spentSearchCard:searchId}:{searchCard:searchId,searchCardUid:'warpath-cave-in'}),
+  questState:{activeEvent:'WE004',questStatus:{Q010:'Available'}},
+  tiles:{'0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   edges:{N:true,E:true,W:true},rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,rubbleSearch:occupied,
+   searchCount:Number(occupied),searchLimit:1},
+  [site]:{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],edges:{N:true,E:true,W:true}}},
+  enemies:occupied?[{id:'E001',key:site,patch:{hp:40,max:40,armor:0}}]:[]},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,cardId,site,searchId})=>{
+  const unit=runtimeHeroState(hero),origin=g.tiles['0,0'];
+  return {x:unit.x,actions:heroActionCount(hero),hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.map(({uid})=>uid),rubble:!!origin.rubbleSearch,weak:!!origin.rubble1058,
+   traits:origin.traits,search:[g.searchDeck,g.partySearchDiscard1058].map(rows=>(rows||[]).filter(row=>row.id===searchId).length),
+   hp:g.tiles[site].enemies[0]?.hp??null,bonus:g.warpath1061?.cardUids??[]};
+ },{hero,cardId,site,searchId});
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Warpath\b/}).last();
+ const title='Warpath: choose a connected revealed Location (Cancel keeps the card)',choice=owner.getByRole('dialog',{name:title,exact:true});
+ try{
+  const initial=await read(owner),[first,paid]=initial.hand;
+  expect(initial).toEqual({x:0,actions:occupied?4:3,hand:[expect.any(String),expect.any(String)],discard:[],
+   rubble:occupied,weak:true,traits:['Underground','Mine','Difficult Terrain'],search:occupied?[0,1]:[1,0],
+   hp:occupied?40:null,bonus:[]});
+  expect(paid).not.toBe(first);
+  const before=occupied?initial:{...initial,actions:2,rubble:true,search:[0,1]};
+  if(!occupied){
+   await owner.locator('#search').click();
+   await owner.waitForFunction(()=>pSearch?.card?.uid==='warpath-cave-in');
+   await owner.locator('#resolveSearch').click();
+   await check(before);
+  }
+  await card.click();
+  if(peer)await expect(peer.getByRole('dialog',{name:title,exact:true})).toHaveCount(0);
+  await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await card.click();
+  await choice.getByRole('button',{name:'Goblin Mines · 1 extra Action',exact:true}).click();
+  const moved={...before,x:1,actions:before.actions-2,hand:[first],discard:[paid],rubble:false,weak:false,
+   traits:['Underground','Mine'],bonus:occupied?[paid]:[]};
+  await check(moved);
+  await reload(room,0,{claimTurn:occupied});
+  await check(moved);
+  let firstAttack=null,finished=moved,wire=[];
+  if(occupied){
+   const {basic,chop,chopUid}=await owner.evaluate(()=>({basic:activeAttackValue(),chop:extraAttack('Garruk'),
+    chopUid:runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-001').uid}));
+   const useBasic=()=>owner.locator('#attack').click();
+   const useChop=()=>owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Savage Chop\b/}).click();
+   const firstDamage=hosted?basic+1:chop+3,secondDamage=hosted?chop+2:basic;
+   await (hosted?useBasic:useChop)();
+   firstAttack={...moved,actions:1,hp:moved.hp-firstDamage,bonus:[],discard:hosted?[paid]:[paid,chopUid]};
+   await check(firstAttack);
+   await (hosted?useChop:useBasic)();
+   finished={...firstAttack,actions:0,hp:firstAttack.hp-secondDamage,discard:[paid,chopUid]};
+   await check(finished);
+   if(hosted){
+    wire=await owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message)
+     .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+      .filter(event=>event.attack?.isAttack&&event.attack.attackerId==='Garruk').map(event=>({damage:event.afterDamage,
+       bonus:event.attack.warpath1061?.cardUids??[],ack:enemyAudit1074.packets.some(packet=>
+        packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id)}))));
+    expect(wire).toEqual([{damage:firstDamage,bonus:[paid],ack:true},{damage:secondDamage,bonus:[],ack:true}]);
+   }
+  }
+  await reload(room,0,{claimTurn:false});
+  await check(finished);
+  expect(dialogs).toEqual([]);
+  await info.attach('h012-015-warpath',{contentType:'application/json',
+   body:JSON.stringify({hosted,occupied,initial,before,moved,firstAttack,finished,restored:await read(owner),wire})});
+ }finally{await room.close()}
+});
+
 test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before its named Arrival',async({browser},info)=>{
  const hero='Lyra',site='1,0',gland='LT083',unrelated='LT031';
  const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,cards:{[hero]:[]},lootStock:[unrelated,gland],
