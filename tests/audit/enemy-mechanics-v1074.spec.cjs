@@ -156,7 +156,7 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
+  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ042','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
      options.pikePhalanx&&['EQ029','EQ031'].includes(weapon)){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
@@ -18454,6 +18454,78 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
  }finally{await room.close();await finished?.catch(()=>{})}
 });
 
+for(const hosted of [false,true])test(`EQ030 ${hosted?'hosted':'solo'} native Veilspawn Veil Step opens Steel Spear Brace across an open connection`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q023',party:['Mira','Aldric'],actor:'Mira',turnActions:{Mira:2,Aldric:0},
+  heroes:{Mira:{key:'0,0'},Aldric:{key:'1,0'}},equipped:{Aldric:{Weapon:'EQ030'}},cards:{Aldric:['H001-010']},
+  tiles:{'0,0':{id:'L081',name:'Collapsed Avenue',terrain:'Ruins',traits:['Underground','Buried City','Difficult Terrain'],edges:{E:1}},
+   '1,0':{id:'L082',name:'Buried Plaza',terrain:'Ruins',traits:['Underground','Buried City'],edges:{W:1}}},
+  enemies:[{id:'E045',key:'0,0'}]},hosted);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,entry=W.find(g,'fixture-E045-0',false),ctx=W.context(g,entry?.en);
+  return {round:g.round,enemy:entry&&{key:entry.key,hp:entry.en.hp,uid:entry.en.roomEnemyId3301??entry.uid,runtimeUid:entry.uid,id:W.enemyId(entry.en)},
+   weapon:g.equipped.Aldric.Weapon,miraHp:heroCurrentHp('Mira'),actions:heroActionCount('Aldric'),
+   hand:g.heroHand.filter(card=>card.id==='H001-010').map(card=>card.uid),discard:g.heroDiscard.map(card=>card.uid),
+   route:{from:ctx.tiles['0,0'].id,to:ctx.tiles['1,0'].id,difficult:ctx.tiles['0,0'].difficult,
+    open:W.openRevealedConnection(g,'0,0','1,0')&&W.openRevealedConnection(g,'1,0','0,0')}};
+ });
+ let finished;
+ try{
+  await trackIncomingArmor(room,'Mira');
+  await worker.evaluate(()=>{
+   const W=ascEnemyWorld1074,run=W.run,brace=W.steelSpearBraceAttack1061;
+   enemyAudit1074.veilStepBrace=[];
+   W.run=function(game,enemy,hook,[target]=[]){
+    const result=run.apply(this,arguments);
+    if(hook!=='afterAttack'||W.enemyId(enemy)!=='E045')return result;
+    const effect=result.effects.find(row=>row.ability==='E045.VeilStep');
+    if(effect)enemyAudit1074.veilStepBrace.push({effect,specialUsed:result.state.specialStepUsed,attacked:target?.id,
+     defenderHp:heroCurrentHp(target.id),engaged:W.context(game,enemy).heroes.some(hero=>hero.key===effect.fromKey&&hero.hp>0)});
+    return result;
+   };
+   W.steelSpearBraceAttack1061=function(game,hero,enemy,route){
+    const actions=heroActionCount(hero),result=brace.apply(this,arguments);
+    if(W.enemyId(enemy)==='E045'&&result)enemyAudit1074.veilStepBrace.push({route,actions,afterActions:heroActionCount(hero),result});
+    return result;
+   };
+  });
+  const before=await read(owner);
+  expect(before).toMatchObject({enemy:{key:'0,0',hp:expect.any(Number),id:'E045'},weapon:'EQ030',actions:0,hand:[expect.any(String)],discard:[],
+   route:{from:'L081',to:'L082',difficult:true,open:true}});
+  finished=finishRound(room);finished.catch(()=>{});
+  const picker=owner.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+  const reply=picker.getByRole('button',{name:'Brace against Veilspawn',exact:true});
+  await expect(reply).toBeVisible();
+  if(hosted)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+  const landed=await read(worker);
+  expect(landed).toMatchObject({round:before.round,enemy:{...before.enemy,key:'1,0'},actions:0,hand:before.hand,discard:[]});
+  expect(landed.miraHp).toBeLessThan(before.miraHp);
+  await reply.click();
+  const round=await finished;
+  const observed=await worker.evaluate(()=>({events:enemyAudit1074.veilStepBrace,
+   log:g.adventureLog.filter(row=>row.includes('Veilspawn')),
+   approval:enemyAudit1074.packets.filter(row=>row.type==='ENEMY_CHOICE_RESULT1074'&&row.data?.steelSpearBrace1061).map(row=>row.data)}));
+  expect(observed.events).toHaveLength(2);
+  expect(observed.events[0]).toMatchObject({effect:{sourceId:'E045',sourceUid:before.enemy.runtimeUid,ability:'E045.VeilStep',
+   type:'moveEnemy',fromKey:'0,0',toKey:'1,0',maxSteps:1,ignoreEngagement:true,ignoreTerrain:true,specialStep:true},
+   specialUsed:true,attacked:'Mira',defenderHp:landed.miraHp,engaged:true});
+  const [{result}]=observed.events.slice(1);
+  expect(observed.events[1]).toMatchObject({route:['0,0','1,0'],actions:0,afterActions:0,
+   result:{hero:'Aldric',copy:'EQ030',enemyId:before.enemy.uid,hpBefore:before.enemy.hp,defeated:false}});
+  expect(result.damage).toBeGreaterThan(0);
+  expect(result.hpAfter).toBe(before.enemy.hp-result.damage);
+  const after={round,weapon:'EQ030',enemy:{...landed.enemy,hp:result.hpAfter},miraHp:landed.miraHp,
+   hand:before.hand,discard:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(after);
+  if(hosted)expect(observed.approval).toEqual([expect.objectContaining({
+   optionId:'brace',answeredBy:'Aldric',steelSpearBrace1061:result})]);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(after);
+  await info.attach('veilspawn-veil-step-steel-spear-brace',{contentType:'application/json',
+   body:JSON.stringify({before,landed,after,observed})});
+ }finally{await room.close();await finished?.catch(()=>{})}
+});
+
 for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear answers an Enemy-phase Spiked Shield Push`,async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
   heroes:{Aldric:{hp:7,conditions:['Protected','Barrier']},Lyra:{key:'1,0'}},
@@ -20527,4 +20599,54 @@ for(const multi of [false,true])test(`H001-014 ${multi?'hosted':'solo'} Hold Fas
    contentType:'application/json',body:JSON.stringify({original,paid,end},null,2),
   });
  }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ042 ${hosted?'hosted':'solo'} native paid Shadowfang Basic deals Shadow and keeps the target’s Armor`,async({browser},info)=>{
+ const hero='Aldric',weapon='EQ042',name='Armored Raider';
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Lyra'],actor:hero,
+  equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[]},
+  enemies:[{id:'E001',key:'0,0',patch:{name,hp:20,max:20,armor:3}}]},hosted);
+ const [owner]=room.pages;
+ const view=page=>page.evaluate(({hero,weapon,name})=>{
+  const row=ascEnemyWorld1074.all(g).find(({en})=>en.name===name);
+  return {hp:row?.en.hp??0,armor:row?.en.armor,actions:heroActionCount(hero),
+   weapon:g.equipped[hero].Weapon,stock:g.equipmentDecks.Epic.filter(id=>id===weapon).length};
+ },{hero,weapon,name});
+ try{
+  const initial=await view(owner);
+  expect(initial).toEqual({hp:20,armor:3,actions:3,weapon,stock:0});
+  const base=await owner.evaluate(()=>activeAttackValue());
+  await owner.evaluate(name=>{
+   const W=ascEnemyWorld1074,damageEnemy=W.damageEnemy;
+   window.shadowfangAttackAudit=[];
+   W.damageEnemy=function(game,enemy,amount,attack,...args){
+    const result=damageEnemy.call(this,game,enemy,amount,attack,...args);
+    if(enemy.name===name)shadowfangAttackAudit.push({attack:{...attack},amount,damage:result.damage});
+    return result;
+   };
+  },name);
+  const attackButton=owner.locator('#attack');
+  await expect(attackButton).toBeEnabled();
+  await attackButton.click();
+  const expectedDamage=Math.max(1,base-initial.armor)+2;
+  const after={...initial,hp:initial.hp-expectedDamage,actions:2};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
+  const [local]=await owner.evaluate(()=>shadowfangAttackAudit);
+  const typed={equipmentCard1061:'BASIC',weaponId:weapon,weaponAttack:true,damageType:'Shadow'};
+  expect(local).toMatchObject({amount:expectedDamage-2,damage:expectedDamage,attack:typed});
+  let canonicalHit=null;
+  if(hosted){
+   const hits=await owner.evaluate(()=>enemyAudit1074.commands
+    .filter(({message})=>message.type==='COMBAT_COMMAND')
+    .flatMap(({message})=>message.data.enemyEvents1074||[])
+    .filter(event=>event.attack?.weaponId==='EQ042'));
+   expect(hits).toHaveLength(1);
+   [canonicalHit]=hits;
+   expect(canonicalHit).toMatchObject({attack:typed,incoming:expectedDamage-2,afterDamage:expectedDamage});
+  }
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
+  await info.attach('shadowfang-basic-damage-type',{contentType:'application/json',
+   body:JSON.stringify({hosted,initial,base,local,canonicalHit,after})});
+ }finally{await room.close();}
 });

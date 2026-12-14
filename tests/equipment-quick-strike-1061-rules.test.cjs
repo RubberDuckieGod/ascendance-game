@@ -394,7 +394,7 @@ test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload wi
  const ledger={selected:hero,ended:{}},ends=[];
  const statusSandbox={R:S,window:{ascTwinfangFlurry1061:Flurry},G:()=>restored,online:()=>false,syncing:false,controlledHero:()=>hero,
   ledger:()=>ledger,heroStart(){},heroEnd:actor=>{ends.push(actor);ledger.ended[actor]=true;},
-  boneStartPending:()=>false,boneEndPending:()=>false,partyHeroes:()=>restored.partyHeroes};
+  breakFreeStartPending:()=>false,boneStartPending:()=>false,boneEndPending:()=>false,partyHeroes:()=>restored.partyHeroes};
  vm.runInNewContext(statusSource.slice(statusStart,statusEnd),statusSandbox);
  statusSandbox.syncSolo();
  assert.deepEqual(ends,[]);

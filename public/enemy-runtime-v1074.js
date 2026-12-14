@@ -1556,7 +1556,7 @@ function entryLoot(en){
 function confirmSteelSpearBrace1061(message,acceptLabel,signal){
  return window.ascGameChoice.confirm({title:'Steel Spear — Brace',message,acceptLabel,declineLabel:'Decline Brace',signal});
 }
-async function steelSpearBrace1061(en,route,{forcedEntryId,matronVeinEffect}={}){
+async function steelSpearBrace1061(en,route,{forcedEntryId,matronVeinEffect,veilStep1061}={}){
  const game=G(),hosted=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId();
  if(hosted&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return;
  for(const hero of W.party(game)){
@@ -1567,7 +1567,7 @@ async function steelSpearBrace1061(en,route,{forcedEntryId,matronVeinEffect}={})
    const answer=await roomEquipmentDamage(hero,phaseTxnId,'steelSpearBrace1061',{
     enemyId:en.roomEnemyId3301,route,copy:entry.copy,enemyHpBefore:num(en.hp),beforeState:copy(en.enemyState1074||{}),
     heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
-    ...(forcedEntryId?{forcedEntryId}:{}),
+    ...(forcedEntryId?{forcedEntryId}:{}),...(veilStep1061?{veilStep1061}:{}),
    });
    if(answer.optionId!=='brace'||!answer.steelSpearBrace1061)continue;
    approved=answer.steelSpearBrace1061;
@@ -1637,7 +1637,12 @@ async function moveEnemy(en,to,opts={}){
  if(p&&!opts.noReactions){
   await extraEnemyEntryReactionWindow(en,p,route);
   if(!opts.forced)await settleSnareEntry1061(gg,en,route);
-  if(!opts.deferSteelSpearBrace&&(!opts.forced||!boundObjectiveRoom())&&en.hp>0)await steelSpearBrace1061(en,route);
+  if(!opts.deferSteelSpearBrace&&(!opts.forced||!boundObjectiveRoom())&&en.hp>0){
+   const veilStep1061=opts.ability==='E045.VeilStep'&&opts.sourceId==='E045'&&opts.sourceUid===q.uid&&
+    opts.targetUid===q.uid&&opts.fromKey===q.key&&opts.toKey===to&&opts.activationToken===en.enemyState1074?.activationToken?
+    {from:q.key,to,activation:opts.activationToken}:undefined;
+   await steelSpearBrace1061(en,route,{veilStep1061});
+  }
  }
  if(en.hp>0&&ctx.heroes.some(h=>h.hp>0&&h.key===to))S.remove(en,'Hidden');
  W.reconcileTethers(gg);return true;
@@ -5111,7 +5116,7 @@ function wrapAttack(name,identify){
   const glaiveBasic=name==='attack'&&!activeGrant&&info.equipmentBasic==='EQ035';
   const glaiveCard=name==='lyraAttackEnemy'&&!activeGrant&&
    window.ascBasicWeaponFollowUp1061?.holdsGlaiveCard1061(info.hero,info.card)?{cardId:printedId,cardUid}:null;
-  const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
+  const shadowBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId===primaryWeapon)&&
    gear?.basicDamageType(G(),info.hero)==='Shadow';
   const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
@@ -5130,10 +5135,10 @@ function wrapAttack(name,identify){
    ...(stormBowCard1061?printedId==='H005-001'?{stormBowHunterShot1061:stormBowCard1061}:{stormBowCard1061}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
    ...(glaiveCard?{glaiveSweepingCard1061:glaiveCard}:{}),
-   ...((wandBasic||stormBowBasic1061||stormBowCard1061||hexwoodBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||stormBowBasic1061||stormBowCard1061||shadowBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic||stormBowBasic1061||hexwoodBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||stormBowBasic1061||shadowBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
    executionerBasic1061:executionerBasic||(!printedId||printedId==='BASIC'?prior?.executionerBasic1061:undefined),
    dragonLanceBasic1061:lanceBasic||inheritedLanceBasic,dragonLanceCard1061:lanceCard,
    ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
@@ -5146,12 +5151,12 @@ function wrapAttack(name,identify){
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
     !!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
-    wandBasic||!!stormBowBasic1061||!!stormBowCard1061||hexwoodBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
+    wandBasic||!!stormBowBasic1061||!!stormBowCard1061||shadowBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:lightningCard||wandBasic?'Lightning':
-    /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':hexwoodBasic?'Shadow':prior?.damageType||'Physical',
+    /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':shadowBasic?'Shadow':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
   if(name==='runtimeHeroAttackEnemy'&&info.hero==='Vaelis'&&printedId==='H004-001'&&!activeGrant){
    const boltLens=paidArcaneBoltLens1061(info.card,info.enemy);
