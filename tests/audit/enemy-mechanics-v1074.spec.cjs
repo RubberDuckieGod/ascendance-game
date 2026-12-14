@@ -281,6 +281,12 @@ function fixture(options={}){
  if(options.reputation!==undefined)g.reputation=options.reputation;
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
+ if(options.declinedLowWardArrival){
+  // This save starts after Rowan declined the optional Low Ward Arrival.
+  const {entries}=ascFirstVisit1061.store(g);
+  entries.L069={id:'L069',key:'0,0',hero:actor,owner:actor,stage:'used',round:g.round,
+   starting:true,arrived:true,declined:true};
+ }
  if(options.savedLowWardHunterRoll){
   const sources=ascPartyResourceSources1058;
   const carrier=g.campaign.genericQuest.flags.witnessCarrier;
@@ -19442,7 +19448,7 @@ for(const [hosted,actualGrant] of [[false,false],[true,false],[true,true]])test(
  const hero='Rowan',uidPrefix='H005-002-';
  // Load either the authored post-placement state or a pending printed role-owned Hunters roll.
  const room=await setup(browser,{quest:'Q015',party:hosted?[hero,'Aldric']:[hero],actor:hero,round:1,
-  startingWeapon:hero,cards:{[hero]:['H005-002']},questState:{activeEvent:'WE005',
+  startingWeapon:hero,cards:{[hero]:['H005-002']},declinedLowWardArrival:true,questState:{activeEvent:'WE005',
    genericQuest:{id:'Q015',resolved:false,flags:{witnessCarrier:actualGrant?'Aldric':hero,firstHunters1058:true},counters:{harm:0,evidence:0}}},
   tiles:{'0,0':{id:'L069',name:'Low Ward',terrain:'Urban',edges:actualGrant?{E:1}:{}},
    ...(actualGrant?{'1,0':{id:'L070',name:'River Docks',terrain:'Urban',edges:{W:1}}}:{})},

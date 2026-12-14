@@ -3372,3 +3372,15 @@ test('EN001 ordinary scope retains the Site restriction, supported body adjustme
  tile.revealed=false;
  assert.match(E.resolve(g,p,{},env).error,/revealed Road, Forest, or Plains/);
 });
+
+
+
+test('EN090 accepts the actual Abyssal terrain independently of World Event suppression',()=>{
+ const {readFileSync}=require('node:fs'),{join}=require('node:path');
+ const source=readFileSync(join(__dirname,'../public/campaign56-3350.js'),'utf8');
+ const registry=source.split('\n').find(line=>line.startsWith('const C56_LOCATIONS='));
+ const abyssal=JSON.parse(registry.slice(registry.indexOf('=')+1,-1)).filter(tile=>tile.terrain==='Abyssal');
+ assert.deepEqual(abyssal.map(tile=>tile.id),['L198']);
+ const terrain=require('../public/merchant-terrain-rules-33627.js');
+ assert.equal(terrain.eligibleEncounterIndex([card('EN090')],abyssal[0],'Travel'),0);
+});

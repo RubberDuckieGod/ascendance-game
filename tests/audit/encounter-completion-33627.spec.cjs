@@ -700,6 +700,14 @@ for(const online of [false,true])test(
   room=await setup(browser,server,online,{id:'EN090',quest:'Q057',deepLooksBack:true});
   const [actor,peer]=room.pages;
   await actor.waitForFunction(()=>ascEncounterEffectsRuntime1070?.ready());
+  const declinePeerArrival=async()=>{
+   const arrival=peer?.locator('dialog#firstVisitDialog1061[data-first-visit-feature1061="L186"][open]');
+   if(!arrival||!await arrival.isVisible())return;
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  };
+  // The prepared Sea site can offer the prior optional Arrival in the other tab.
+  await declinePeerArrival();
   const before=await actor.evaluate(deepLooksBackView);
   expect(before).toEqual({lore:0,inspired:[true,true],hands:[['native-en090-shield'],['native-en090-quick']],
    discards:[[],[]],encounterStock:['native-en090-original'],encounterDiscard:[]});
@@ -715,6 +723,7 @@ for(const online of [false,true])test(
    await expect(actor.getByRole('button',{name:'Answer The Deep Looks Back',exact:true})).toHaveCount(0);
    const held=await peer.evaluate(deepLooksBackView,await canonical(peer));
    expect(held).toEqual({...before,encounterStock:[]});
+   await declinePeerArrival();
    await answer.click();
   }
   const reply=(peer||actor).getByRole('dialog',{name:'The Deep Looks Back',exact:true});

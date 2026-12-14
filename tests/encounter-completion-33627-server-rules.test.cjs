@@ -9271,6 +9271,7 @@ test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and
   {label:'Q057 Maelstrom Rim active Hero chooses no effect',quest:'Q057',event:'WE019',location:'L186',severity:4},
   {label:'Q057 Maelstrom Rim individual discard or loss resumes after rejoin',quest:'Q057',event:'WE019',location:'L186',severity:5,discard:true,lost:true},
   {label:'Q057 Maelstrom Rim both Heroes select physically distinct discards',quest:'Q057',event:'WE019',location:'L186',severity:6,discard:true,peerDiscard:true},
+  {label:'Q057 Maelstrom Rim empty hands lose Inspired without an owner offer',quest:'Q057',event:'WE019',location:'L186',severity:6,emptyHands:true},
   {label:'Q057 Maelstrom Rim holds E104 victory Lore',quest:'Q057',event:'WE019',location:'L186',severity:7,battle:true},
   {label:'Q059 Abyssal Shelf remains a valid ordinary Sea test',quest:'Q059',event:'WE020',location:'L195',severity:1},
   {label:'Q051 Bell Cavern does not qualify via Sea connections',quest:'Q051',event:'WE017',location:'L175',severity:1,blocked:'terrain'},
@@ -9291,6 +9292,7 @@ test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and
    tiles:{'0,0':{...locations[row.location],visited:true,revealed:true,enemies:[]}},partyLore1058:0,
    encDeck:[{...printed,uid:'en090-original',fixedSeverity:row.severity}],encDiscard:[]});
   game.lyra.actions=3;game.lyra.conditions=['Inspired','Guarded'];game.lyraHand=[otherCard];game.equipped.Aldric.Weapon='EQ008';
+  if(row.emptyHands){game.heroHand=[];game.lyraHand=[];}
   if(row.entry)game.tiles={
    '0,0':{...locations.L185,visited:true,revealed:true,enemies:[]},
    '0,-1':{...locations.L186,visited:false,revealed:true,revealResolved:true,enemies:[]},
@@ -9340,7 +9342,7 @@ test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and
   const pending=opened.data.result.pending;
   assert.equal(pending.card.uid,'en090-original');
   assert.equal(pending.severity,row.severity);
-  const choices=row.severity>=3&&row.severity<=6?{'omen-Aldric':row.discard?'0:'+ownerCard.uid:'alternative'}:{};
+  const choices=!row.emptyHands&&row.severity>=3&&row.severity<=6?{'omen-Aldric':row.discard?'0:'+ownerCard.uid:'alternative'}:{};
   const command={id:'en090-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:choices};
   assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
   const privateKey=regionalEncounterEffects.crownWhispersPrivateKey;
@@ -9384,7 +9386,19 @@ test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and
    assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply)).data.duplicate,true);
   }
-  const game=(await peer.canonical()).data.game;
+  const peerState=(await peer.canonical()).data;
+  const game=peerState.game;
+  if(row.emptyHands){
+   assert.equal(accepted.data.result.crownWhispersWaiting1061,undefined);
+   assert.equal(peerState.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   assert.deepEqual([game.heroHand,game.lyraHand,game.heroDiscard,game.lyraDiscard],[[],[],[],[]]);
+   assert.deepEqual([statusRules.has(game,'Inspired'),statusRules.has(game.lyra,'Inspired')],[false,false]);
+   assert.equal(game.partyLore1058,1);
+   assert.equal(game.actions,before.game.actions);
+   assert.deepEqual(game.encDiscard.map(card=>card.uid),['en090-original']);
+   assert.deepEqual(read().game.encDiscard,game.encDiscard);
+   return;
+  }
   assert.equal(game.actions,before.game.actions);
   assert.equal(game.hp,before.game.hp);
   assert.equal(game.lyra.hp,before.game.lyra.hp);
