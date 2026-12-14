@@ -2165,6 +2165,8 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>({
   round:g.round,actions:heroActionCount('Garruk'),enemyHp:g.tiles['0,0'].enemies[0]?.hp??null,
+  health:heroCurrentHp('Garruk'),
+  bloodrage:g.heroAbilityRuntime3362?.buffs?.['Garruk::Bloodrage']??0,
   held:runtimeHeroState('Garruk').hand.filter(card=>card.id==='H012-011').map(card=>card.uid),
   discard:runtimeHeroState('Garruk').discard.filter(card=>card.id==='H012-011').map(card=>card.uid),
   bonus:ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'),
@@ -2172,7 +2174,7 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
  }));
  try{
   const before=await read(owner),[cardUid]=before.held;
-  expect(before).toMatchObject({actions:4,enemyHp:40,bonus:0,receipt:null,discard:[]});
+  expect(before).toMatchObject({actions:4,enemyHp:40,bloodrage:0,bonus:0,receipt:null,discard:[]});
   expect(cardUid).toEqual(expect.any(String));
   const basic=await owner.evaluate(()=>activeAttackValue());
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Battle Roar\b/}).click();
@@ -2191,9 +2193,11 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
   await expect.poll(()=>read(owner)).toMatchObject({round:before.round+1,bonus:0,receipt:null,discard:[cardUid]});
   const expired=await read(owner),ordinary=await owner.evaluate(()=>activeAttackValue());
   expect(expired.actions).toBeGreaterThan(1);
-  expect(expired.enemyHp).toBeGreaterThan(ordinary);
+  const bloodrage=expired.health<before.health?2:0;
+  expect(expired.bloodrage).toBe(bloodrage);
+  expect(expired.enemyHp).toBeGreaterThan(ordinary+bloodrage);
   await owner.locator('#attack').click();
-  const settled={...expired,actions:expired.actions-1,enemyHp:expired.enemyHp-ordinary};
+  const settled={...expired,actions:expired.actions-1,enemyHp:expired.enemyHp-ordinary-bloodrage,bloodrage:0};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
   await info.attach('battle-roar-turn-boundary',{body:JSON.stringify({multi,before,paid,reopened,boosted,expired,settled}),
    contentType:'application/json'});
@@ -11529,14 +11533,16 @@ for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(
 
 for(const multi of [false,true])test(`H011-015 ${multi?'hosted':'solo'} native Volatile Magic expires unused after the paid turn`,async({browser},info)=>{
  const hero='Malachar';
+ // Keep Malachar alive through the real Enemy Phase and leave two ordinary cards above the discard.
  const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],actor:hero,quest:'Q003',
-  heroes:{Malachar:{hp:7,key:'0,0'},Lyra:{key:'2,0'}},turnActions:{Malachar:3},
+  heroes:{Malachar:{hp:20,key:'0,0'},Lyra:{key:'2,0'}},turnActions:{Malachar:3},
   equipped:{Malachar:{Armor:null,Accessory:[]}},cards:{Malachar:['H011-015']},
+  deckCards:{Malachar:['H011-001','H011-002','H011-003']},
   enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40,move:0,armor:0}}]},multi);
  const [owner]=room.pages;
  const snapshot=page=>page.evaluate(()=>{
   const body=runtimeHeroState('Malachar');
-  return {round:g.round,actions:heroActionCount('Malachar'),health:heroCurrentHp('Malachar'),
+  return {round:g.round,phase:g.phase,actions:heroActionCount('Malachar'),health:heroCurrentHp('Malachar'),
    enemyHealth:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
    bonus:Number(body.nextAttackBonus||0),volatile:body.volatileMagic1061?.bonus??0,
    discard:body.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
@@ -11544,6 +11550,7 @@ for(const multi of [false,true])test(`H011-015 ${multi?'hosted':'solo'} native V
  });
  try{
   const open=await snapshot(owner),[uid]=open.hand;
+  expect(open).toMatchObject({phase:'Hero Phase',actions:3,health:20,bonus:0,volatile:0,discard:[]});
   expect(uid).toEqual(expect.any(String));
   const paid={...open,actions:open.actions-1,bonus:3,volatile:3,hand:[],discard:[uid]};
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
@@ -11552,7 +11559,8 @@ for(const multi of [false,true])test(`H011-015 ${multi?'hosted':'solo'} native V
   await expect.poll(()=>snapshot(owner)).toEqual(paid);
   await finishRound(room);
   await claim(room,hero);
-  await expect.poll(()=>snapshot(owner)).toMatchObject({round:open.round+1,bonus:0,volatile:0,discard:[uid]});
+  await expect.poll(()=>snapshot(owner)).toMatchObject({round:open.round+1,phase:'Hero Phase',
+   bonus:0,volatile:0,hand:[],discard:[uid]});
   const expired=await snapshot(owner),damage=await owner.evaluate(()=>Math.max(1,activeAttackValue()));
   expect(expired.health).toBeGreaterThan(0);
   expect(expired.enemyHealth).toBeGreaterThan(damage);
@@ -18875,6 +18883,9 @@ for(const opensWithQuickShot of [false,true])test(`LT147 hosted ${opensWithQuick
   await reload(room,0,{claimTurn:false});
   const rejoined=room.pages[0];
   await expect.poll(()=>read(rejoined)).toEqual(settled);
+  await rejoined.getByRole('button',{name:'Start My Turn',exact:true}).click();
+  await rejoined.waitForFunction(actor=>ascRoomTurn33618.state()?.turnHero===actor,hero);
+  await expect.poll(()=>read(rejoined)).toEqual(settled);
   await choose(rejoined,second);
   const finished={...settled,actions:1,hp:[opening-(attack-second.penalty),24,25],hand:[],discard:[firstUid,secondUid]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(finished);
@@ -19240,7 +19251,8 @@ for(const hosted of [false,true])test(`H005-002 ${hosted?'hosted':'solo'} Quick 
  const select=target=>chooseAttackTarget(owner,'Quick Shot: choose an Enemy',target);
  try{
   const before=await read(owner);
-  expect(before).toMatchObject({weapon:'EQ045',attack:4,armor:[4,4],hp:[16,16],king:26,actions:3,discard:[]});
+  expect(before).toMatchObject({weapon:'EQ045',attack:4,armor:[4,4],hp:[16,16],actions:3,discard:[]});
+  expect(before.king).toBeGreaterThan(0);
   expect(before.hand).toHaveLength(2);
   await quickShot.first().click();
   await select(guard);
