@@ -2102,6 +2102,141 @@ gameTest('EN023 solo paid Q007 Forest Path entry applies the saved WE002 penalty
    body:JSON.stringify({settlement,before,after,draw,restored})});
  });
 
+function prepareMirageCityNative(hosted){
+ init('Q062',['Aldric','Lyra']);lobbyClose();
+ const [from,to]=['L213','L214'].map(id=>structuredClone(LOCS.find(tile=>tile.id===id)));
+ if(!from?.edges.N||!to?.edges.S||!to.enc||!from.can.includes(to.terrain)||!to.can.includes(from.terrain))
+  throw Error('Glass Desert must connect north to Whispering Dunes on the printed Q062 map.');
+ Object.assign(from,{revealed:true,revealResolved:true,visited:true,firstVisitUsed:true,firstVisitTriggered:true,enemies:[]});
+ Object.assign(to,{revealed:true,revealResolved:true,visited:false,enemies:[]});
+ g.tiles={'0,0':from,'0,-1':to};
+ g.pool=g.pool.filter(tile=>![from.id,to.id].includes(tile.id));
+ g.hero={x:0,y:0};
+ Object.assign(g.lyra,{x:0,y:0,actions:3});
+ Object.assign(g,{actions:3,round:3,phase:'Hero Phase',activeHero:'Aldric',activeEncounter320:null,
+  partyLore1058:0,adventureStarted32723:true});
+ Object.assign(g.campaign,{instanceId32537:'q062-mirage-paid-native',activeEvent:'WE021',c6Sunfall:2});
+ const catalog=ascEncounterDeckRules33624.catalog(g);
+ const physical=(id,uid)=>({...structuredClone(catalog.find(card=>card.id===id)),uid});
+ g.encDeck=[{...physical('EN101','native-mirage-city-original'),fixedSeverity:7},physical('EN102','native-dawn-ray-stock')];
+ g.encDiscard=[physical('EN091','native-heat-mirage-prior')];
+ // A reachable carried-over weapon. This checkpoint exercises its ordinary Attack.
+ const stock=g.equipmentDecks.Legendary,index=stock.indexOf('EQ008');
+ if(index<0)throw Error('Expected the one stocked Dragonsteel Longsword.');
+ stock.splice(index,1);
+ addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+ g.equipped.Aldric.Weapon='EQ008';
+ (g.equippedInstances1061??={}).Aldric??={};
+ g.equippedInstances1061.Aldric.Weapon={id:'EQ008',instanceId:'mirage-native-dragonsteel'};
+ if(!hosted)lobbySetMultiplayerControls('local','LOCAL-MIRAGE-CITY','Aldric');
+ render();
+ return serializableGameState();
+}
+
+function mirageCityNativeView(game=g){
+ const battle=Object.values(game.partyResourceSources1058?.battles||{}).find(row=>row.cardId==='EN101');
+ const foes=(game.tiles['0,-1']?.enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>({
+  id:ascEnemyWorld1074.enemyId(enemy),uid:enemy.roomEnemyId3301,hp:enemy.hp,max:enemy.max,
+ }));
+ return {quest:game.campaign.currentQuest,position:ascEnemyWorld1074.key(game.hero),actions:game.actions,
+  lore:ascPartyResources1058.balances(game).lore,weapon:game.equipped.Aldric.Weapon,
+  stock:game.encDeck.map(card=>card.uid),discard:game.encDiscard.map(card=>card.uid),foes,
+  battle:battle?{cardUid:battle.card?.uid??null,opponents:battle.remaining}:null};
+}
+
+for(const hosted of [false,true])gameTest(
+ `EN101 ${hosted?'hosted':'solo'} pays Q062 Whispering Dunes First Visit and holds Mirage City until ordinary victory`,
+ async({browser,server},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+ const room='PAIDMIRAGECITY'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
+ const sent=[],errors=[];
+ const exactCopy='native-mirage-city-original',priorDiscard=['native-heat-mirage-prior'];
+ const save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const view=page=>page.evaluate(mirageCityNativeView);
+ const authority=()=>hosted?actor.evaluate(mirageCityNativeView,save().game):view(actor);
+ const dismissArrival=async()=>{
+  const arrival=actor.locator('dialog#firstVisitDialog1061[data-first-visit-feature1061="L214"][open]');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+ };
+ for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+ actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  try{
+   const packet=JSON.parse(String(payload));
+   if(['HERO_COMMAND','EXPLORATION_COMMAND','COMBAT_COMMAND'].includes(packet.type))sent.push(packet);
+  }catch{}
+ }));
+ try{
+  await Promise.all(pages.map(page=>open(page,server)));
+  const prepared=await actor.evaluate(prepareMirageCityNative,hosted);
+  if(hosted){
+   fs.writeFileSync(file,JSON.stringify({room,state:prepared}));
+   await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  }
+  const before={quest:'Q062',position:'0,0',actions:3,lore:0,weapon:'EQ008',
+   stock:[exactCopy,'native-dawn-ray-stock'],discard:priorDiscard,foes:[],battle:null};
+  await expect.poll(authority).toEqual(before);
+  await actor.locator('.tile[data-key="0,-1"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText('Mirage City');
+  await expect(actor.locator('#severity')).toContainText('7 (Fixed');
+  const firstVisit=hosted?save().explorationAuthority3305.pendingByHero.Aldric:await actor.evaluate(()=>pEnc);
+  expect(firstVisit).toMatchObject({card:{id:'EN101',uid:exactCopy},source:'First Visit',severity:7,severityMode:'fixed'});
+  const entered={...before,position:'0,-1',actions:2,stock:['native-dawn-ray-stock']};
+  await expect.poll(authority).toEqual(entered);
+  await resolve(actor);
+  await expect.poll(async()=>(await authority()).battle?.cardUid).toBe(exactCopy);
+  const held=await authority(),uid=held.foes[0]?.uid;
+  expect(uid).toBeTruthy();
+  expect(held).toEqual({...entered,foes:[{id:'E110',uid,hp:13,max:13}],
+   battle:{cardUid:exactCopy,opponents:[uid]}});
+  await dismissArrival();
+
+  async function ordinaryAttack(prior){
+   const target=encounterPicker(actor,'Choose attack target');
+   const strike=actor.getByRole('dialog',{name:/Dragonsteel Longsword.*Dragon Strike/});
+   const damaged=async()=>((await authority()).foes[0]?.hp??0)<prior.foes[0].hp;
+   await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+   await expect.poll(async()=>await target.isVisible()||await strike.isVisible()||await damaged()).toBe(true);
+   if(await target.isVisible())await target.getByRole('button',{name:/^Mirage Stalker\b/}).click();
+   await expect.poll(async()=>await strike.isVisible()||await damaged()).toBe(true);
+   if(await strike.isVisible())await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+   await expect.poll(damaged).toBe(true);
+   return authority();
+  }
+  const injury=await ordinaryAttack(held);
+  expect(injury).toMatchObject({...entered,actions:1,battle:held.battle,foes:[{id:'E110',uid,max:13}]});
+  expect(injury.foes[0].hp).toBeGreaterThan(0);
+  expect(injury.foes[0].hp).toBeLessThan(13);
+  await ordinaryAttack(injury);
+  await dismissArrival();
+  const settled={...entered,actions:0,lore:1,discard:[...priorDiscard,exactCopy],foes:[],battle:null};
+  await expect.poll(authority).toEqual(settled);
+  if(hosted){
+   const move=sent.findIndex(packet=>packet.type==='HERO_COMMAND'&&packet.data.changes?.some(change=>
+    change.hero==='Aldric'&&change.to?.x===0&&change.to?.y===-1));
+   const draw=sent.findIndex(packet=>packet.type==='EXPLORATION_COMMAND'&&packet.data.op==='ENCOUNTER_DRAW'&&packet.data.source==='First Visit');
+   expect(move).toBeGreaterThanOrEqual(0);expect(draw).toBeGreaterThan(move);
+   const attacks=sent.filter(packet=>packet.type==='COMBAT_COMMAND'&&packet.data.changes?.some(change=>change.enemyId===uid));
+   expect(attacks).toHaveLength(2);
+   expect(attacks[1].data.changes).toContainEqual(expect.objectContaining({enemyId:uid,remove:true}));
+   await expect.poll(()=>view(peer)).toMatchObject({lore:1,discard:settled.discard,foes:[]});
+   await open(actor,server);await join(actor,room,'Aldric');
+  }else{
+   const checkpoint=await actor.evaluate(()=>buildSaveFile('Q062 after paid Mirage City'));
+   expect(await actor.evaluate(mirageCityNativeView,checkpoint.state.game)).toEqual(settled);
+   await open(actor,server);
+   await actor.evaluate(checkpoint=>{
+    lobbySetMultiplayerControls('local','LOCAL-MIRAGE-CITY','Aldric');
+    applyLoadedSave(checkpoint);lobbyClose();
+   },checkpoint);
+  }
+  await expect.poll(()=>view(actor)).toEqual(settled);
+  expect(errors).toEqual([]);
+  await info.attach('en101-q062-paid-mirage-city-victory',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,entered,firstVisit,held,injury,settled,restored:await view(actor)})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 function prepareSickenedGroveExplore(hosted){
  init('Q037',['Aldric','Lyra']);lobbyClose();
  const authored=id=>{

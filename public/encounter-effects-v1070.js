@@ -1761,7 +1761,7 @@ function resolve(current,p,choices={},env={}){
  };
  const boon=()=>{if(n<2){const h=hero('boon-hero','Choose one Hero');status(h,n===0?'Guarded':'Inspired')}else for(const h of n===2?selected('boon-',2):all){const s=choose('boon-status-'+h,'Choose '+h+'’s Status',[opt('Guarded'),opt('Inspired')]);status(h,s)}};
 
- const loreOrEvidence=()=>{Sources.migrate(g);const r=Sources.encounter(g,{...p,hero:actor,encounterSerial33621:serial},spawned);if(r.granted)log('Party gains '+r.granted+' printed resource.');Extra.ensureBattle(g,{...p,hero:actor,encounterSerial33621:serial},spawned.map(e=>e.roomEnemyId));};
+ const loreOrEvidence=()=>{Sources.migrate(g);const r=Sources.encounter(g,{...p,hero:actor,encounterSerial33621:serial},spawned);if(r.granted)log('Party gains '+r.granted+' printed resource.');Extra.ensureBattle(g,{...p,hero:actor,encounterSerial33621:serial},spawned.map(e=>e.roomEnemyId));return r;};
  try{
   switch(id){
    case goblinRoadblock:
@@ -2390,7 +2390,7 @@ function resolve(current,p,choices={},env={}){
   applyWarDrums();
   if(id===crossbowsAbove&&spawned.length&&Extra.crownGateSuspicionReinforcement(g,k,env.makeEnemy))
    log('Suspicion sends one Veiled Agent through Crown Gate.');
-  loreOrEvidence();
+  const resourceBattle=loreOrEvidence();
   if(id==='EN053'&&!spawned.length)Extra.queueSearch(g,actor,'Clan Memory',serial);
   if(beastEncounter(id)&&(id!=='EN014'||spawned.length)){
    const tags=id===boarCharge?['Giant Boar','Beast',...(n===3?['Wolf']:[])]:
@@ -2449,9 +2449,10 @@ function resolve(current,p,choices={},env={}){
   }
   g.encounterEffectReceipts1070[receipt]=placedRouteMarker||id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
   g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
+  const heldMirageCity=id==='EN101'&&resourceBattle.registered;
   const heldRewardCard=spawned.length>0&&(needsBoundDefeats(id)||scoutPatrol()?.handles(id));
   const heldWarDrums=id==='EN016'&&(n===1||n===2);
-  if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard&&!heldWarDrums){
+  if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard&&!heldWarDrums&&!heldMirageCity){
    const discarded=copy(p.card);
    if(wagonFollowUpSuppressed1061)delete discarded.firstVisitCacheDraw1061;
    (g.encDiscard??=[]).push(discarded);

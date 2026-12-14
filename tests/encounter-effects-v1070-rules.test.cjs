@@ -17,7 +17,7 @@ function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<8
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(['EN062','EN066'].includes(card.id))g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN057')g.tiles['0,0'].terrain='Forge';if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN057','EN062','EN066'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN057','EN062','EN066'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||['EN090','EN101'].includes(card.id)&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -1867,6 +1867,81 @@ test('Sunscar Wayglass cancels the first actual Q063 Heat Mirage marker without 
  }
  starting.campaign.currentQuest='Q062';
  assert.equal(E.resolve(starting,pending(c,7),{},env).game.tiles['0,0'].c56Mirage,true);
+});
+
+test('EN101 7+ holds the physical card and releases it with Lore only for the bound Mirage Stalker defeat',()=>{
+ const World=require('../public/enemy-world-v1074.js');
+ const Sources=require('../public/party-resource-sources-v1058.js');
+ const encounter={...card('EN101'),uid:'mirage-original-copy'};
+ const g=fixture(encounter);
+ const p=pending(encounter,7);
+ const oldDiscard={...card('EN091'),uid:'unrelated-discard'};
+ g.encDiscard=[oldDiscard];
+ g.partyLore1058=0;
+ const bystander={...env.makeEnemy('E110'),hp:1,roomEnemyId3301:'unrelated-mirage-stalker'};
+ g.tiles['0,0'].enemies=[bystander];
+ const stale=structuredClone(g);
+ const resolved=E.resolve(g,p,{},env);
+ assert.equal(resolved.error,undefined);
+ const game=resolved.game,uid=resolved.result.spawned[0].roomEnemyId,battle=game.partyResourceSources1058.battles[1];
+ assert.deepEqual(g,stale);
+ assert.deepEqual(battle.card,encounter);
+ assert.deepEqual(battle.remaining,[uid]);
+ assert.deepEqual(game.encDiscard,[oldDiscard]);
+ assert.equal(R.balances(game).lore,0);
+ assert.equal(World.find(game,uid).en.hp,13);
+ const attack={attackerKind:'hero',attackerId:'Aldric',isAttack:true,melee:true,damageType:'Physical'};
+ assert.equal(World.damageEnemy(game,World.find(game,bystander.roomEnemyId3301).en,4,attack).defeated,true);
+ assert.equal(R.balances(game).lore,0);
+ assert.deepEqual(game.encDiscard,[oldDiscard]);
+ assert.deepEqual(battle.remaining,[uid]);
+ assert.equal(World.damageEnemy(game,World.find(game,uid).en,6,attack).defeated,false);
+ assert.deepEqual(game.partyResourceSources1058.battles[1].remaining,[uid]);
+ assert.equal(R.balances(game).lore,0);
+ const reopened=JSON.parse(JSON.stringify(game));
+ const target=World.find(reopened,uid).en;
+ assert.equal(World.damageEnemy(reopened,target,20,attack).defeated,true);
+ assert.equal(R.balances(reopened).lore,1);
+ assert.deepEqual(reopened.encDiscard,[oldDiscard,encounter]);
+ assert.deepEqual(reopened.partyResourceSources1058.battles,{});
+ const replay=Sources.combat(reopened,[{enemyId:uid,hpBefore:1,hpAfter:0,removed:true}]);
+ assert.equal(replay.granted,0);
+ assert.deepEqual(reopened.encDiscard,[oldDiscard,encounter]);
+ assert.equal(R.balances(reopened).lore,1);
+});
+
+test('EN101 held physical copy survives a stale room projection with premature deck or discard custody',()=>{
+ const Sources=require('../public/party-resource-sources-v1058.js');
+ const encounter={...card('EN101'),uid:'authoritative-held-mirage'};
+ const nextCard={...card('EN091'),uid:'next-unrelated-copy'};
+ const previousCard={...card('EN091'),uid:'discarded-unrelated-copy'};
+ const g=fixture(encounter),resolved=E.resolve(g,pending(encounter,7),{},env);
+ const authoritative=resolved.game,proposed=structuredClone(authoritative);
+ authoritative.encDeck=[nextCard];
+ authoritative.encDiscard=[previousCard];
+ proposed.encDeck=[encounter,nextCard];
+ proposed.encDiscard=[previousCard,encounter];
+ delete proposed.partyResourceSources1058;
+ Sources.preserve(authoritative,proposed);
+ assert.deepEqual(proposed.encDeck,[nextCard]);
+ assert.deepEqual(proposed.encDiscard,[previousCard]);
+ assert.deepEqual(proposed.partyResourceSources1058.battles[1].card,encounter);
+});
+
+test('EN101 old saves with an already discarded physical copy still award only one victory Lore',()=>{
+ const World=require('../public/enemy-world-v1074.js');
+ const encounter={...card('EN101'),uid:'old-mirage-discard'};
+ const g=fixture(encounter),resolved=E.resolve(g,pending(encounter,7),{},env);
+ assert.equal(resolved.error,undefined);
+ const game=resolved.game,uid=resolved.result.spawned[0].roomEnemyId;
+ delete game.partyResourceSources1058.battles[1].card;
+ game.encDiscard=[encounter];
+ game.partyLore1058=0;
+ const enemy=World.find(game,uid).en;
+ assert.equal(World.damageEnemy(game,enemy,20,{attackerKind:'hero',attackerId:'Aldric',isAttack:true,melee:true}).defeated,true);
+ assert.equal(R.balances(game).lore,1);
+ assert.deepEqual(game.encDiscard,[encounter]);
+ assert.deepEqual(game.partyResourceSources1058.battles,{});
 });
 
 test('Mirage City still offers its separately printed Sunscar Wayglass discard or damage protection',()=>{
