@@ -1805,7 +1805,9 @@ for(const hosted of [false,true])test('H010-002 actual Repeating Shot pays the t
    discard:[...before.discard,copy],offer:held.offer,enemies:[[['Three connections',18-Math.max(1,base-1),false]],before.enemies[1]]};
   for(const client of pages)await expect.poll(()=>view(client)).toEqual(afterHit);
   const choice=hosted?held.hand.find(([id])=>id==='H010-009'):null;
-  await offer.getByRole('button',{name:hosted?'Deploy Turret':'Keep hand',exact:true}).click();
+  const answer=offer.getByRole('button',{name:hosted?'Deploy Turret':'Keep hand',exact:true});
+  // Option order matches the held hand. The first Deploy Turret may have a same-named copy.
+  await (hosted?answer.first():answer).click();
   const expected=hosted?{...held,offer:null,hand:[...held.hand.filter(card=>card[1]!==choice[1]),held.deck[0]],
    deck:held.deck.slice(1),discard:[...held.discard,choice]}:{...held,offer:null};
   for(const client of pages){await expect.poll(()=>view(client)).toEqual(expected);expect(client.healSummonErrors).toEqual([])}
