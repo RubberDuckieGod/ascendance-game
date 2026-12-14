@@ -14,10 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(['EN032','EN035'].includes(card.id))g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN017')g.tiles['0,0'].terrain='Forest';if(card.id==='EN051')g.tiles['0,0'].terrain='Ancient';if(card.id==='EN062')g.tiles['0,0'].terrain='Forest';if(['EN047','EN054'].includes(card.id))Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN055')Object.assign(g.tiles['0,0'],{id:'L098',name:'Survey Chamber',terrain:'Mine',traits:['Ancient'],revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
- const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN032'||card.id==='EN035'||card.id==='EN036'||['EN047','EN051','EN054','EN062'].includes(card.id)||card.id==='EN055'&&severity>=3||card.id==='EN085'||card.id==='EN013'||card.id==='EN090'&&severity===7||card.id==='EN017'&&severity>=5||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(card.id==='EN013')assert.equal(Object.values(out.game[E.beastRewardKey])[0].card.id,card.id);
@@ -3819,4 +3819,82 @@ test('EN055 Dormant Sentinel Gold waits for exact victory and never substitutes 
  assert.deepEqual(E.beastRewardOffers(noVictory,'Aldric'),[]);
  assert.equal(noVictory.gold,game.gold);
  assert.deepEqual(noVictory.lootDeck,game.lootDeck);
+});
+
+const rotfangWorld=require('../public/enemy-world-v1074.js');
+const rotfangTerrain=require('../public/merchant-terrain-rules-33627.js');
+function rotfangPackFixture(severity){
+ const draw=pending({...card('EN062'),uid:'rotfang-physical-copy'},severity);
+ const game=fixture(draw.card);
+ Object.assign(game.campaign,{currentQuest:'Q037',activeEvent:'WE013',c4Blight:5});
+ Object.assign(game.tiles['0,0'],{id:'L133',name:'Moss Road',terrain:'Forest',type:'Forest Road',revealed:true,visited:true});
+ game.lootDeck=['LT117','LT031','LT001','LT001'];
+ return {game,draw};
+}
+test('EN062 Rotfang Pack draws only from Forest and Ancient Forest',()=>{
+ const printed=card('EN062');
+ for(const terrain of ['Forest','Ancient Forest'])assert.equal(rotfangTerrain.eligibleEncounterIndex([printed],{terrain},'Travel'),0);
+ for(const terrain of ['Grove','Urban','Cavern'])assert.equal(rotfangTerrain.eligibleEncounterIndex([printed],{terrain},'Travel'),-1);
+});
+test('EN062 Rotfang Pack binds the four printed rosters and one physical card',()=>{
+ const rosters=[['E070'],['E070','E070'],['E070','E070','E069'],['E070','E070','E070','E071']];
+ for(const [index,severity] of [2,4,6,7].entries()){
+  const {game,draw}=rotfangPackFixture(severity);
+  const outcome=E.resolve(game,draw,{},env);assert.ok(!outcome.error,outcome.error);
+  const settled=outcome.game,foes=settled.tiles['0,0'].enemies;
+  assert.deepEqual(foes.map(enemy=>enemy.workbookId),rosters[index]);
+  assert.deepEqual(foes.map(enemy=>[enemy.hp,enemy.max]),rosters[index].map(id=>Array(2).fill(rotfangWorld.C.get(id).hp)));
+  const [battle]=Object.values(settled[E.beastRewardKey]);
+  assert.deepEqual(battle.enemyIds,foes.map(enemy=>enemy.roomEnemyId3301));
+  assert.equal(battle.card.uid,'rotfang-physical-copy');
+  assert.deepEqual(settled.encDiscard,[]);
+  assert.deepEqual(E.beastRewardOffers(settled,'Aldric'),[]);
+ }
+});
+test('EN062 exact victory pays 25 Gold or one stocked source-matched Loot to a named Hero',()=>{
+ for(const choice of ['gold','loot',null]){
+  const {game,draw}=rotfangPackFixture(2);
+  const outcome=E.resolve(game,draw,{},env);assert.ok(!outcome.error,outcome.error);
+  const settled=outcome.game,[battle]=Object.values(settled[E.beastRewardKey]);
+  const [wolf]=settled.tiles['0,0'].enemies;
+  if(choice===null)settled.tiles['0,0'].enemies=[];
+  else rotfangWorld.damageEnemy(settled,wolf,wolf.hp);
+  E.settleBeastRewards(settled);
+  if(choice===null){
+   assert.deepEqual(E.beastRewardOffers(settled,'Aldric'),[]);assert.equal(battle.stage,'resolved');
+  }else{
+   const command={choice,receipt:battle.id,...(choice==='loot'?{recipient:'Rowan'}:{})};
+   assert.equal(E.claimBeastReward(settled,'Aldric',command,env).error,undefined);
+   assert.match(E.claimBeastReward(settled,'Aldric',command,env).error,/No Encounter/);
+  }
+  assert.equal(settled.gold,game.gold+(choice==='gold'?25:0));
+  assert.deepEqual(settled.lootDeck,choice==='loot'?['LT117','LT031','LT001']:game.lootDeck);
+  assert.deepEqual(settled.inventory.Rowan.map(item=>item.id),choice==='loot'?['LT001']:[]);
+  assert.deepEqual(settled.encDiscard.map(card=>card.uid),['rotfang-physical-copy']);
+ }
+});
+
+test('EN062 first eligible high-Blight group gives every bound Enemy one shared Health increase',()=>{
+ for(const track of [5,6,7,8]){
+  const {game,draw}=rotfangPackFixture(7);
+  game.campaign.c4Blight=track;
+  game.campaign.c34Quest={id:'Q037',resolved:false,objectives:{},flags:{}};
+  const outcome=E.resolve(game,draw,{},env);assert.ok(!outcome.error,outcome.error);
+  const opened=outcome.game,foes=opened.tiles['0,0'].enemies;
+  const expected=[11,11,11,20].map(hp=>hp+Number(track>=6));
+  assert.deepEqual(foes.map(enemy=>[enemy.hp,enemy.max]),expected.map(hp=>[hp,hp]));
+  assert.equal(!!opened.campaign.c34Quest.flags.highGroupApplied,track>=6);
+  assert.equal(E.resolve(opened,draw,{},env).game,undefined);
+  const stale=structuredClone(game);
+  E.preserve(opened,stale);
+  assert.equal(!!stale.campaign.c34Quest.flags.highGroupApplied,track>=6);
+  opened.tiles['0,0'].enemies=[];
+  const later={...draw,severity:2,encounterSerial33621:2};
+  const repeat=E.resolve(opened,later,{},env).game;
+  assert.deepEqual(repeat.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.max]),[[11,11]]);
+ }
+ const {game,draw}=rotfangPackFixture(4);
+ Object.assign(game.campaign,{c4Blight:7,c34Quest:{id:'Q037',resolved:false,flags:{highGroupApplied:true}}});
+ const fromOlderSave=E.resolve(game,draw,{},env).game;
+ assert.deepEqual(fromOlderSave.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.max]),[[11,11],[11,11]]);
 });

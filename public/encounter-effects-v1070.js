@@ -7,7 +7,7 @@ const supported={
  EN002:[0,1,2,3],EN003:[0,1,2,3],EN004:[0,1,2,3],EN005:[0,1,2,3],EN007:[0,1,2,3],EN008:[0,1,2,3],EN009:[1,2,3],EN010:[0,1,2,3],EN011:[0,1,2,3],EN012:[0,1,2,3],EN014:[0,1,2,3],EN015:[0,1,2,3],EN016:[0,1,2,3],EN017:[0,1,2,3],EN018:[0,1,2,3],EN019:[2,3],EN020:[0,1,2,3],EN021:[0,1,2,3],EN022:[0,1,2,3],EN023:[0,1,2,3],EN025:[0,1,2,3],EN026:[0,1,2,3],EN027:[0,1,2,3],EN030:[0,1,2,3],
  EN032:[0,1,2,3],EN033:[0,1,2,3],EN034:[0,1],EN035:[0,1,2,3],EN036:[0,1,2,3],EN037:[0,1,2,3],EN038:[0,1,2,3],EN040:[0,1,2,3],EN044:[0,1,2,3],
  EN046:[0,1,2,3],EN047:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN051:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN054:[0,1,2,3],EN055:[0,1,2,3],EN056:[0,1,2,3],
- EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
+ EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN062:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
  EN076:[0,1,2,3],EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN084:[0,1,2,3],EN085:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
  EN091:[0,1,2,3],EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN104:[0,1,2,3],EN105:[0,1,2,3]
@@ -86,6 +86,7 @@ const supports=(p,g)=>!!supported[p?.card?.id]?.includes(band(p))&&
  (p.card.id!==goblinRoadblock||!!goblinRoadblockRoster(g,p))&&
  (p.card.id!==sewerStalker||!g||!!sewerStalkerRoster(g,band(p)))&&
  (p.card.id!==stalkersOnRoad||!g||!!stalkersOnRoadRoster(band(p),living(g).length))&&
+ (p.card.id!==rotfangPack||!g||!!rotfangPackRoster(band(p),living(g).length))&&
  (!refugeeEscort(p)||!!refugeeRoster(g,p));
 const crossbowsAbove='EN032';
 const crossbowsRosters=[['E034'],['E034','E034'],['E034','E034','E033'],['E034','E034','E036']];
@@ -198,11 +199,13 @@ const beastEncounter=id=>['EN004','EN005','EN012',boarCharge,'EN014','EN025'].in
 const compactRoadblock='EN054',deepNest='EN047';
 const materialVictoryReward=id=>id===compactRoadblock||id===deepNest;
 const stalkersOnRoad='EN051';
-const partyLootReward=id=>id===stalkersOnRoad||materialVictoryReward(id);
+const rotfangPack='EN062';
+const partyLootReward=id=>id===stalkersOnRoad||id===rotfangPack||materialVictoryReward(id);
 const dormantSentinel='EN055';
 const partyVictoryTerrains=new Map([
  [deepNest,'Mine or Cavern'],[stalkersOnRoad,'Ancient, Deep Road, or Cavern'],
  [compactRoadblock,'Deep Road, Mine, or Forge'],[dormantSentinel,'Ancient, Forge, or Deep Road'],
+ [rotfangPack,'Forest or Ancient Forest'],
 ]);
 const partyVictoryTerrain=id=>partyVictoryTerrains.get(id);
 const partyVictoryReward=id=>partyVictoryTerrains.has(id);
@@ -211,6 +214,12 @@ function stalkersOnRoadRoster(n,count){
  // The mixed E058/E057 band does not choose an ordinary species for the adjustment.
  if(count<1||n===2&&count!==2)return null;
  return adjustOrdinaryRoster(stalkersOnRoadRosters[n].slice(),count,id=>id==='E058');
+}
+const rotfangPackRosters=[['E070'],['E070','E070'],['E070','E070','E069'],['E070','E070','E070','E071']];
+function rotfangPackRoster(n,count){
+ // The mixed Rotfang Wolf and Blightling band does not name the ordinary species to adjust.
+ if(count<1||n===2&&count!==2)return null;
+ return adjustOrdinaryRoster(rotfangPackRosters[n].slice(),count,id=>id==='E070');
 }
 function fracturedStalkerEntry(g,tileKey){
  if(g.campaign?.activeEvent!=='WE010')return false;
@@ -223,7 +232,7 @@ const compactRoadblockRosters=[['E059'],['E059','E057'],['E064','E059'],['E064',
 const tempestHerald='EN085';
 const needsBoundDefeats=id=>id===tempestHerald||partyVictoryReward(id)||id===boarCharge||id===goblinRoadblock||id===fleeingRefugees;
 const managesCombatReward=id=>beastEncounter(id)||needsBoundDefeats(id);
-const beastChoiceGold=new Map([['EN005',25],[boarCharge,20],['EN014',30],[compactRoadblock,30],[deepNest,25],[stalkersOnRoad,25],[dormantSentinel,25],[tempestHerald,45]]);
+const beastChoiceGold=new Map([['EN005',25],[boarCharge,20],['EN014',30],[compactRoadblock,30],[deepNest,25],[stalkersOnRoad,25],[dormantSentinel,25],[rotfangPack,25],[tempestHerald,45]]);
 function compactRoadblockRoster(g,n,count){
  const enemies=compactRoadblockRosters[n].slice(),standard=id=>enemyRules().C.get(id)?.difficulty==='Standard';
  const hasAlliance=g.campaign?.c3EmberdeepAlliance===true&&['WE010','WE011','WE012'].includes(g.campaign?.activeEvent);
@@ -476,7 +485,7 @@ function beastRewardOffers(g,hero){
    if(!partyLootReward(row.cardId))return {...offer,loot:beastEligibleLoot(g,row).length>0};
    const recipients=beastLootRecipients(g,row),lootType=beastLootType(row.cardId);
    return {...offer,loot:recipients.length>0,recipients,
-    ...(row.cardId===stalkersOnRoad?{lootType}:{}),lootLabel:`Draw one source-matched ${lootType}`};
+    ...(!materialVictoryReward(row.cardId)?{lootType}:{}),lootLabel:`Draw one source-matched ${lootType}`};
   }));
 }
 function spiderWebs(g,hero){
@@ -556,6 +565,10 @@ function preserve(before,next,{freshAttempt=false}={}){
  const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope,deepRoadFractureField,valewatchCurfewField];
  for(const field of fields){if(!freshAttempt&&sameAttempt(before,next)&&before[field])next[field]=copy(before[field]);else delete next[field]}
  if(freshAttempt||!sameAttempt(before,next))return;
+ const previousQuest=before.campaign?.c34Quest,nextQuest=next.campaign?.c34Quest;
+ if(previousQuest?.flags?.highGroupApplied===true&&previousQuest.id===nextQuest?.id&&
+    previousQuest.id>='Q037'&&previousQuest.id<='Q048')
+  (nextQuest.flags??={}).highGroupApplied=true;
  for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
   if(!incoming)continue;
   const tile=before.tiles?.[tileKey];
@@ -2151,6 +2164,17 @@ function resolve(current,p,choices={},env={}){
      all.forEach(h=>remove(h,id==='EN060'?'Inspired':'Guarded'));
      spawn({EN060:'E063',EN075:'E085',EN090:'E104',EN105:'E118'}[id]);
     }
+    break;
+   }
+   case 'EN062':{
+    const quest=g.campaign?.c34Quest;
+    const highBlight=perkTrack('c4Blight')>=6&&quest?.id===g.campaign?.currentQuest&&!quest?.flags?.highGroupApplied;
+    for(const enemy of rotfangPackRoster(n,all.length))spawn(enemy,1,k,unit=>{
+     if(!highBlight)return;
+     unit.max=Number(unit.max??unit.maxHp??unit.hp)+1;
+     unit.hp=Number(unit.hp)+1;
+    });
+    if(highBlight)(quest.flags??={}).highGroupApplied=true;
     break;
    }
    case 'EN064':{

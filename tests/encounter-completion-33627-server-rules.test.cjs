@@ -10265,3 +10265,103 @@ test('EN055 authenticated Dormant Sentinel inspection, Critical Construct and bo
   });
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('EN062 authentic Rotfang Pack binds one high-Blight group and both paid victory rewards',{timeout:60000},async t=>{
+ const scenarios=[
+  {name:'Forest Gold',site:'L133',severity:1,blight:5,roster:['E070'],reward:'gold'},
+  {name:'Ancient Forest Loot',site:'L147',quest:'Q043',event:'WE015',severity:2,blight:8,roster:['E070'],reward:'loot',firstVisit:true},
+  {name:'Rotfang duo',site:'L133',severity:4,blight:6,roster:['E070','E070']},
+  {name:'Mixed roster after earlier group',site:'L133',severity:6,blight:7,already:true,roster:['E070','E070','E069']},
+  {name:'Elite pack',site:'L148',quest:'Q043',event:'WE015',severity:7,blight:7,roster:['E070','E070','E070','E071']},
+  {name:'Unlisted Grove',site:'L134',severity:1,blight:6,invalid:true},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-rotfang-pack-')),port=await freePort(),clients=[];
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const weapon=equipment.find(item=>item.id==='EQ008'),basic=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const effects=regionalEncounterEffects,world=roadblockWorld;
+ const read=async socket=>(await socket.canonical()).data.game;
+ const receipt=game=>Object.values(game[effects.beastRewardKey]||{}).find(row=>row.cardId==='EN062');
+ const ack=(packet,type)=>assert.equal(packet.type,`${type}_ACK`,packet.data.reason);
+ let child;
+ async function join(room,hero,rejoinToken3321){
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return socket;
+ }
+ async function hit(socket,id,strike){
+  ack(await socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'}),'TURN_COMMAND');
+  const game=await read(socket),target=world.find(game,id).en;
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',
+   eventId:`rotfang-paid-${strike}`};
+  const incoming=Math.max(1,basic+weapon.attack+Number(game.inspired)-Math.max(0,target.armor-2));
+  const beforeState=structuredClone(target.enemyState1074||{}),hit=world.damageEnemy(game,target,incoming,attack);
+  ack(await socket.rpc('COMBAT_COMMAND',null,{id:attack.eventId,sourceHash1074:world.C.source.sha256,
+   changes:[{enemyId:id,hpDelta:-hit.damage,remove:hit.defeated===true}],
+   enemyEvents1074:[{enemyId:id,incoming,afterDamage:hit.damage,beforeState,attack}]}),'COMBAT_COMMAND');
+  return hit.defeated;
+ }
+ try{
+  for(const [i,row] of scenarios.entries()){
+   const room=`ROTFANG-PACK-${i}`,quest=row.quest||'Q037',event=row.event||'WE013';
+   const game=roadblockGame({...row,room,quest:'Q025',event:'WE009',stock:['LT117','LT031','LT001','LT001']});
+   Object.assign(game.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+   const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN062');
+   game.encDeck=[{...printed,uid:'native-verdant-rotfang-stock',fixedSeverity:row.severity}];
+   Object.assign(game.campaign,{c4Blight:row.blight,c34Quest:{id:quest,resolved:false,counters:{},objectives:{},
+    flags:row.already?{highGroupApplied:true}:{}}});
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  child=await start(dir,port,{confirmListeningChild:true});
+  for(const [i,row] of scenarios.entries())await t.test(row.name,async()=>{
+   const room=`ROTFANG-PACK-${i}`,file=path.join(dir,room+'.json');
+   const actor=await join(room,'Aldric');let peer=await join(room,'Lyra');
+   ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+   const before=await read(peer),draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:row.firstVisit?'First Visit':'Travel',origin:{x:0,y:0}});
+   if(row.invalid){
+    assert.match(draw.data.reason,/No eligible Travel Encounter/);
+    assert.deepEqual((await read(peer)).encDeck,before.encDeck);return;
+   }
+   ack(draw,'EXPLORATION_COMMAND');
+   const pending=draw.data.result.pending;
+   assert.equal(pending.card.uid,'native-verdant-rotfang-stock');assert.equal(pending.severity,row.severity);
+   const resolve={id:'rotfang-pack-open',encounterSerial33621:pending.encounterSerial33621};
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...resolve,spawnedEnemies:[{id:'E071'}]})).data.reason,/printed opponents/);
+   ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve),'EXPLORATION_COMMAND');
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+   const combat=await read(peer),battle=receipt(combat),boost=row.blight>=6&&!row.already;
+   assert.deepEqual(combat.tiles['0,0'].enemies.map(unit=>[unit.workbookId,unit.hp,unit.max]),row.roster.map(id=>{
+    const hp=world.C.get(id).hp+Number(boost);return [id,hp,hp];
+   }));
+   assert.deepEqual(combat.tiles['0,0'].enemies.map(unit=>unit.roomEnemyId3301),battle.enemyIds);
+   assert.equal(battle.card.uid,pending.card.uid);assert.deepEqual(combat.encDiscard,[]);
+   assert.equal(!!combat.campaign.c34Quest.flags.highGroupApplied,row.blight>=6);
+   const pay=(socket,command)=>socket.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',command);
+   const claim={id:'rotfang-pack-claim',receipt:battle.id,choice:row.reward||'gold',...(row.reward==='loot'?{recipient:'Lyra'}:{})};
+   assert.match((await pay(actor,claim)).data.reason,/No Encounter reward is ready/);
+   if(!row.reward)return;
+   let defeated=false;
+   for(let strike=1;strike<=3&&!defeated;strike++)defeated=await hit(actor,battle.enemyIds[0],strike);
+   assert.equal(defeated,true);
+   const ready=await read(peer);
+   assert.deepEqual(receipt(ready).defeatedIds,battle.enemyIds);
+   assert.equal(receipt(ready).stage,'ready');assert.equal(ready.gold,before.gold);
+   assert.match((await pay(peer,claim)).data.reason,/No Encounter reward is ready/);
+   ack(await pay(actor,claim),'MECHANICS_COMMAND');
+   assert.equal((await pay(actor,claim)).data.duplicate,true);
+   assert.match((await pay(actor,{...claim,choice:row.reward==='gold'?'loot':'gold'})).data.reason,/different Encounter reward choice/);
+   function verify(game){
+    assert.equal(game.gold,before.gold+(row.reward==='gold'?25:0));
+    assert.deepEqual(game.lootDeck,row.reward==='loot'?['LT117','LT031','LT001']:before.lootDeck);
+    if(row.reward==='loot')assert.equal(game.inventory.Lyra.find(item=>item.id==='LT001')?.qty,1);
+    assert.deepEqual(game.encDiscard.map(card=>card.uid),[pending.card.uid]);
+    assert.equal(!!game.campaign.c34Quest.flags.highGroupApplied,row.blight>=6);
+    assert.equal(receipt(game).stage,'resolved');
+   }
+   for(const game of [await read(actor),await read(peer),JSON.parse(fs.readFileSync(file,'utf8')).state.game])verify(game);
+   const token=(await peer.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+   peer.close();peer=await join(room,'Lyra',token);verify(await read(peer));
+  });
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
