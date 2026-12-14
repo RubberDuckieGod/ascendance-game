@@ -1792,3 +1792,100 @@ for(const hosted of [false,true])gameTest(`EN062 paid Rotfang Pack ${hosted?'hos
   expect(errors).toEqual([]);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+
+function constructWakeTravelView(game=g){
+ const battle=Object.values(game.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN057');
+ return {position:ascEnemyWorld1074.key(game.hero),actions:game.actions,health:game.hp,gold:game.gold,
+  pressureUsed:game.campaign.c34Quest.flags.highGroupApplied===true,
+  roster:game.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemyId322(enemy),hp:enemy.hp,
+   max:enemy.max,identity:enemy.roomEnemyId3301})),
+  battle:battle?{stage:battle.stage,held:battle.card?.uid??null,ids:battle.enemyIds,defeated:battle.defeatedIds,
+   reward:battle.reward??null}:null,
+  stock:game.lootDeck,deck:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),
+ };
+}
+
+for(const [severity,hosted] of [[2,false],[7,true]]){
+ gameTest(`EN057 ${hosted?'hosted':'solo'} paid Smelter Walk entry ${hosted?'boosts the first Golem group':'preserves the pre-wounded Golem'}`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='PAIDCONSTRUCTWAKE'+Date.now()+Math.floor(Math.random()*100000),errors=[];
+  const file=path.join(server.dir,room+'.json'),uid='construct-wake-native';
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  const view=page=>page.evaluate(constructWakeTravelView),save=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const check=async state=>{for(const page of pages)await expect.poll(()=>view(page)).toEqual(state)};
+  const dismiss=async()=>{
+   const feature=actor.locator('dialog#firstVisitDialog1061[open]');
+   if(await feature.isVisible()){
+    await feature.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+    await expect(feature).toBeHidden();
+   }
+  };
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const row={id:'EN057',quest:'Q031',event:'WE011',origin:'L110',site:'L111',remaining:['EN054'],earlier:'EN056'};
+   await actor.evaluate(prepareOmenTravel,{row,severity,hosted});
+   const state=await actor.evaluate(({uid,hosted})=>{
+    if(!hosted){
+     const deck=g.equipmentDecks.Legendary,index=deck.indexOf('EQ008');
+     if(index<0)throw Error('Missing the stocked Dragonsteel Longsword.');
+     deck.splice(index,1);
+     addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+     g.equipped.Aldric.Weapon='EQ008';
+     (g.equippedInstances1061??={}).Aldric??={};
+     g.equippedInstances1061.Aldric.Weapon={id:'EQ008',instanceId:'construct-wake-native-dragonsteel'};
+    }
+    g.encDeck[0].uid=uid;
+    g.gold=37;g.campaign.c3Instability=hosted?6:5;
+    g.lootDeck=['LT031','LT168','LT039','LT039'];
+    render();
+    return serializableGameState();
+   },{uid,hosted});
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   await dismiss();
+   const before={position:'0,0',actions:3,health:8,gold:37,pressureUsed:false,roster:[],battle:null,
+    stock:['LT031','LT168','LT039','LT039'],deck:[uid,'omen-stock-EN054'],spent:['omen-prior-discard']};
+   await check(before);
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText('Construct Wake');
+   await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+   const pending=hosted?save().explorationAuthority3305.pendingByHero.Aldric:await actor.evaluate(()=>pEnc);
+   expect(pending).toMatchObject({card:{id:'EN057',uid},source:'First Visit',severity});
+   const entered={...before,position:'1,0',actions:2,health:hosted?7:8,deck:['omen-stock-EN054']};
+   await check(entered);await dismiss();
+   await resolve(actor);
+   await expect.poll(async()=>(await view(actor)).battle?.stage).toBe('combat');
+   const opened=await view(actor),ids=opened.roster.map(unit=>unit.identity);
+   const units=hosted?[['E062',21,21],['E062',21,21],['E063',14,14]]:[['E062',18,20]];
+   expect(ids.every(Boolean)).toBe(true);expect(new Set(ids).size).toBe(units.length);
+   expect(opened).toEqual({...entered,pressureUsed:hosted,
+    roster:units.map(([id,hp,max],i)=>({id,hp,max,identity:ids[i]})),
+    battle:{stage:'combat',held:uid,ids,defeated:[],reward:null}});
+   await check(opened);await dismiss();
+   const panel=actor.locator('#beastEncounterReward1061');
+   await expect(panel).toBeHidden();
+   let settled=opened;
+   if(hosted){
+    expect(await actor.evaluate(constructWakeTravelView,save().game)).toEqual(opened);
+    await open(peer,server);await join(peer,room,'Lyra');await check(opened);
+   }else{
+    await actor.locator('#attack').click();
+    const target=encounterPicker(actor,'Choose attack target');
+    if(await target.isVisible())await target.getByRole('button',{name:/^Forge Golem\b/}).click();
+    await encounterPicker(actor,'Dragonsteel Longsword — Dragon Strike').getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
+    settled={...opened,actions:1,roster:[{...opened.roster[0],hp:8}]};
+    await check(settled);await expect(panel).toBeHidden();
+    await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+    await check(settled);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('en057-paid-construct-wake-travel',{contentType:'application/json',body:JSON.stringify({
+    hosted,severity,before,entered,opened,settled,
+   })});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}

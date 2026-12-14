@@ -563,15 +563,18 @@ function install(){
   panel.replaceChildren();panel.hidden=!offers.length&&!webs.length;
   for(const offer of offers){
    const line=document.createElement('div');line.textContent=`${offer.name} reward `;
-   for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot',offer.lootLabel||'Draw one source-matched Loot card']]){
+   const options=[['gold',`Gain ${offer.gold} Gold`],['loot',offer.lootLabel||'Draw one source-matched Loot card']];
+   if(offer.unavailableLabel)options.push(['unavailable',offer.unavailableLabel]);
+   for(const [choice,label] of options){
     if(choice==='gold'&&offer.gold==null)continue;
     const button=document.createElement('button');button.textContent=label;
-    button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot;
+    button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot||choice==='unavailable';
     if(offer.lootName){
      const current=sewerLootChoiceCurrent(h,offer.id,offer.lootName);
      encounterOwnerButtons.set(button,{recipient:h,current});
     }
-    button.onclick=()=>claimBeast(h,offer.id,choice);line.appendChild(button);
+    if(choice!=='unavailable')button.onclick=()=>claimBeast(h,offer.id,choice);
+    line.appendChild(button);
    }
    panel.appendChild(line);
   }

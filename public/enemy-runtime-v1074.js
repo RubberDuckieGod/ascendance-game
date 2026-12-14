@@ -5461,10 +5461,15 @@ function wrapAttack(name,identify){
     W.recordStarterAttackBonuses(game,info.hero,['EQ143'],frame.eventId);
     log(W.starterAttackMessages.EQ143);
    }
-  }else if(heroicChargeBasicActor===info.hero&&(name==='lyraAttackEnemy'||name==='seraphineAttackEnemy')){
-   const target=W.find(G(),frame.targetUid,false);
-   const tempo=target&&takeHeroicChargeTempo1061(info.hero,target.en,frame);
-   if(tempo)args[2]=num(args[2])+tempo;
+  }else if(name==='lyraAttackEnemy'||name==='seraphineAttackEnemy'){
+   const heroicCharge=heroicChargeBasicActor===info.hero;
+   const coordinated=localCoordinatedHit?.ally===info.hero||frame.grant?.coordinated===true;
+   if(heroicCharge||coordinated){
+    const target=W.find(G(),frame.targetUid,false);
+    const tempo=target&&(heroicCharge?takeHeroicChargeTempo1061(info.hero,target.en,frame):
+     takeCardMoveTempo1061(info.hero,target.en,frame));
+    if(tempo)args[2]=num(args[2])+tempo;
+   }
   }
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{

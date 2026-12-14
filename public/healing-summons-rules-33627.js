@@ -2246,6 +2246,7 @@ function playShieldEscort1061(g,h,args,context){
  z.owner[z.hand].splice(index,1);(z.owner[z.discard]??=[]).push(card);
  moved.forEach((who,step)=>payGrantedMove1061(g,who,from,tile.moves[step]));
  for(const who of moved)Object.assign(position(g,who),{x,y});
+ W.recordShieldEscortTempo1061(g,args.allyHero,card.uid,from,tile.key);
  g.shieldEscort=true;g.shieldEscortHero=args.allyHero;
  moved.forEach((who,step)=>{
   const move=tile.moves[step];

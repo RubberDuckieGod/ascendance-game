@@ -12722,7 +12722,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
- const canonicalIronspineDraw=['EN047','EN055'].includes(card.id)&&!searchPending;
+ const canonicalIronspineDraw=['EN047','EN055','EN057'].includes(card.id)&&!searchPending;
  const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||sewerStalker||crossbows||quietCell||saboteursCache||fleeingRefugees||card.id==='EN002')&&!searchPending||canonicalIronspineDraw?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.

@@ -6,7 +6,7 @@ const supported={
  EN001:[0,1,2,3],EN006:[0],EN013:[0],
  EN002:[0,1,2,3],EN003:[0,1,2,3],EN004:[0,1,2,3],EN005:[0,1,2,3],EN007:[0,1,2,3],EN008:[0,1,2,3],EN009:[1,2,3],EN010:[0,1,2,3],EN011:[0,1,2,3],EN012:[0,1,2,3],EN014:[0,1,2,3],EN015:[0,1,2,3],EN016:[0,1,2,3],EN017:[0,1,2,3],EN018:[0,1,2,3],EN019:[2,3],EN020:[0,1,2,3],EN021:[0,1,2,3],EN022:[0,1,2,3],EN023:[0,1,2,3],EN025:[0,1,2,3],EN026:[0,1,2,3],EN027:[0,1,2,3],EN030:[0,1,2,3],
  EN032:[0,1,2,3],EN033:[0,1,2,3],EN034:[0,1],EN035:[0,1,2,3],EN036:[0,1,2,3],EN037:[0,1,2,3],EN038:[0,1,2,3],EN040:[0,1,2,3],EN044:[0,1,2,3],
- EN046:[0,1,2,3],EN047:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN051:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN054:[0,1,2,3],EN055:[0,1,2,3],EN056:[0,1,2,3],
+ EN046:[0,1,2,3],EN047:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN051:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN054:[0,1,2,3],EN055:[0,1,2,3],EN056:[0,1,2,3],EN057:[0,1,2,3],
  EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN062:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
  EN076:[0,1,2,3],EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN084:[0,1,2,3],EN085:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
@@ -199,13 +199,15 @@ const beastEncounter=id=>['EN004','EN005','EN012',boarCharge,'EN014','EN025'].in
 const compactRoadblock='EN054',deepNest='EN047';
 const materialVictoryReward=id=>id===compactRoadblock||id===deepNest;
 const stalkersOnRoad='EN051';
+const constructWake='EN057';
 const rotfangPack='EN062';
-const partyLootReward=id=>id===stalkersOnRoad||id===rotfangPack||materialVictoryReward(id);
+const partyLootReward=id=>id===stalkersOnRoad||id===rotfangPack||id===constructWake||materialVictoryReward(id);
 const dormantSentinel='EN055';
 const partyVictoryTerrains=new Map([
  [deepNest,'Mine or Cavern'],[stalkersOnRoad,'Ancient, Deep Road, or Cavern'],
  [compactRoadblock,'Deep Road, Mine, or Forge'],[dormantSentinel,'Ancient, Forge, or Deep Road'],
  [rotfangPack,'Forest or Ancient Forest'],
+ [constructWake,'Forge, Ancient, or Worldforge'],
 ]);
 const partyVictoryTerrain=id=>partyVictoryTerrains.get(id);
 const partyVictoryReward=id=>partyVictoryTerrains.has(id);
@@ -233,6 +235,7 @@ const tempestHerald='EN085';
 const needsBoundDefeats=id=>id===tempestHerald||partyVictoryReward(id)||id===boarCharge||id===goblinRoadblock||id===fleeingRefugees;
 const managesCombatReward=id=>beastEncounter(id)||needsBoundDefeats(id);
 const beastChoiceGold=new Map([['EN005',25],[boarCharge,20],['EN014',30],[compactRoadblock,30],[deepNest,25],[stalkersOnRoad,25],[dormantSentinel,25],[rotfangPack,25],[tempestHerald,45]]);
+const hasBeastRewardChoice=id=>beastChoiceGold.has(id)||id===constructWake;
 function compactRoadblockRoster(g,n,count){
  const enemies=compactRoadblockRosters[n].slice(),standard=id=>enemyRules().C.get(id)?.difficulty==='Standard';
  const hasAlliance=g.campaign?.c3EmberdeepAlliance===true&&['WE010','WE011','WE012'].includes(g.campaign?.activeEvent);
@@ -388,6 +391,7 @@ function awardBeast(g,row,choice,random,recipient=row.hero){
  const detail=[
   ...(gold?[`the party gains ${gold} Gold`]:[]),
   ...(choice==='loot'?[lootIds.length?`${recipient} draws ${lootIds.map(id=>LOOT[id].name).join(' and ')}`:'no eligible Loot remains']:[]),
+  ...(choice===null?['no eligible Loot remains']:[]),
  ].join(' · ');
  (g.adventureLog??=[]).unshift(`${row.name} — ${detail}.`);
  return {id:row.id,hero:row.hero,cardId:row.cardId,...row.reward,...(row.cardId===goblinRoadblock?{name:row.name}:{})};
@@ -436,7 +440,11 @@ function settleBeastRewards(g,{random=Math.random}={}){
    settled.push({id:row.id,hero:row.hero,cardId:row.cardId});
    continue;
   }
-  if(beastChoiceGold.has(row.cardId)){row.stage='ready';settled.push({id:row.id,hero:row.hero,cardId:row.cardId});}
+  if(row.cardId===constructWake&&!beastLootRecipients(g,row).length){
+   settled.push(awardBeast(g,row,null,random));
+   continue;
+  }
+  if(hasBeastRewardChoice(row.cardId)){row.stage='ready';settled.push({id:row.id,hero:row.hero,cardId:row.cardId});}
   else settled.push(awardBeast(g,row,row.cardId===goblinRoadblock?'gold':'loot',random));
  }
  return settled;
@@ -454,7 +462,8 @@ function claimBeastReward(g,hero,cmd,{random=Math.random}={}){
  }
  const row=g?.[beastRewardKey]?.[cmd?.receipt];
  const gold=beastChoiceGold.get(row?.cardId);
- if(row?.stage!=='ready'||beastRewardOwner(g,row)!==hero||!gold||!living(g).includes(hero))return {error:'No Encounter reward is ready for this Hero.'};
+ if(row?.stage!=='ready'||beastRewardOwner(g,row)!==hero||!hasBeastRewardChoice(row.cardId)||!living(g).includes(hero))
+  return {error:'No Encounter reward is ready for this Hero.'};
  if(row.cardId===dormantSentinel){
   if(cmd.choice!=='gold')return {error:'No stocked Mechanical Part is available. The 25 Gold choice is available.'};
   if(typeof cmd.id==='string')row.claim={id:cmd.id,hero,choice:'gold',recipient:null};
@@ -462,6 +471,8 @@ function claimBeastReward(g,hero,cmd,{random=Math.random}={}){
  }
  if(partyLootReward(row.cardId)){
   const lootType=beastLootType(row.cardId);
+  if(row.cardId===constructWake&&cmd.choice!=='loot')
+   return {error:'Choose one eligible Hero to draw one source-matched Loot card. No stocked Mechanical Part is available.'};
   if(!['gold','loot'].includes(cmd.choice))return {error:`Choose ${gold} Gold or draw one source-matched ${lootType}.`};
   if(cmd.choice==='loot'&&!beastLootRecipients(g,row).includes(cmd.recipient))
    return {error:`Choose a party Hero who can receive an available source-matched ${lootType}.`};
@@ -478,14 +489,16 @@ function beastRewardOffers(g,hero){
    const recipients=sewerLootRecipients(g,row),lootName=LOOT[row.reservedLoot].name;
    return {id:row.id,name:row.name,loot:recipients.length>0,recipients,lootName,lootLabel:'Assign '+lootName};
   });
- return sewer.concat(beastRows(g).filter(row=>row.stage==='ready'&&beastRewardOwner(g,row)===hero&&beastChoiceGold.has(row.cardId))
+ return sewer.concat(beastRows(g).filter(row=>row.stage==='ready'&&beastRewardOwner(g,row)===hero&&hasBeastRewardChoice(row.cardId))
   .map(row=>{
    const offer={id:row.id,name:row.name,gold:beastChoiceGold.get(row.cardId)};
    if(row.cardId===dormantSentinel)return {...offer,loot:false,lootLabel:'Take one Mechanical Part'};
    if(!partyLootReward(row.cardId))return {...offer,loot:beastEligibleLoot(g,row).length>0};
    const recipients=beastLootRecipients(g,row),lootType=beastLootType(row.cardId);
    return {...offer,loot:recipients.length>0,recipients,
-    ...(!materialVictoryReward(row.cardId)?{lootType}:{}),lootLabel:`Draw one source-matched ${lootType}`};
+    ...(!materialVictoryReward(row.cardId)?{lootType}:{}),
+    ...(row.cardId===constructWake?{unavailableLabel:'Take one Mechanical Part'}:{}),
+    lootLabel:`Draw one source-matched ${lootType}`};
   }));
 }
 function spiderWebs(g,hero){
@@ -567,7 +580,7 @@ function preserve(before,next,{freshAttempt=false}={}){
  if(freshAttempt||!sameAttempt(before,next))return;
  const previousQuest=before.campaign?.c34Quest,nextQuest=next.campaign?.c34Quest;
  if(previousQuest?.flags?.highGroupApplied===true&&previousQuest.id===nextQuest?.id&&
-    previousQuest.id>='Q037'&&previousQuest.id<='Q048')
+    previousQuest.id>='Q025'&&previousQuest.id<='Q048')
   (nextQuest.flags??={}).highGroupApplied=true;
  for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
   if(!incoming)continue;
@@ -1715,6 +1728,13 @@ function resolve(current,p,choices={},env={}){
   enemy.max+=1;
  });
  const perkTrack=key=>Number(g.campaign?.[key]??2);
+ const takeFirstCriticalGroup=()=>{
+  const pressure=perkTrack('c3Instability'),quest=g.campaign?.c34Quest;
+  if(!(pressure>=6&&pressure<=7)||quest?.flags?.highGroupApplied)return false;
+  const state=quest||(g.campaign.c34Quest={id:g.campaign.currentQuest,resolved:false,counters:{},flags:{},objectives:{}});
+  (state.flags??={}).highGroupApplied=true;
+  return true;
+ };
  const boon=()=>{if(n<2){const h=hero('boon-hero','Choose one Hero');status(h,n===0?'Guarded':'Inspired')}else for(const h of n===2?selected('boon-',2):all){const s=choose('boon-status-'+h,'Choose '+h+'’s Status',[opt('Guarded'),opt('Inspired')]);status(h,s)}};
 
  const loreOrEvidence=()=>{Sources.migrate(g);const r=Sources.encounter(g,{...p,hero:actor,encounterSerial33621:serial},spawned);if(r.granted)log('Party gains '+r.granted+' printed resource.');Extra.ensureBattle(g,{...p,hero:actor,encounterSerial33621:serial},spawned.map(e=>e.roomEnemyId));};
@@ -2128,13 +2148,8 @@ function resolve(current,p,choices={},env={}){
     break;
    case 'EN055':{
     if(n===0)break; // Inspect the dormant Sentry. The Lore authority settles that band.
-    const pressure=perkTrack('c3Instability'),quest=g.campaign.c34Quest;
-    const firstConstruct=pressure>=6&&pressure<=7&&!quest?.flags?.highGroupApplied;
+    const firstConstruct=takeFirstCriticalGroup();
     spawn('E055',1,k,unit=>{if(firstConstruct){unit.hp++;unit.max++;}});
-    if(firstConstruct){
-     const state=quest||(g.campaign.c34Quest={id:g.campaign.currentQuest,resolved:false,counters:{},flags:{},objectives:{}});
-     (state.flags??={}).highGroupApplied=true;
-    }
     if(n===2)spawn('E059');
     if(n===3)spawn('E055');
     break;
@@ -2148,6 +2163,15 @@ function resolve(current,p,choices={},env={}){
     magmaVanishMoves1061=vanish.moves;
     if(n>=2)spawn('E061');
     material(actor,null,fire);
+    break;
+   }
+   case 'EN057':{
+    const critical=takeFirstCriticalGroup();
+    spawn('E062',n===3?2:1,k,unit=>{
+     if(critical){unit.max++;unit.hp++;}
+     if(n===0)unit.hp-=2;
+    });
+    if(n>=2)spawn('E063');
     break;
    }
    case 'EN058':if(n===0)status(actor,'Inspired','Until the end of your next turn.');else if(n===1){const answer=choose('heartstone','Choose recovery or cycling',[opt('heal','Recover 2 Health'),opt('cards','Draw 2, then discard 1')]);if(answer==='heal')heal(actor,2);else cycle(actor,2,'heartstone-card')}else {all.forEach(h=>status(h,'Inspired'));if(n===2)spawn('E065');else group(['E063',1],['E065',1])}break;
