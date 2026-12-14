@@ -2158,6 +2158,47 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
   }
  }finally{await room.close()}
 });
+for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle Roar reopens in the paid turn and expires before Garruk’s next Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',turnActions:{Garruk:4},
+  cards:{Garruk:['H012-011']},deckCards:{Garruk:['H012-001','H012-003','H012-004','H012-006','H012-007']},
+  enemies:[{id:'E001',patch:{hp:40,max:40,armor:0}}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  round:g.round,actions:heroActionCount('Garruk'),enemyHp:g.tiles['0,0'].enemies[0]?.hp??null,
+  held:runtimeHeroState('Garruk').hand.filter(card=>card.id==='H012-011').map(card=>card.uid),
+  discard:runtimeHeroState('Garruk').discard.filter(card=>card.id==='H012-011').map(card=>card.uid),
+  bonus:ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'),
+  receipt:ascHealingSummonsRules33627.battleRoarReceipt1061(g,'Garruk'),
+ }));
+ try{
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({actions:4,enemyHp:40,bonus:0,receipt:null,discard:[]});
+  expect(cardUid).toEqual(expect.any(String));
+  const basic=await owner.evaluate(()=>activeAttackValue());
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Battle Roar\b/}).click();
+  const expected={...before,actions:3,held:[],discard:[cardUid],bonus:1,
+   receipt:expect.objectContaining({cardUid,scope:expect.any(String)})};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const paid=await read(owner);
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(paid);
+  const reopened=await read(owner);
+  await owner.locator('#attack').click();
+  await expect.poll(()=>read(owner)).toEqual({...reopened,actions:2,enemyHp:40-basic-1});
+  const boosted=await read(owner);
+  await finishRound(room);
+  if(multi)await claim(room,'Garruk');
+  await expect.poll(()=>read(owner)).toMatchObject({round:before.round+1,bonus:0,receipt:null,discard:[cardUid]});
+  const expired=await read(owner),ordinary=await owner.evaluate(()=>activeAttackValue());
+  expect(expired.actions).toBeGreaterThan(1);
+  expect(expired.enemyHp).toBeGreaterThan(ordinary);
+  await owner.locator('#attack').click();
+  const settled={...expired,actions:expired.actions-1,enemyHp:expired.enemyHp-ordinary};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('battle-roar-turn-boundary',{body:JSON.stringify({multi,before,paid,reopened,boosted,expired,settled}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
