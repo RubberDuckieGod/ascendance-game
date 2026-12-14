@@ -146,7 +146,7 @@ function install(){
     result=ack.result;
     if(result?.screeWaiting1071){log('Wait for Mordren’s Falling Scree Reactions, then resolve the Encounter.');return result;}
     if(result?.wardenPatrolWaiting1061){log('Wait for the selected Hero to discard a card for Warden Patrol.');return result;}
-    if(result?.crownWhispersWaiting1061){log('Wait for each Hero to finish their Crown Whispers choice.');return result;}
+    if(result?.crownWhispersWaiting1061){log('Wait for each Hero to finish their '+p.card.name+' choice.');return result;}
     if(result?.floodedPassageWaiting1061){log('Each Hero chooses how to cross Flooded Passage.');return result;}
     if(result?.healingSpringWaiting1061){log('Poisoned Heroes may choose whether to remove Poisoned.');return result;}
    }else{
@@ -384,11 +384,13 @@ function install(){
   });
  }
  function crownWhispersControls(panel,pending){
+  const title=pending.card.name;
+  const buttonLabel=pending.card.id==='EN090'?'Answer The Deep Looks Back':'Answer Crown Whispers';
   for(const {hero,done} of pending.crownWhispers1061.recipients){
    if(done)continue;
    encounterDiscardControl(panel,pending,hero,{
-    title:'The Crown Whispers',status:`${heroDisplayName(hero)} must choose one card or lose Inspired.`,
-    buttonLabel:'Answer Crown Whispers',message:'Discard one card or lose Inspired.',replyKey:'crownWhispersReply1061',
+    title,status:`${heroDisplayName(hero)} must choose one card or lose Inspired.`,
+    buttonLabel,message:'Discard one card or lose Inspired.',replyKey:'crownWhispersReply1061',
     privateOffer:row=>row.crownWhispers1061?.recipients.find(recipient=>recipient.hero===hero&&!recipient.done)?.[R.crownWhispersPrivateKey],
    });
   }

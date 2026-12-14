@@ -12449,7 +12449,8 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
   const floodedOffer=p.floodedPassage1061,floodedKey=encounterEffects1070.floodedPassagePrivateKey;
   const healingOffer=p.healingSpring1061,healingKey=encounterEffects1070.healingSpringPrivateKey;
   if(wardenOffer&&!wardenReply)return {error:'Wait for the chosen Hero to finish Warden Patrol.'};
-  if(crownOffer&&!crownReply)return {error:'Wait for each Hero to finish their own Crown Whispers choice.'};
+  const privateHandEncounterName=p.card.id==='EN090'?'The Deep Looks Back':'Crown Whispers';
+  if(crownOffer&&!crownReply)return {error:'Wait for each Hero to finish their own '+privateHandEncounterName+' choice.'};
   if(floodedOffer&&!floodedReply)return {error:'Wait for each Hero to finish their own Flooded Passage choice.'};
   if(healingOffer&&!healingReply)return {error:'Wait for each Poisoned Hero to finish their own Healing Spring choice.'};
   let choices=wardenReply?{...wardenOffer.choices,'warden-discard':wardenReply.discard}:cmd.encounterChoices1070||{};
@@ -12463,9 +12464,9 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
    }
    crownWhispersReplies=Object.fromEntries(recipients.map(row=>[row.hero,row[crownKey].discard]));
    choices={...crownOffer[crownKey].choices,...Object.fromEntries(recipients.map(row=>['omen-'+row.hero,row[crownKey].discard]))};
-  }else if(p.card.id==='EN105'&&p.severity>=5&&p.severity<=6&&Object.keys(choices).some(key=>
+  }else if(['EN090','EN105'].includes(p.card.id)&&p.severity>=5&&p.severity<=6&&Object.keys(choices).some(key=>
      key.startsWith('omen-')&&key!=='omen-'+hero)){
-   return {error:'Each Hero must make their own Crown Whispers choice.'};
+   return {error:'Each Hero must make their own '+privateHandEncounterName+' choice.'};
   }
   let floodedPassageReplies=null;
   const makeFloodedRecipient=({hero,options})=>({hero,done:false,[floodedKey]:{hero,token:crypto.randomUUID(),options}});
@@ -13548,7 +13549,7 @@ wss.on('connection',ws=>{
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
    const repeatingShotAction=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-002'||moveChoice?.type==='repeatingShot1061';
    const lyraStrikeMove=healingSummons33627.isLyraStrikeMove1061(moveChoice);
-   const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||lyraStrikeMove;
+   const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||moveChoice?.type==='attackMoveCard1061'||lyraStrikeMove;
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
    const rallyingPresence=cmd.op==='RALLYING_PRESENCE';
    const nightSovereign=cmd.op==='NIGHT_SOVEREIGN_1061';
@@ -16138,7 +16139,11 @@ wss.on('connection',ws=>{
    const before=gameFromRoom3300(r);
    const groveShamanicMarkings=['HAZARD_KEEP','SECOND_INTERPRETATION'].includes(cmd.use)&&
     C1058.pending(before)?.source==='L028_SPORES'&&statusRules33627.shamanicMarkingsReceipt(before);
-   const loreBaseline=boundSpirit||groveShamanicMarkings?scoutRoomBaseline1061(r):null;
+   const waitingWitness=before?.partyResourceSources1058?.witness;
+   const backAlleysWitness=before?.campaign?.currentQuest==='Q015'&&waitingWitness?.actor===hero&&
+    !waitingWitness.resolved&&!before.partyResourceSources1058.backAlleysHidden1061&&
+    ['WITNESS_KEEP','SECOND_INTERPRETATION'].includes(cmd.use);
+   const loreBaseline=boundSpirit||groveShamanicMarkings||backAlleysWitness?scoutRoomBaseline1061(r):null;
    if(cmd.use==='READ_AHEAD'&&woundedHunterInspectionPending1061(r)){
     reject('Finish the Wounded Hunter inspection before reordering the Encounter Deck.');return;
    }
@@ -16154,9 +16159,11 @@ wss.on('connection',ws=>{
     if(result.heroChanged){r.heroSeq3303++;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};g.heroAuthority3303={...r.latestState.heroAuthority3303}}
     r.revision=(r.revision||0)+1;
     const saved=saveRoomState(rn,r.latestState);
-    if(loreBaseline&&persistenceEnabled&&!saved){
+    const backAlleysGranted=backAlleysWitness&&g.partyResourceSources1058?.backAlleysHidden1061;
+    if((boundSpirit||groveShamanicMarkings||backAlleysGranted)&&persistenceEnabled&&!saved){
      Object.assign(r,loreBaseline);
      reject(boundSpirit?'The Bound Spirit choice could not be saved. Retry the same choice.':
+      backAlleysGranted?'The Witness roll could not be saved. Retry the same roll.':
       'The Mushroom Grove roll could not be saved. Retry the same roll.');return;
     }
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
@@ -16351,12 +16358,13 @@ wss.on('connection',ws=>{
    const floodedReply=op==='ENCOUNTER_RESOLVE'&&cmd.floodedPassageReply1061;
    const healingReply=op==='ENCOUNTER_RESOLVE'&&cmd.healingSpringReply1061;
    const ownerReply=wardenReply||crownReply||floodedReply||healingReply;
-   const replyName=wardenReply?'Warden Patrol':crownReply?'Crown Whispers':floodedReply?'Flooded Passage':'Healing Spring';
    const hero=ownerReply?String(ownerReply.actor||''):requester;
    ensureExploreStore3305(r);const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
    const scoutOffer=op==='EXPLORE_DRAW'&&(cmd.scoutKitKey1061!==undefined||cmd.scoutKitLegacy1061===true);
    const scoutPick=op==='EXPLORE_SCOUT_PICK_1061',scoutCancel=op==='EXPLORE_SCOUT_CANCEL_1061',scoutDraw=scoutOffer||scoutPick;
    const pending=r.explorePending3305?.[hero],scoutPending=scoutKit1061.owned(pending);
+   const replyName=wardenReply?'Warden Patrol':crownReply?(pending?.card?.id==='EN090'?'The Deep Looks Back':'Crown Whispers'):
+    floodedReply?'Flooded Passage':'Healing Spring';
    const caseAreaCommand=op==='CASE_AREA_1061'||op==='CASE_AREA_CONTINUE_1061';
    const assessmentStart=op==='BATTLEFIELD_ASSESSMENT_1061',assessmentDiscard=op==='BATTLEFIELD_ASSESSMENT_DISCARD_1061';
    const scoutAheadRevealStart=op===scoutAheadRevealStart1061,scoutAheadRevealPending=pending?.scoutAheadReveal1061;
@@ -16442,7 +16450,8 @@ wss.on('connection',ws=>{
     const privateOffer=wardenReply?warden?.[encounterEffects1070.wardenPatrolPrivateKey]:
      crownReply?crown?.[encounterEffects1070.crownWhispersPrivateKey]:
      floodedReply?flooded?.[encounterEffects1070.floodedPassagePrivateKey]:healing?.[encounterEffects1070.healingSpringPrivateKey];
-    if(!privateOffer||pending.card?.id!==(wardenReply?'EN094':crownReply?'EN105':floodedReply?'EN037':'EN064')||privateOffer.hero!==requester||
+    const rightCard=(wardenReply?['EN094']:crownReply?['EN090','EN105']:floodedReply?['EN037']:['EN064']).includes(pending?.card?.id);
+    if(!privateOffer||!rightCard||privateOffer.hero!==requester||
        t?.turnHero!==hero||t.passed?.[hero]||
        pending.round!==round||pending.encounterSerial33621!==cmd.encounterSerial33621||
        typeof ownerReply.token!=='string'||privateOffer.token!==ownerReply.token||

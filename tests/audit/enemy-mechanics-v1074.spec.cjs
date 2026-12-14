@@ -256,6 +256,11 @@ function fixture(options={}){
   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
   if(options.searchCardUid)g.searchDeck[0].uid=options.searchCardUid;
  }
+ if(options.spentSearchCard){
+  const index=g.searchDeck.findIndex(card=>card.id===options.spentSearchCard);
+  if(index<0)throw Error('Missing the printed Search card '+options.spentSearchCard);
+  (g.partySearchDiscard1058??=[]).push(g.searchDeck.splice(index,1)[0]);
+ }
  if(options.rareFindEquipment){
   const item=ascFirstVisit1061.ordinaryRewardEquipment(g).find(row=>row.id===options.rareFindEquipment);
   if(!item)throw Error('Expected a physical Rare Find Equipment copy.');
@@ -276,6 +281,13 @@ function fixture(options={}){
  if(options.reputation!==undefined)g.reputation=options.reputation;
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
+ if(options.savedLowWardHunterRoll){
+  const sources=ascPartyResourceSources1058;
+  const carrier=g.campaign.genericQuest.flags.witnessCarrier;
+  sources.migrate(g);
+  const roll=sources.witnessStart(g,carrier,{x:0,y:0},{x:1,y:0},()=>1);
+  if(roll?.result!==1)throw Error('Expected the saved first low Hunters roll at River Docks.');
+ }
  lobbyClose();render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  if(options.savedGarrukStatus)save.game.heroRuntimeStates.Garruk.conditions=[options.savedGarrukStatus];
@@ -4684,6 +4696,79 @@ for(const multi of [false,true])for(const [hero,cardId,name] of [['Lucien','H015
   }
   await info.attach('eq011-attack-move-cards',{body:JSON.stringify({hero,cardId,multi,snapshots}),contentType:'application/json'});
  });
+
+for(const hosted of [false,true])test(`SD058 ${hosted?'hosted':'solo'}: Rapier Flourish can decline or pay for its Cave-In Move`,async({browser},info)=>{
+ test.setTimeout(120000);
+ const results=[];
+ for(const accept of [false,true]){
+  const requests=[],receipts=[];
+  const trace=page=>page.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{
+    const {type,data}=JSON.parse(payload);
+    if(type==='MECHANICS_COMMAND'&&data?.op==='RESOLVE_HEAL_PASSIVE')requests.push(data);
+   });
+   socket.on('framereceived',({payload})=>{
+    const {type,data}=JSON.parse(payload);
+    if(type==='MECHANICS_COMMAND_ACK')receipts.push(data);
+   });
+  });
+  const room=await setup(browser,{quest:'Q009',party:hosted?['Cassian','Aldric']:['Cassian'],actor:'Cassian',turnActions:{Cassian:3},
+   heroes:{Aldric:{key:'-2,0'}},cards:{Cassian:['H008-002']},spentSearchCard:'SD058',
+   poolCards:['L009','L012','L028','L029','L031','L033','L034','L023'],tiles:{
+    '0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],edges:{E:true},
+     rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,searchLimit:1,searchCount:1},
+    '1,0':{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],edges:{W:true}},
+   },enemies:[{id:'E001',key:'0,0',patch:{name:'Mine Raider',hp:1,max:1,armor:0}}]},hosted,trace);
+  const [owner,peer]=room.pages,prompts=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  const read=page=>page.evaluate(()=>{
+   const unit=runtimeHeroState('Cassian'),mine=g.tiles['0,0'],rules=ascHealingSummonsRules33627;
+   return {position:[unit.x,unit.y],actions:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+    choice:rules.passiveChoices(g,'Cassian').find(row=>row.type==='attackMoveCard1061')?.id??null,
+    rubble:[mine.rubbleSearch??null,mine.rubble1058??null,mine.rubbleIntroducedDifficultTerrain1058??null],
+    traits:mine.traits,foes:mine.enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.name),searchCount:mine.searchCount,
+    caveInCopies:[g.searchDeck,g.partySearchDiscard1058].map(cards=>(cards||[]).filter(card=>card.id==='SD058').length)};
+  });
+  const observe=async expected=>{
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  };
+  const chooser=page=>page.getByRole('dialog',{name:'Rapier Flourish: choose a connected revealed Location',exact:true});
+  const select=chooser(owner).getByRole('button',{name:'Crystal Cavern · 1 extra Action',exact:true});
+  const decline=chooser(owner).getByRole('button',{name:'Stay here',exact:true});
+  try{
+   const before=await read(owner),[uid]=before.hand;
+   expect(before).toEqual({position:[0,0],actions:3,hand:[expect.any(String)],discard:[],choice:null,
+    rubble:[true,1,true],traits:['Underground','Mine','Difficult Terrain'],foes:['Mine Raider'],searchCount:1,caveInCopies:[0,1]});
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Rapier Flourish · 1',exact:true}).click();
+   await observe({...before,actions:2,hand:[],discard:[uid],foes:[],choice:expect.any(String)});
+   const paid=await read(owner);
+   await expect(select).toBeVisible();
+   await expect(decline).toBeVisible();
+   if(peer){
+    await expect(chooser(peer)).toHaveCount(0);
+    await reload(room,0);
+    await observe(paid);
+   }
+   await (accept?select:decline).click();
+   const settled=accept?{...paid,choice:null,position:[1,0],actions:1,rubble:[null,null,null],traits:['Underground','Mine']}:
+    {...paid,choice:null};
+   await observe(settled);
+   if(peer){
+    expect(requests).toEqual([expect.objectContaining({choiceId:paid.choice,tileKey:accept?'1,0':null})]);
+    await expect.poll(()=>receipts.find(row=>row.id===requests[0].id)?.result).toMatchObject(accept?
+     {tileKey:'1,0',cost:1}:{declined:true,cost:0});
+   }
+   await reload(room,0);
+   if(peer)await reload(room,1,{claimTurn:false});
+   await observe(settled);
+   await expect(chooser(owner)).toHaveCount(0);
+   expect(prompts).toEqual([]);
+   results.push({accept,before,paid,settled:await read(owner),requests,receipts});
+  }finally{await room.close()}
+ }
+ await info.attach('sd058-rapier-flourish-paid-move',{body:JSON.stringify({hosted,results}),contentType:'application/json'});
+});
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser},info)=>{
  const hero='Lucien',tiles={
@@ -19350,5 +19435,80 @@ for(const hosted of [false,true])test(`H005-002 ${hosted?'hosted':'solo'} Quick 
   const after={...before,actions:2,hand:[],discard:before.hand,health:[15,11,15,15]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   await info.attach('quick-shot-open-visible-targets',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await room.close()}
+});
+
+for(const [hosted,actualGrant] of [[false,false],[true,false],[true,true]])test(`H005-002 ${hosted?'hosted':'solo'} Quick Shot waits for a Low Ward Enemy’s Hidden to clear in Rowan’s Location${actualGrant?' after the real Hunters placement':''}`,async({browser},info)=>{
+ const hero='Rowan',uidPrefix='H005-002-';
+ // Load either the authored post-placement state or a pending printed role-owned Hunters roll.
+ const room=await setup(browser,{quest:'Q015',party:hosted?[hero,'Aldric']:[hero],actor:hero,round:1,
+  startingWeapon:hero,cards:{[hero]:['H005-002']},questState:{activeEvent:'WE005',
+   genericQuest:{id:'Q015',resolved:false,flags:{witnessCarrier:actualGrant?'Aldric':hero,firstHunters1058:true},counters:{harm:0,evidence:0}}},
+  tiles:{'0,0':{id:'L069',name:'Low Ward',terrain:'Urban',edges:actualGrant?{E:1}:{}},
+   ...(actualGrant?{'1,0':{id:'L070',name:'River Docks',terrain:'Urban',edges:{W:1}}}:{})},
+  ...(actualGrant?{savedLowWardHunterRoll:true,heroes:{Aldric:{key:'1,0'}},turnActions:{Aldric:2}}:
+   {enemies:[{id:'E033',patch:{name:'Hidden Low Ward reinforcement',conditions:['Hidden']}}]}),
+ },hosted);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const entry=ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)==='E033');
+  const identity=entry&&(entry.en.roomEnemyId3301||entry.en.enemyUid1074);
+  return {round:g.round,site:g.tiles['0,0'].id,position:ascEnemyWorld1074.key(heroPos('Rowan')),
+   actions:heroActionCount('Rowan'),hand:unit.hand.filter(card=>card.id==='H005-002').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H005-002').map(card=>card.uid),
+   enemy:entry?{identity,key:entry.key,hp:entry.en.hp,hidden:ascStatusRules33627.has(entry.en,'Hidden')}:null};
+ });
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+ let placement=null;
+ try{
+  if(actualGrant){
+   const carrier=()=>peer.evaluate(()=>({
+    roll:g.partyResourceSources1058?.witness,
+    actions:heroActionCount('Aldric'),
+   }));
+   await expect.poll(carrier).toMatchObject({roll:{actor:'Aldric',tileKey:'1,0',result:1,resolved:false},actions:2});
+   expect(await read(owner)).toMatchObject({enemy:null,actions:3});
+   await peer.getByRole('button',{name:'Keep Witness roll',exact:true}).click();
+   await expect.poll(carrier).toMatchObject({roll:{resolved:true},actions:2});
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({enemy:{key:'0,0',hp:8,hidden:true}});
+   const readPlacement=page=>page.evaluate(()=>{
+    const figures=g.tiles['0,0'].enemies;
+    return {receipt:g.partyResourceSources1058.backAlleysHidden1061,
+     figures:figures.map(enemy=>({type:enemyId322(enemy),conditions:enemy.conditions}))};
+   });
+   placement=await readPlacement(owner);
+   expect(placement).toEqual({receipt:true,figures:[{type:'E033',
+    conditions:[expect.objectContaining({name:'Hidden',sourceId:'L069'})]}]});
+   await expect.poll(()=>readPlacement(peer)).toEqual(placement);
+  }
+  const before=await read(owner),[copy]=before.hand;
+  expect(copy?.startsWith(uidPrefix)).toBe(true);
+  expect(before).toMatchObject({round:1,site:'L069',position:'0,0',actions:3,discard:[],
+   enemy:{identity:expect.any(String),key:'0,0',hp:8,hidden:true}});
+  await card.click();
+  await expect(owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true})).toHaveCount(0);
+  await expect(owner.locator('#log')).toContainText('Quick Shot: no legal Enemy.');
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(before);
+
+  await finishRound(room);
+  if(hosted){
+   const current=await owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+   if(current&&current!==hero)await (await claim(room,current)).evaluate(()=>ascRoomTurn33618.end());
+  }
+  await claim(room,hero);
+  const shown=await read(owner);
+  expect(shown).toMatchObject({round:2,site:'L069',position:'0,0',actions:3,discard:[],
+   enemy:{...before.enemy,hidden:false}});
+  expect(shown.hand[0]).toBe(copy);
+  const actions=await Promise.all(room.pages.map(page=>page.evaluate(identity=>enemyAudit1074.attacks.filter(
+   event=>event.uid===identity&&event.enemy==='E033'&&event.key==='0,0'),before.enemy.identity)));
+  expect(actions.flat().length).toBeGreaterThan(0);
+  await card.first().click();
+  const settled={...shown,actions:2,hand:shown.hand.slice(1),discard:[copy],enemy:{...shown.enemy,hp:5}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('quick-shot-same-location-hidden-clears',{contentType:'application/json',
+   body:JSON.stringify({source:actualGrant?'canonical Keep of a saved Q015 Hunters roll':'seeded authored Low Ward post-placement state',
+    placement,before,shown,settled,enemyAttacks:actions})});
  }finally{await room.close()}
 });

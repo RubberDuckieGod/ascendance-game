@@ -56,3 +56,38 @@ test('Witness Testimony remains a single nonspendable Party record and supports 
  S.preserveTestimony(g,stale);
  assert.deepEqual(stale.partyQuestItems,[legacy,'LT121']);
 });
+
+test('L069 Back Alleys hides only the first actual Q015 reinforcement and clears only that source on leaving',()=>{
+ const W=require('../public/enemy-world-v1074.js'),status=require('../public/status-rules-33627.js');
+ const g=fresh(),ward=g.tiles['0,0'];
+ g.tiles["1,0"].edges={W:1};
+ const marked={name:'Hidden',sourceId:'L069'},otherHidden={name:'Hidden',sourceId:'elsewhere'};
+ g.partyHeroes=['Aldric','Lyra','Seraphine'];
+ g.lyra={hp:8,x:2,y:0};g.seraphine={hp:10,x:2,y:0};
+ S.spawn(ward,'E033');
+ const move=(from,to)=>{
+  assert.equal(S.witnessStart(g,'Aldric',{x:from,y:0},{x:to,y:0},()=>1)?.result,1);
+  g.hero={x:to,y:0};
+  return S.witnessResolve(g,'Aldric');
+ };
+ assert.equal(move(0,1).spawned,2);
+ assert.deepEqual(ward.enemies.map(enemy=>enemy.conditions),[[],[marked],[]]);
+ assert.equal(status.isConcealed(ward.enemies[1]),true);
+ ward.enemies[1].conditions.push(otherHidden);
+ const departing=ward.enemies[1];
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:W.uid(g,departing),toKey:'1,0'}),true);
+ assert.deepEqual(departing.conditions,[otherHidden]);
+ assert.equal(g.partyResourceSources1058.backAlleysHidden1061,true);
+ const loaded=structuredClone(g);
+ assert.equal(S.migrate(loaded),false);
+ assert.equal(loaded.partyResourceSources1058.backAlleysHidden1061,true);
+ g.round++;assert.equal(move(1,0).spawned,1);
+ g.round++;assert.equal(move(0,1).spawned,1);
+ assert.deepEqual(ward.enemies.map(enemy=>enemy.conditions),[[],[],[]]);
+ assert.deepEqual(departing.conditions,[otherHidden]);
+ const retry=fresh();retry.campaign.instanceId32537='new-quest';
+ retry.tiles["1,0"].edges={W:1};
+ assert.equal(S.witnessStart(retry,'Aldric',{x:0,y:0},{x:1,y:0},()=>1)?.result,1);
+ assert.equal(S.witnessResolve(retry,'Aldric').spawned,1);
+ assert.deepEqual(retry.tiles['0,0'].enemies[0].conditions,[marked]);
+});

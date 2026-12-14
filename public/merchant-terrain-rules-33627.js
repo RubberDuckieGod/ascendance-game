@@ -173,6 +173,7 @@ const regionalEncounterTerrain={
  EN085:['storm','coast'],
  EN086:['wreck','coast'],
  EN089:['coast','sea'],
+ EN090:['abyssal','sea'],
  EN091:['desert','road'],
  EN096:['oasis','spirit'],
  EN098:['glass','desert'],

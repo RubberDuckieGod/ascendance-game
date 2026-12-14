@@ -1600,6 +1600,7 @@ async function moveEnemy(en,to,opts={}){
  const route=previous?.token===token&&previous.keys.at(-1)===q.key?[...previous.keys,to]:[q.key,to];
  if(!opts.noReactions)enemyEntryRoutes1074.set(en,{token,keys:route});
  q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;
+ W.removeBackAlleysHidden1061(en,q.t);
  W.militiaSpearEntry(gg,en,to);
  W.closeGuardEntry(gg,en,to);
  log(en.name+' moves to '+gg.tiles[to].name+'.');

@@ -49,6 +49,17 @@ function prepareEncounter(config){
   }
   render();return;
  }
+ if(config.deepLooksBack){
+  const sea=structuredClone(LOCS.find(tile=>tile.id==='L186'));
+  g.tiles={'0,0':{...sea,visited:true,revealed:true,revealResolved:true,enemies:[]}};
+  g.pool=g.pool.filter(tile=>tile.id!=='L186');
+  g.encDeck=[{...card,uid:'native-en090-original',fixedSeverity:5}];g.encDiscard=[];g.activeEncounter320=null;
+  g.campaign.c5Doomtide=2;g.partyLore1058=0;
+  g.heroHand=[{id:'H001-001',uid:'native-en090-shield',name:'Shield Bash'}];g.heroDeck=[];g.heroDiscard=[];
+  g.lyraHand=[{id:'H002-001',uid:'native-en090-quick',name:'Quick Strike'}];g.lyraDeck=[];g.lyraDiscard=[];
+  g.conditions=['Inspired'];g.lyra.conditions=['Inspired'];
+  render();return;
+ }
  if(config.quietRoad){
   const forest=structuredClone(LOCS.find(tile=>tile.id==='L001'));
   g.tiles['0,0']={...forest,visited:true,revealed:true,revealResolved:true,enemies:[]};
@@ -154,7 +165,7 @@ async function setup(browser,server,online,config){
  const errors=[],contexts=[],pages=[],count=online?2:1,code=`REP${Date.now()}${Math.floor(Math.random()*10000)}`;
  try{
   for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page,server.url,errors)}
-  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&(config.spiritLanterns||config.oasisEcho||config.ascendantStrike)?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
+  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&(config.spiritLanterns||config.oasisEcho||config.ascendantStrike||config.deepLooksBack)?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
   if(online){
    await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
    await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},code);await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Lyra'));
@@ -666,4 +677,57 @@ for(const online of [false,true])test('EQ012 actual Ascendant Strike gives a nam
   await info.attach('eq012-ascendant-strike-native',{contentType:'application/json',
    body:JSON.stringify({online,stats,before,normal,chosen,final})});
  }finally{if(room)await room.close();await server.close()}
+});
+
+
+
+function deepLooksBackView(game=g){
+ const status=ascStatusRules33627;
+ return {
+  lore:game.partyLore1058,
+  inspired:[status.has(game,'Inspired'),status.has(game.lyra,'Inspired')],
+  hands:[game.heroHand.map(card=>card.uid),game.lyraHand.map(card=>card.uid)],
+  discards:[game.heroDiscard.map(card=>card.uid),game.lyraDiscard.map(card=>card.uid)],
+  encounterStock:game.encDeck.map(card=>card.uid),encounterDiscard:game.encDiscard.map(card=>card.uid),
+ };
+}
+
+for(const online of [false,true])test(
+ `EN090 actual The Deep Looks Back gives each Hero a named discard or Condition choice in ${online?'two clients':'solo'}`,
+ {timeout:50000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN090',quest:'Q057',deepLooksBack:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>ascEncounterEffectsRuntime1070?.ready());
+  const before=await actor.evaluate(deepLooksBackView);
+  expect(before).toEqual({lore:0,inspired:[true,true],hands:[['native-en090-shield'],['native-en090-quick']],
+   discards:[[],[]],encounterStock:['native-en090-original'],encounterDiscard:[]});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await actor.waitForFunction(()=>pEnc?.card?.uid==='native-en090-original'&&pEnc.severity===5);
+  await actor.locator('#resolveEnc').click();
+  const leaderChoice=actor.getByRole('dialog',{name:'The Deep Looks Back',exact:true});
+  await expect(leaderChoice.getByRole('button',{name:'Quick Strike',exact:true})).toHaveCount(0);
+  await leaderChoice.getByRole('button',{name:'Shield Bash',exact:true}).click();
+  if(peer){
+   const answer=peer.getByRole('button',{name:'Answer The Deep Looks Back',exact:true});
+   await expect(answer).toBeVisible();
+   await expect(actor.getByRole('button',{name:'Answer The Deep Looks Back',exact:true})).toHaveCount(0);
+   const held=await peer.evaluate(deepLooksBackView,await canonical(peer));
+   expect(held).toEqual({...before,encounterStock:[]});
+   await answer.click();
+  }
+  const reply=(peer||actor).getByRole('dialog',{name:'The Deep Looks Back',exact:true});
+  await expect(reply.getByRole('button',{name:'Quick Strike',exact:true})).toBeVisible();
+  await expect(reply.getByRole('button',{name:'Shield Bash',exact:true})).toHaveCount(0);
+  await reply.getByRole('button',{name:'Lose Inspired',exact:true}).click();
+  const expected={...before,lore:1,inspired:[true,false],hands:[[],['native-en090-quick']],
+   discards:[['native-en090-shield'],[]],encounterStock:[],encounterDiscard:['native-en090-original']};
+  await expect.poll(()=>actor.evaluate(deepLooksBackView)).toEqual(expected);
+  if(peer)expect(await peer.evaluate(deepLooksBackView,await canonical(peer))).toEqual(expected);
+  expect(room.errors).toEqual([]);
+  await info.attach('deep-looks-back-owned-native-receipt',{
+   contentType:'application/json',body:JSON.stringify({online,before,after:await actor.evaluate(deepLooksBackView)}),
+  });
+ }finally{if(room)await room.close();await server.close();}
 });

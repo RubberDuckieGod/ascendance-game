@@ -25209,13 +25209,22 @@ for(const [mode,noncombat] of [['attack',false],['armor',false],['swift',false],
   }
  });
 
-for(const difficult of [false,true])test(`EQ028 Master’s Craft authentic Swift Craft Move ${difficult?'pays Difficult Terrain':'remains available at zero Actions'}`,async()=>{
+for(const terrain of ['plain','difficult','cave-in'])test(terrain==='cave-in'?'SD058 Swift Craft pays and clears shared Cave-In through authenticated room recovery':
+ `EQ028 Master’s Craft authentic Swift Craft Move ${terrain==='difficult'?'pays Difficult Terrain':'remains available at zero Actions'}`,async()=>{
+ const caveIn=terrain==='cave-in';
  const rules=require('../public/first-forge-master-craft-1061.js');
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],enemies:[],revealed:true});
-  if(difficult)g.tiles['1,0'].traits=['Difficult Terrain'];
-  Object.assign(g.tiles['2,0'],{visited:false,firstVisitUsed:false});
+  if(terrain==='difficult')g.tiles['1,0'].traits=['Difficult Terrain'];
+  Object.assign(g.tiles['2,0'],{visited:caveIn,firstVisitUsed:false});
+  if(caveIn){
+   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
+   Object.assign(g.tiles['0,0'],{id:'L009',name:'Rocky Pass',terrain:'Hills',traits:['Outdoor','Rocky','Difficult Terrain']});
+   Object.assign(g.tiles['1,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+    rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true});
+   Object.assign(g.tiles['2,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern']});
+  }
   g.encDeck=[{id:'EN003',name:'Scout Patrol',type:'Combat',fixedSeverity:3,b:'2 E004'}];
   g.equipped.Aldric.Weapon='EQ028';g.hero={x:1,y:0};
  }});
@@ -25226,20 +25235,21 @@ for(const difficult of [false,true])test(`EQ028 Master’s Craft authentic Swift
  assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',args)).type,'EXPLORATION_COMMAND_ACK');
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
- const before=await read(),cost=Number(difficult);
- const used=await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:cost-before.actions,reason:'spend preceding General Actions'});
+ const before=await read(),cost=Number(terrain!=='plain'),remaining=Number(caveIn),budget=cost+remaining;
+ const used=await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:budget-before.actions,reason:'spend preceding General Actions'});
  assert.equal(used.type,'TURN_COMMAND_ACK',used.data.reason);
  const ready=await read(),claim=rules.swiftTurn(ready,'Aldric');
  assert.ok(claim);
- assert.equal(ready.actions,cost);
+ assert.equal(ready.actions,budget);
  const cmd={...claim,tileKey:'2,0',choices:{},id:'exact-swift-craft'};
  assert.equal((await b.rpc('MECHANICS_COMMAND',rules.moveOp,{...cmd,id:'bad-swift-craft',activation:'stale'})).type,'MECHANICS_COMMAND_REJECTED');
  fs.mkdirSync(file+'.tmp');
  try{
   assert.match((await b.rpc('MECHANICS_COMMAND',rules.moveOp,cmd)).data.reason,/Swift Craft could not be saved/);
   const rollback=await read();
-  assert.equal(rollback.actions,cost);assert.deepEqual(rollback.hero,ready.hero);
+  assert.equal(rollback.actions,budget);assert.deepEqual(rollback.hero,ready.hero);
   assert.deepEqual(rules.swiftTurn(rollback,'Aldric'),claim);
+  if(caveIn)assert.deepEqual(rollback.tiles['1,0'],ready.tiles['1,0']);
  }finally{fs.rmdirSync(file+'.tmp')}
  const settled=await b.rpc('MECHANICS_COMMAND',rules.moveOp,cmd);
  assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
@@ -25249,11 +25259,18 @@ for(const difficult of [false,true])test(`EQ028 Master’s Craft authentic Swift
  const {entryReceipt}=settled.data.result;
  for(const game of [await read(a),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
   assert.deepEqual(game.hero,{x:2,y:0});
-  assert.equal(game.actions,0);
-  assert.deepEqual(game.healingEntries33627.Aldric,entryReceipt);
+  assert.equal(game.actions,remaining);
+  assert.deepEqual(game.healingEntries33627?.Aldric,entryReceipt??undefined);
+  if(caveIn){
+   const mine=game.tiles['1,0'];
+   for(const field of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(mine[field],undefined);
+   assert.deepEqual(mine.traits,['Underground','Mine']);
+   assert.equal(S.moveActionsUsed(game,'Aldric'),2);
+  }
   assert.equal(game[rules.field].combat.swiftUsed,claim.activation);
   assert.equal(rules.swiftTurn(game,'Aldric'),null);
  }
+ if(caveIn)return;
  assert.equal((await b.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{tileKey:'2,0',entryId:entryReceipt.id})).type,'MECHANICS_COMMAND_ACK');
  const final=await read(a);
  assert.equal(final.tiles['2,0'].visited,true);
@@ -28864,20 +28881,37 @@ test('H005-002 hosted Armor-only minimum and Barrier settle on the ordinary Hunt
 });
 
 for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']])
- test(`EQ011 ${title} settles the paid Attack before its authenticated Move choice`,async()=>{
+ for(const caveIn of [false,true])test(caveIn?`SD058 ${title} spends the Cave-In surcharge after its authenticated Attack`:
+  `EQ011 ${title} settles the paid Attack before its authenticated Move choice`,async()=>{
   const R=require('../public/healing-summons-rules-33627.js');
-  for(const [weapon,engaged] of [['EQ011',false],['EQ003',false],['EQ003',true]]){
+  const scenarios=caveIn?[['EQ003',false]]:[['EQ011',false],['EQ003',false],['EQ003',true]];
+  for(const [weapon,engaged] of scenarios){
    const held={id:cardId,uid:'physical-post-attack-move-card',name:title,cost:1,speed:'Action',category:'Attack'};
-   const {a,b,canonical,restored}=await starterAttackRoom(`${cardId}-${weapon}-${Number(engaged)}`,(g,enemy)=>{
+   const {a,b,file,canonical,restored}=await starterAttackRoom(caveIn?`SD058-${cardId}`:`${cardId}-${weapon}-${Number(engaged)}`,(g,enemy)=>{
     g.equipped[hero]={Weapon:weapon,Accessory:[]};
     g.inventory[hero]=[{id:weapon,kind:'equipment',key:`equipment:${weapon}`,qty:1}];
     g.heroRuntimeStates[hero].hand=[held];
-    g.heroRuntimeStates[hero].actions=1;
-    g.roomAuthority3300.actions[hero]=1;
+    const startingActions=caveIn?3:1;
+    g.heroRuntimeStates[hero].actions=g.roomAuthority3300.actions[hero]=startingActions;
+    if(caveIn){
+     g.roomAuthority3300.turnHero=null;
+     g.roomAuthority3300.started[hero]=false;
+     g.roomAuthority3300.startSeqByHero[hero]=0;
+     Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
+     Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+      rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true});
+     Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern']});
+     Object.assign(enemy,copy(C.get('E001')),{enemyId:'E001'});
+    }
     Object.assign(enemy,{hp:1,max:1,armor:0});
     if(engaged)g.tiles['0,0'].enemies.push({...enemy,enemyUid1074:'another-foe',hp:25,max:25});
    },hero);
+   if(caveIn){
+    const claim=await a.rpc('TURN_COMMAND','CLAIM_TURN');
+    assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   }
    const before=await canonical(),target=before.tiles['0,0'].enemies[0],enemyId=target.roomEnemyId3301;
+   if(caveIn)assert.ok(S.body(before,hero).statusActivation33627?.start);
    const damage={enemyId,incoming:1,afterDamage:1,beforeState:target.enemyState1074??{},
     attack:{attackerId:hero,attackerKind:'hero',equipmentCard1061:cardId,isAttack:true,melee:true,eventId:'physical-strike-1',
      attackMoveCard1061:{cardUid:held.uid,selectedEnemyId:enemyId}}};
@@ -28891,7 +28925,7 @@ for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassi
    assert.equal(W.find(played,enemyId),null);
    assert.deepEqual(unit.hand,[]);
    assert.deepEqual(unit.discard,[held]);
-   assert.equal(unit.actions,0);
+   assert.equal(unit.actions,caveIn?2:0);
    assert.equal(unit.x,0);
    const moveOffer=R.passiveChoices(played,hero)[0];
    if(weapon==='EQ011'||engaged){
@@ -28902,15 +28936,43 @@ for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassi
     continue;
    }
    assert.equal(moveOffer.cardUid,held.uid);
-   const pick={choiceId:moveOffer.id,tileKey:'1,0'};
+   const pick={choiceId:moveOffer.id,tileKey:'1,0',id:'exact-post-attack-move'};
    assert.equal((await b.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',pick)).type,'MECHANICS_COMMAND_REJECTED');
    assert.equal((await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{...pick,tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
-   const moved=await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',pick);
+   const move=()=>a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',pick);
+   if(caveIn){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await move();
+     assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+     assert.match(failed.data.reason,/could not be saved/);
+     const rollback=await canonical();
+     assert.deepEqual(R.passiveChoices(rollback,hero),[moveOffer]);
+     assert.deepEqual(rollback.tiles['0,0'],played.tiles['0,0']);
+     assert.equal(S.body(rollback,hero).actions,2);
+     assert.equal(S.body(rollback,hero).x,0);
+    }finally{fs.rmdirSync(file+'.tmp')}
+   }
+   const moved=await move();
    assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
-   for(const state of [await canonical(),await restored()]){
+   assert.equal(moved.data.result.cost,Number(caveIn));
+   if(caveIn){
+    const replay=await move();
+    assert.equal(replay.type,'MECHANICS_COMMAND_ACK',replay.data.reason);
+    assert.equal(replay.data.duplicate,true);
+   }
+   const active=await canonical();
+   if(caveIn)assert.equal(S.moveActionsUsed(active,hero),2);
+   for(const state of [active,await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+    if(caveIn){
+     assert.equal(S.body(state,hero).statusActivation33627.moveActions1061,2);
+     const mine=state.tiles['0,0'];
+     for(const field of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(mine[field],undefined);
+     assert.deepEqual(mine.traits,['Underground','Mine']);
+    }
     assert.equal(R.passiveChoices(state,hero).length,0);
     const body=S.body(state,hero);
-    assert.equal(body.actions,0);
+    assert.equal(body.actions,Number(caveIn));
     assert.equal(body.x,1);
     assert.deepEqual(body.discard,[held]);
    }
@@ -29092,4 +29154,54 @@ for(const weapon of ['EQ045','EQ048','EQ049'])test(`H005-002 Quick Shot rejects 
  assert.equal(S.body(after,hero).actions,S.body(start,hero).actions-1);
  assert.deepEqual([hidden,visible,closed].map(en=>W.find(after,en.roomEnemyId3301,false).en.hp),[16,16-power,16]);
  if(!starter)assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[uid]);
+});
+
+test('H005-002 hosted Quick Shot cannot pay on an authored Hidden Enemy sharing Rowan’s Low Ward',async()=>{
+ const hero='Rowan',weapon='EQ048',uid='quick-shot-low-ward-copy';
+ const card={id:'H005-002',uid,name:'Quick Shot',category:'Attack',speed:'Action',cost:1,
+  range:'Within 3 Connections',traits:'Martial; Bow; Ranger',keywords:'Ranged; Quick'};
+ // Saved post-placement state for L069 Back Alleys. This exercises target legality, not the reinforcement source.
+ const {a,b}=await room('E033',{owner:hero,peer:'Aldric',enemy:{conditions:['Hidden']},setup(g,reinforcement){
+  Object.assign(g.campaign,{currentQuest:'Q015',activeEvent:'WE005',questStatus:{Q015:'Available'},
+   c2Quest:{id:'Q015',resolved:false,flags:{witnessCarrier:hero},counters:{harm:0,evidence:0}}});
+  Object.assign(g.tiles['0,0'],{id:'L069',name:'Low Ward',terrain:'Urban',revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L070',name:'River Docks',terrain:'Urban',revealed:true});
+  g.tiles['1,0'].enemies=[{...copy(reinforcement),name:'Visible Street Cutthroat',
+   enemyUid1074:'quick-shot-visible-low-ward-control',conditions:[]}];
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:9,maxHp:9,actions:3,hand:[card],discard:[],deck:[],conditions:[]}};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const before=await read(),hidden=before.tiles['0,0'].enemies[0],visible=before.tiles['1,0'].enemies[0];
+ assert.equal(W.key(S.position(before,hero)),'0,0');
+ assert.equal(before.tiles['0,0'].id,'L069');
+ assert.equal(S.has(hidden,'Hidden'),true);
+ assert.deepEqual(W.quickShotTargets1061(before,hero).map(({en})=>en.roomEnemyId3301),[visible.roomEnemyId3301]);
+ const current=()=>read();
+ const fire=async enemy=>{
+  const state=await current(),selectedEnemyId=enemy.roomEnemyId3301;
+  const amount=require('../public/hero-reference-33628.js').get(hero).attack+
+   require('../public/enemy-hero-attack-v1074.js').equipment[weapon].attack-1-Number(enemy.armor);
+  const hit=damagePacket(state,Math.max(1,amount),{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:true,melee:false,
+   equipmentCard1061:card.id,equipmentCardUid1061:uid,damageType:'Piercing',
+   quickShotCard1061:{cardUid:uid,selectedEnemyId}},selectedEnemyId);
+  return a.rpc('COMBAT_COMMAND','',{changes:hit.changes,enemyEvents1074:[hit.event]});
+ };
+ const denied=await fire(hidden);
+ assert.equal(denied.type,'COMBAT_COMMAND_REJECTED');
+ const untouched=await current();
+ assert.equal(S.body(untouched,hero).actions,3);
+ assert.deepEqual(S.body(untouched,hero).hand.map(row=>row.uid),[uid]);
+ assert.deepEqual(S.body(untouched,hero).discard,[]);
+ assert.equal(W.find(untouched,hidden.roomEnemyId3301,false).en.hp,hidden.hp);
+ assert.equal(S.has(W.find(untouched,hidden.roomEnemyId3301,false).en,'Hidden'),true);
+ const legal=await fire(visible);
+ assert.equal(legal.type,'COMBAT_COMMAND_ACK',legal.data.reason);
+ const after=await current();
+ assert.equal(S.body(after,hero).actions,2);
+ assert.deepEqual(S.body(after,hero).hand,[]);
+ assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[uid]);
+ assert.equal(W.find(after,hidden.roomEnemyId3301,false).en.hp,hidden.hp);
+ assert.equal(W.find(after,visible.roomEnemyId3301,false).en.hp,visible.hp-5);
 });

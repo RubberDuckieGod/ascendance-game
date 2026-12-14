@@ -1996,8 +1996,8 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false
    ...(enemy.caveInDeparture?{caveInDeparture:enemy.caveInDeparture}:{}),...(moveAction?{moveActions}:{})}]:[];
  });
 }
-function ordinaryFreeMoves1061(g,h){
- return perfectFinaleMoves(g,h,0,{freeAbilityMove:true,ordinaryMove:true});
+function ordinaryFreeMoves1061(g,h,{caveInMove=false}={}){
+ return perfectFinaleMoves(g,h,0,{freeAbilityMove:true,ordinaryMove:true,caveInMove});
 }
 function shieldEscortOptions1061(g,h,args){
  const payment=supportCardPayment(g,h,args);
@@ -2278,7 +2278,7 @@ function attackMoveCardDestinations1061(g,hero,cardId){
  if(!card||card.hero!==hero||world.S.vanguardFreeMoveError1061(g,hero,cardId))return [];
  const origin=g.tiles?.[key(position(g,hero))];
  if(card.unengaged&&origin?.enemies?.some(enemy=>Number(enemy.hp)>0))return [];
- return ordinaryFreeMoves1061(g,hero);
+ return ordinaryFreeMoves1061(g,hero,{caveInMove:true});
 }
 function offerAttackMoveCard1061(g,hero,cardId,cardUid,eventId){
  const card=attackMoveCard1061(cardId),turn=enemyRules1074().S.activationToken(g,hero);
