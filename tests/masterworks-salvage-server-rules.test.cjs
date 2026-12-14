@@ -122,6 +122,50 @@ function salvageCopy(game, hero, sequence, source) {
  return match.itemRef;
 }
 
+test('LT127–LT133 held story copies and the World Fragment reject ordinary disposal',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-stonebrook-reserved-loot-'));
+ const players=[];
+ let host;
+ try{
+  const port=await reservePort(),{game}=fixture(),ids=['LT127','LT128','LT129','LT130','LT131','LT132','LT133'];
+  const legacyItems=ids.map(id=>item('loot',id)),ordinary=item('loot','LT049');
+  const file=path.join(dir,room+'.json');
+  game.inventory.Aldric=[...legacyItems,ordinary];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');
+  players.push(owner,peer);
+  const view=({inventory,gold,lootDeck,partyQuestItems})=>({inventory,gold,lootDeck,partyQuestItems});
+  const read=async(player=peer)=>view((await player.state()).data.game);
+  const before=await read();
+  const offer=async(id,gold)=>{
+   const {resource}= (await owner.available()).data;
+   const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(resource.resources);
+   resources.inventory.Aldric=resources.inventory.Aldric.filter(row=>row.id!==id);
+   resources.gold+=gold;
+   return {id:'protected-story-sale-'+id,round:game.round,baseSeq:resource.seq,resources,reason:'inventory-sale'};
+  };
+  for(const id of ids){
+   assert.equal(merchant.definition(id,'loot').quest,true);
+   assert.equal(downtimeResources.salePrice(game,merchant.definition(id,'loot')),null);
+   const rejected=await owner.command(await offer(id,0),'RESOURCE_COMMAND');
+   assert.equal(rejected.type,'RESOURCE_COMMAND_REJECTED',id);
+   assert.deepEqual(await read(),before,id);
+  }
+  const sale=await offer(ordinary.id,downtimeResources.salePrice(game,merchant.definition(ordinary.id,'loot')));
+  const success=await owner.command(sale,'RESOURCE_COMMAND');
+  assert.equal(success.type,'RESOURCE_COMMAND_ACK',success.data.reason);
+  const expected={...before,gold:sale.resources.gold,inventory:{...before.inventory,Aldric:legacyItems}};
+  assert.deepEqual(await read(),expected);
+  assert.deepEqual(view(JSON.parse(await fs.readFile(file,'utf8')).state.game),expected);
+  t.diagnostic(JSON.stringify({preserved:ids,rejectedZeroGoldRemoval:ids,approvedPayment:expected.gold-before.gold,saved:true}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('LT083 Stonebrook merchant buys one owned Gland for 10 Gold and persists the sale', async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-spider-silk-gland-sale-'));
  const players = [];
