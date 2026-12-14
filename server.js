@@ -4856,7 +4856,7 @@ function heroicChargeEquipmentContinuation1061(g,role,command){
 }
 function announceEnemyActivation1074(r,rn,ws){const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g);if(!e||locationQuest33627.q002WagonsDestroyed(g)||r.enemyActivation1074||commandTheFallen1061.pendingForced(g)||automaticCountermeasure1061.pendingForced(g)||enemyWorld1074.steelSpearForcedPending1061(g)||namedDamageChoicePending1061(g)||aldricGrantBlocksActivation1061(g))return;
  if(e.sourceId==='EN023'){ws=wolfRiderResolver1070(r);if(!ws)return;}
- if(enemyWorld1074.isFinalObjectiveAttack(e)){ws=finalObjectiveResolver1074(r,e);if(!ws)return;}
+ if(enemyWorld1074.isQ012FinalBannerActivation(e)||enemyWorld1074.isFinalObjectiveAttack(e)){ws=finalObjectiveResolver1074(r,e);if(!ws)return;}
  const packet={type:'ENEMY_ACTIVATION_PENDING1074',room:rn,from:'SERVER',data:{enemyId:e.targetUid||e.sourceUid,sourceId:e.sourceId,ability:e.ability,sourceHash1074:enemyWorld1074.C.source.sha256}};if(ws?.readyState===1)send(ws,packet);else for(const peer of r.clients)send(peer,packet)}
 function enemyActivationDigest1074(g){
  const value=clone3301(g);if(value?.campaignAuthority3321)delete value.campaignAuthority3321.updatedAt;
@@ -4870,7 +4870,9 @@ function startEnemyActivation1074(r,rn,ws,requestedEnemy){
  if(locationQuest33627.q002WagonsDestroyed(g))return {error:'Q002 is ending because both Wagons were destroyed.'};
  if(namedDamageChoicePending1061(g))return {error:'Resolve the pending damage Reaction before the immediate Enemy activation.'};
  if(aldricGrantBlocksActivation1061(g))return {error:'Resolve Aldric’s granted Attack choice before the immediate Enemy activation.'};
- if(enemyWorld1074.isFinalObjectiveAttack(e)){
+ if(enemyWorld1074.isQ012FinalBannerActivation(e)){
+  if(requestedEnemy!==e.targetUid||ws!==finalObjectiveResolver1074(r,e))return {error:'The assigned player resolves the final Banner activation.'};
+ }else if(enemyWorld1074.isFinalObjectiveAttack(e)){
   if(requestedEnemy!==e.targetUid||ws!==finalObjectiveResolver1074(r,e))return {error:`The assigned Hero resolves the paid ${enemyWorld1074.finalObjectiveAttackSpec(g).attacker} Attack.`};
  }else if(e.sourceId==='EN023'?ws!==wolfRiderResolver1070(r):t.turnHero&&ws.role!==t.turnHero)
   return {error:'The active Hero resolves this immediate Enemy activation.'};
@@ -13193,7 +13195,7 @@ wss.on('connection',ws=>{
      send(ws,{type:'ROOM_STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     const pendingActivation=pendingEnemyActivation1074(resumedGame);
     if(pendingActivation?.sourceId==='EN023'&&ws===wolfRiderResolver1070(r)||
-       enemyWorld1074.isFinalObjectiveAttack(pendingActivation)&&ws===finalObjectiveResolver1074(r,pendingActivation)||
+       (enemyWorld1074.isQ012FinalBannerActivation(pendingActivation)||enemyWorld1074.isFinalObjectiveAttack(pendingActivation))&&ws===finalObjectiveResolver1074(r,pendingActivation)||
        ['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId)||
        pendingActivation&&turnHero===ws.role&&heroicCharge1061.deferred(resumedGame))announceEnemyActivation1074(r,rn,ws);
@@ -13310,6 +13312,16 @@ wss.on('connection',ws=>{
    const finalObjective=enemyWorld1074.isFinalObjectiveAttack(job.effect);
    const finalObjectiveError=enemyWorld1074.finalObjectiveAttackPhaseError(prior,next,job.effect);
    if(finalObjectiveError){reject(finalObjectiveError);return}
+   const finalBanner=enemyWorld1074.isQ012FinalBannerActivation(job.effect);
+   if(finalBanner){
+    const king=enemyWorld1074.find(prior,job.enemyId,false)?.en,after=enemyWorld1074.find(next,job.enemyId,true)?.en;
+    const serial=Number(king?.statusEnemySerial33627||0)+1;
+    const lastStand=!king?.enemyState1074?.lastStand&&after?.enemyState1074?.lastStand&&after.hp<=14;
+    if(!king||after&&Number(after.statusEnemySerial33627)!==serial&&
+       !(lastStand&&Number(after.statusEnemySerial33627)===serial+1)){
+     reject('Finish the Goblin King’s final Banner activation before continuing.');return;
+    }
+   }
    const sweep=job.effect.sourceId==='EN023';
    if(sweep){
     const enemy=enemyWorld1074.find(prior,job.enemyId)?.en;
@@ -13383,7 +13395,7 @@ wss.on('connection',ws=>{
    const movementDefeat=movementReceipt&&deathPatienceMovementDefeatSite1061(prior,next,job,movementReceipt);
    const ward=job.arcaneWardEntry1061?.result;
    const entryDefeat=movementDefeat&&movementReceipt.source!=='Burning'?movementDefeat:ward?.killed&&ward.tileKey;
-   const reactionBaseline=deathPatienceSite||riposteDefeats.length||movementDefeat||entryDefeat||deferredCharge||finalObjective||reactionSource||chiefWitness||preparedAmbush1061.blocked(prior)||captainsOrders1061.phaseProof(prior,next)?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
+   const reactionBaseline=deathPatienceSite||riposteDefeats.length||movementDefeat||entryDefeat||deferredCharge||finalObjective||finalBanner||reactionSource||chiefWitness||preparedAmbush1061.blocked(prior)||captainsOrders1061.phaseProof(prior,next)?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
    const entryLootChanged1061=Object.entries(prior.tiles||{}).some(([key,tile])=>entryLootFields1061.some(field=>placedEntryCount1061(tile,field)!==placedEntryCount1061(next.tiles?.[key],field)));
@@ -13407,7 +13419,7 @@ wss.on('connection',ws=>{
    if(deferredCharge)heroicCharge1061.resume(r.latestState.game);
    if(entryLootChanged1061)bumpExplore3305(r);
    if(!saveRoomState(rn,r.latestState)&&reactionBaseline){
-    Object.assign(r,reactionBaseline);reject((deathPatience?'The immediate defeat and Death’s Patience':reactionSource||(deferredCharge?'The immediate Enemy activation during Heroic Charge':finalObjective?`The final ${enemyWorld1074.finalObjectiveAttackSpec(prior).label} Attack`:chiefWitness?'The War Chief defeat':preparedAmbush1061.blocked(prior)?'The Prepared Ambush phase':'The Lookout Captain defeat'))+' could not be saved. Retry with the current room state.');return;
+    Object.assign(r,reactionBaseline);reject((deathPatience?'The immediate defeat and Death’s Patience':reactionSource||(deferredCharge?'The immediate Enemy activation during Heroic Charge':finalObjective?`The final ${enemyWorld1074.finalObjectiveAttackSpec(prior).label} Attack`:finalBanner?'The final Banner activation':chiefWitness?'The War Chief defeat':preparedAmbush1061.blocked(prior)?'The Prepared Ambush phase':'The Lookout Captain defeat'))+' could not be saved. Retry with the current room state.');return;
    }
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastTurn3300(r,rn,{reason:'immediate-enemy-activation'});broadcastHero3303(r,rn,{reason:'immediate-enemy-activation'});broadcastCombat3301(r,rn,{reason:'immediate-enemy-activation'});broadcastResources3310(r,rn,{reason:'immediate-enemy-activation'});
    if(entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'immediate-enemy-activation'});
@@ -13434,7 +13446,8 @@ wss.on('connection',ws=>{
      (m.type==='TURN_COMMAND'&&m.data?.op!=='STATUS'||['HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND'].includes(m.type))){
    send(ws,{type:m.type+'_REJECTED',room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Resolve the Wand wielder’s Temporal Shift before the next action.'}});return;
   }
-  if(!aldricGrantCombat&&!coordinationStatus&&!chargeEquipment&&(r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>['Q030','Q039','Q051','Q063','Q066','Q072'].includes(e.sourceId)&&e.type==='immediateActivation')||
+  if(!aldricGrantCombat&&!coordinationStatus&&!chargeEquipment&&(r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>enemyWorld1074.isQ012FinalBannerActivation(e)||
+       ['Q030','Q039','Q051','Q063','Q066','Q072'].includes(e.sourceId)&&e.type==='immediateActivation')||
       encounterEffects1070.pendingWolfRiderSweep(gameFromRoom3300(r)))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','RECONNAISSANCE_1061','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
    send(ws,{type:m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED',room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Resolve the pending Enemy activation or choice before another game mutation.'}});return;
   }
@@ -15116,7 +15129,7 @@ wss.on('connection',ws=>{
       (hero!=='Garruk'||op!=='CLAIM_TURN')&&connectedTimeShiftOwner1061(r,'Garruk')){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Only Garruk may answer his pending Break Free turn-start choice.',turn:turnPublic3300(r)}});return;
    }
-   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,caveInBaseline=null,temporalReturnBaseline=null,timeShiftBaseline=null,poisonVanishBaseline=null,aldricDefeatCredited=false,statusReaction=null,boneStatus=null;
+   let changed=false,bannerBaseline=null,bannerActivation=null,arrowsBaseline=null,oasisBaseline=null,caveInBaseline=null,temporalReturnBaseline=null,timeShiftBaseline=null,poisonVanishBaseline=null,aldricDefeatCredited=false,statusReaction=null,boneStatus=null;
    let breakFreeStart=null,breakFreeStartResult=null,breakFreeBaseline=null;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
@@ -15257,10 +15270,12 @@ wss.on('connection',ws=>{
       actionUnit33628.difficultPrepared=true;towerShield1061.record(g,hero);statusRules33627.recordMoveActions(g,hero);
      }
      if(bannerPayment){
-      if(delta!==-1||effectiveDelta!==-1||t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Destroy a Banner with 1 general Action on your turn.',turn:turnPublic3300(r)}});return;}
+      if(delta!==-1||effectiveDelta!==-1||t.turnHero!==hero||pendingEnemyActivation1074(g)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Destroy a Banner with 1 general Action on your turn.',turn:turnPublic3300(r)}});return;}
       bannerBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
       const payment=q012Banner1061.payment(g,hero,id);
       if(payment.error){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:payment.error,turn:turnPublic3300(r)}});return;}
+      bannerActivation=payment.activation;
+      if(bannerActivation)bannerActivation.actor=hero;
      }
      if(delta<0){
       quickStrike1061.forfeit(g,hero);
@@ -15374,6 +15389,7 @@ wss.on('connection',ws=>{
    send(ws,{type:'TURN_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,hero,turn:turnPublic3300(r),heroTurnStarted:lifecycleStarted33621,
     ...(breakFreeStartResult?{breakFreeStart1061:breakFreeStartResult}:{})}});
    if(changed)broadcastTurn3300(r,rn,{reason:op.toLowerCase()});
+   if(bannerActivation)announceEnemyActivation1074(r,rn,ws);
    if(aldricDefeatCredited)broadcastCombat3301(r,rn,{reason:'aldric-defeat-credit',by:hero});
    maybeRequestRoundResolution3300(r,rn,op.toLowerCase());return;
   }

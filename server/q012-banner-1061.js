@@ -35,7 +35,7 @@ function payment(g,h,id){
  state.payments.push({id,hero:h,round:g.round});
  const q=g.campaign.genericQuest;
  if(q?.id==='Q012')(q.counters??={}).banners=state.remaining;
- return {changed:true};
+ return {changed:true,activation:state.remaining===0?W.q012QueueFinalBanner(g):null};
 }
 
 function phaseDefeat(before,next){
@@ -51,6 +51,13 @@ function phaseEvidence(before,next){
 function preserve(before,next,{freshAttempt=false,phaseResult=false}={}){
  if(!next)return;
  if(!freshAttempt&&before?.[ledger])next[ledger]=structuredClone(before[ledger]);else delete next[ledger];
+ const pending=next.enemyRules1074?.pending;
+ if(Array.isArray(pending)){
+  const finalBanner=!freshAttempt&&before?.enemyRules1074?.pending?.find(W.isQ012FinalBannerActivation);
+  const stillPending=finalBanner&&(!phaseResult||pending.some(effect=>effect.id===finalBanner.id));
+  next.enemyRules1074.pending=pending.filter(effect=>!W.isQ012FinalBannerActivation(effect));
+  if(stillPending)next.enemyRules1074.pending.push(structuredClone(finalBanner));
+ }
  const death=!freshAttempt&&(before?.[defeat]||(phaseResult&&phaseDefeat(before,next)));
  if(death)next[defeat]=structuredClone(death);else delete next[defeat];
  if(next[ledger]&&next.campaign?.genericQuest?.id==='Q012'){

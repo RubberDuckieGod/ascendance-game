@@ -7568,6 +7568,7 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E032 crossi
   // Move consumer before the next Attack, preserving the earned Last Stand.
   if(await actor.evaluate(()=>g.lyra.x!==0||g.lyra.y!==0))await actor.evaluate(()=>moveLyra(0,0));
   await actor.locator('#attack').click();
+  await chooseAttackTarget(actor,'Choose attack target','The Goblin King');
   await expect.poll(()=>actor.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E032').hp)).toBe(7);
   expect(await count()).toBe(1);
   const goblins=page=>page.evaluate(()=>Object.values(g.tiles).flatMap(tile=>tile.enemies).filter(enemy=>['E001','E002'].includes(enemyId322(enemy))).length);
@@ -20649,4 +20650,89 @@ for(const hosted of [false,true])test(`EQ042 ${hosted?'hosted':'solo'} native pa
   await info.attach('shadowfang-basic-damage-type',{contentType:'application/json',
    body:JSON.stringify({hosted,initial,base,local,canonicalHit,after})});
  }finally{await room.close();}
+});
+
+
+for(const hosted of [false,true])test(`Q012 ${hosted?'hosted':'solo'} native fourth Banner immediately activates the real Goblin King`,async({browser},info)=>{
+ const hero='Lyra',site='0,0';
+ const room=await setup(browser,{quest:'Q012',party:hosted?[hero,'Mira']:[hero],actor:hero,
+  heroes:{[hero]:{hp:40,maxHp:40},Mira:{key:'-2,0'}},cards:{[hero]:[],Mira:[]},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:1}}},
+  tiles:{[site]:{id:'L021',name:'Goblin Throne Room',revealed:true,revealResolved:true}},
+  enemies:[{id:'E032',key:site}]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,king=W.all(g).find(row=>enemyId322(row.en)==='E032');
+  return {round:g.round,phase:g.phase,uid:king.en.roomEnemyId3301||king.uid,serial:king.en.statusEnemySerial33627||0,
+   hp:king.en.hp,lastStand:!!king.en.enemyState1074?.lastStand,
+   banners:g.campaign.genericQuest.counters.banners,actions:heroActionCount('Lyra'),heroHp:W.S.body(g,'Lyra').hp};
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({phase:'Hero Phase',banners:1,actions:3,heroHp:40,lastStand:false});
+  expect(before.hp).toBeGreaterThan(14);
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/^Destroy Banner/}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({banners:0,actions:2});
+  await info.attach('q012-final-banner-payment',{contentType:'application/json',body:JSON.stringify({before,paid:await read(owner)})});
+  await expect.poll(()=>read(owner),{timeout:6000}).toMatchObject({serial:before.serial+1});
+  const decline=owner.locator('#reactionOverlay:visible #declineReaction');
+  await expect.poll(async()=>await decline.isVisible()||(await read(owner)).heroHp<before.heroHp).toBe(true);
+  if(await decline.isVisible())await decline.click();
+  if(hosted)await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  await expect.poll(async()=>(await read(owner)).heroHp).toBeLessThan(before.heroHp);
+  const after={...before,banners:0,actions:2,serial:before.serial+1,heroHp:(await read(owner)).heroHp};
+  for(const p of room.pages)await expect.poll(()=>read(p)).toEqual(after);
+  const actual=await owner.evaluate(()=>enemyAudit1074.activations.filter(event=>event.enemy==='E032'));
+  expect(actual).toEqual([{enemy:'E032',uid:before.uid,round:before.round,phase:'Hero Phase'}]);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const p of room.pages)await expect.poll(()=>read(p)).toEqual(after);
+  await info.attach('q012-final-banner-activation',{contentType:'application/json',body:JSON.stringify({before,after,actual})});
+ }finally{await room.close()}
+});
+
+test('Q012 native imported hosted save destroys its remaining Banners in solo',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q012',party:['Lyra','Mira'],actor:'Lyra',
+  heroes:{Lyra:{hp:40,maxHp:40},Mira:{key:'-2,0'}},cards:{Lyra:[],Mira:[]},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:2}}},
+  tiles:{'0,0':{id:'L021',name:'Goblin Throne Room',revealed:true,revealResolved:true}},
+  enemies:[{id:'E032',key:'0,0'}]},true);
+ const [host]=room.pages,local=await browser.newContext(),page=await local.newPage();
+ const read=browserPage=>browserPage.evaluate(()=>{
+  const W=ascEnemyWorld1074,king=W.all(g).find(row=>enemyId322(row.en)==='E032');
+  return {banners:g.campaign.genericQuest.counters.banners,retained:g.q012BannerAuthority1061.remaining,
+   actions:heroActionCount('Lyra'),serial:king.en.statusEnemySerial33627||0,round:g.round,heroHp:W.S.body(g,'Lyra').hp};
+ });
+ try{
+  await expect.poll(()=>read(host)).toMatchObject({banners:2,retained:2,actions:3,serial:0});
+  const exported=await host.evaluate(()=>buildSaveFile('Q012 hosted Banner save'));
+  expect(exported.room).toBe(room.code);
+  await open(page);
+  await page.evaluate(save=>{
+   lobbySetMultiplayerControls('local','IMPORTED-Q012','Lyra');
+   lobbyClose();
+   applyLoadedSave(save);
+  },exported);
+  const before=await read(page);
+  expect(before).toMatchObject({banners:2,retained:2,actions:3,serial:0,heroHp:40});
+  const button=page.locator('#questObjectiveStatus').getByRole('button',{name:/^Destroy Banner/});
+  await button.click({timeout:5000});
+  await expect.poll(()=>read(page)).toMatchObject({banners:1,actions:2,serial:0});
+  const intermediate=await read(page);
+  await button.click({timeout:5000});
+  await expect.poll(()=>read(page)).toMatchObject({banners:0,actions:1});
+  await info.attach('q012-imported-banner-payment',{contentType:'application/json',
+   body:JSON.stringify({before,intermediate,paid:await read(page)})});
+  await expect.poll(()=>read(page),{timeout:6000}).toMatchObject({retained:0,serial:1});
+  const decline=page.locator('#reactionOverlay:visible #declineReaction');
+  await expect.poll(async()=>await decline.isVisible()||(await read(page)).heroHp<before.heroHp).toBe(true);
+  if(await decline.isVisible())await decline.click();
+  await expect.poll(async()=>(await read(page)).heroHp).toBeLessThan(before.heroHp);
+  const after=await read(page);
+  expect(intermediate.retained).toBe(1);
+  expect(after).toMatchObject({round:before.round,banners:0,retained:0,actions:1,serial:1});
+  expect(await read(host)).toEqual(before);
+  await reload({pages:[page],multi:false},0,{claimTurn:false});
+  expect(await read(page)).toEqual(after);
+  await info.attach('q012-imported-banner-activation',{contentType:'application/json',body:JSON.stringify({before,intermediate,after})});
+ }finally{await local.close();await room.close();}
 });
