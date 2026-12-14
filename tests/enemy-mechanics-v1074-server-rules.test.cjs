@@ -32393,3 +32393,98 @@ test('EQ133 Flashing Blades keeps the grouped Attack separate from the next paid
   assert.equal(starterUsed(save,hero,'EQ143'),undefined);
  }
 });
+
+for(const mode of ['ally-worn','ally-carried','self-only'])test(`H006-019 authenticated Avenging Light ${mode} preserves the paid last Banner damage in the same Round`,async t=>{
+ const allied=mode!=='self-only',worn=mode!=='ally-carried';
+ const card={id:'H006-019',uid:'avenging-light-copy',name:'Avenging Light',cost:2,speed:'Action',
+  category:'Signature',range:'Your Location',keywords:'Radiant; Retribution'};
+ const bannerHero=allied?'Lyra':'Seraphine',other=allied?'Seraphine':'Lyra';
+ const start=require('../public/quest-transition-rules-33626.js').starting('Seraphine');
+ const name=`AVENGE-${++roomSerial}`,file=path.join(dir,name+'.json');
+ const seed=fixture('E032',{enemy:{hp:24,max:28},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},
+   genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:1}}});
+  g.activeHero=bannerHero;g.partyHeroes=['Lyra','Seraphine'];
+  g.seraphine={hp:9,maxHp:10,x:allied?1:0,y:0,actions:allied?0:3,conditions:[]};
+  g.lyra.x=allied?0:1;
+  g.lyra.actions=allied?3:0;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:bannerHero,
+   actions:{[bannerHero]:3,[other]:0},passed:{},started:{[bannerHero]:true,[other]:false},
+   startSeqByHero:{[bannerHero]:1,[other]:0},activationSeq:1,seq:1};
+  g.seraphineHand=[card];g.seraphineDeck=[];g.seraphineDiscard=[];
+  g.equipped.Seraphine=start.equipment;g.inventory.Seraphine=[];g.equipmentDecks={Common:[]};
+  if(worn)g.equipped.Seraphine.Accessory.push('EQ143');
+  else g.inventory.Seraphine.push({id:'EQ143',key:'equipment:EQ143',kind:'equipment',qty:1});
+  Object.assign(g.tiles['0,0'],{id:'L021',name:'Goblin Throne Room',terrain:'Fortress'});
+  Object.assign(g.tiles['1,0'],{id:'L023',name:'Prison Pens',terrain:'Fortress'});
+ }});
+ // A saved final-Banner checkpoint lets both Heroes retain a real turn that Round.
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const actor=await connect(name,bannerHero),peer=await connect(name,other);
+ for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.equal((await readCoordinated(actor)).q012BannerAuthority1061.remaining,1);
+ const pay=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'q012-banner-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const paid=await readCoordinated(peer),enemyId=one(paid).roomEnemyId3301;
+ assert.equal(paid.q012BannerAuthority1061.remaining,0);
+ const sourceHash1074=C.source.sha256;
+ const {data:job}=await actor.wait(actor.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074}),
+  m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074');
+ assert.equal(W.isQ012FinalBannerActivation(job.effect),true);
+ const {state}=job,phase=state.game,king=W.find(phase,enemyId).en;
+ W.state(phase).pending=W.state(phase).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(phase,king);
+ king.statusEnemySerial33627=Number(one(paid).statusEnemySerial33627||0)+1;
+ const victim=S.body(phase,bannerHero),beforeHp=victim.hp;
+ const dealt=S.heroDamage(phase,bannerHero,2);
+ assert.equal(beforeHp-victim.hp,2);
+ W.rememberEnemyHeroDamage1061(phase,king,bannerHero,dealt);
+ king.damagedHeroRound=phase.round;king.lastDamagedHero=bannerHero;
+ W.activationEnd(phase,king);
+ const at=actor.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,sourceHash1074,state});
+ const saved=await actor.wait(at,m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(saved.type,'ENEMY_ACTIVATION_ACK1074',saved.data.reason);
+ const seraphine=allied?peer:actor;
+ if(allied){
+  assert.equal((await actor.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await seraphine.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await seraphine.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+  const move=await seraphine.rpc('HERO_COMMAND','',{changes:[{hero:'Seraphine',to:{x:0,y:0}}],enemyMoves1074:[
+   {hero:'Seraphine',fromKey:'1,0',toKey:'0,0',ordinaryPaid1061:true,forced:false,surcharge:0,entryHpDelta:0},
+  ]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ }
+ const q=await readCoordinated(seraphine),target=one(q),hero='Seraphine';
+ assert.equal(q.round,paid.round);assert.equal(q.phase,'Hero Phase');
+ assert.equal(target.roomEnemyId3301,enemyId);
+ assert.equal(S.body(q,bannerHero).hp,beforeHp-dealt);
+ assert.equal(S.body(q,hero).actions,2);
+ assert.deepEqual(target.heroDamageRecipients1061,{round:q.round,heroes:[bannerHero]});
+ assert.equal(W.avengingLightQualified1061(q,target),allied);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid};
+ const tempo=allied&&worn;
+ assert.equal(W.starterAttackBonuses(q,hero,target,attack).includes('EQ143'),tempo);
+ if(tempo){
+  const ranged=copy(q);ranged.equipped.Seraphine.Weapon='EQ045';ranged.equipped.Seraphine.Offhand=null;
+  assert.equal(W.starterAttackBonuses(ranged,hero,one(ranged),attack).includes('EQ143'),false);
+ }
+ const spend=await seraphine.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(spend.type,'TURN_COMMAND_ACK',spend.data.reason);
+ const bare=copy(q);
+ bare.equipped[hero].Accessory=bare.equipped[hero].Accessory.filter(item=>item!=='EQ143');
+ const armor=allied?0:W.effectiveEnemyArmor(q,target);
+ const base=require('../public/enemy-hero-attack-v1074.js').preview(bare,hero,{key:'0,0'}).attackValue;
+ const damage=Math.max(0,base+3+Number(tempo)-armor);
+ const result=await hit(seraphine,damage,attack);
+ assert.equal(result.ack.type,'COMBAT_COMMAND_ACK',result.ack.data.reason);
+ const receipt=tempo?{round:q.round,eventId:result.eventId}:undefined;
+ const restored=await rejoinCharge(seraphine);
+ for(const game of [await readCoordinated(restored),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(S.body(game,hero).actions,0);
+  assert.equal(one(game).hp,target.hp-damage);
+  assert.equal(W.avengingLightQualified1061(game,one(game)),allied);
+  assert.deepEqual(starterUsed(game,hero,'EQ143'),receipt);
+ }
+ t.diagnostic(JSON.stringify({mode,round:q.round,enemyId,bannerHero,dealt,base,armor,damage,receipt}));
+});
