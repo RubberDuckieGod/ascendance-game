@@ -9373,7 +9373,14 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    if(printedStatus){
     // Meteor Shard applies its conditional status after all its chosen Attacks.
     if(c.id!=='H004-006'&&dmg>0&&q.en.hp>0)addCond(q.en,printedStatus,c.id);
-   }else if(dmg>0){if(/Stunned/i.test(c.rules||''))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules||''))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules||''))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules||''))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules||''))addCond(q.en,'Poisoned')}
+   }else if(dmg>0){
+    if(/Stunned/i.test(c.rules||''))addCond(q.en,'Stunned');
+    // Crushing Roots checks an existing Condition to set its Attack bonus.
+    if(c.id!=='H007-005'&&/Rooted/i.test(c.rules||''))addCond(q.en,'Rooted');
+    if(/Weakened/i.test(c.rules||''))addCond(q.en,'Weakened');
+    if(/Burning/i.test(c.rules||''))addCond(q.en,'Burning');
+    if(/Poisoned/i.test(c.rules||''))addCond(q.en,'Poisoned');
+   }
    if(q.en.hp<=0){if(typeof creditKill3259==='function')creditKill3259(h,q.en,c?.name||'Attack');q.t.enemies=q.t.enemies.filter(x=>x!==q.en);q001AfterEnemyDefeat();return true}return false;
  };
 
