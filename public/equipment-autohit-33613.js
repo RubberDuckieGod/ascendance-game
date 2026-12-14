@@ -66,7 +66,7 @@
     }
     const ember=window.ascStatusRules33627?.takeLastEmber1061(g,h)||0;
     if(ember){c.bonus+=ember;c.notes.push('Last Ember +3')}
-    if(has(h,'EQ119')){c.ignore+=1;c.notes.push('Cinder Edge: ignore 1 Armor')}
+    if(has(h,'EQ119')&&!opt.cinderAlreadyQuoted){c.ignore+=1;c.notes.push('Cinder Edge: ignore 1 Armor')}
     return c;
   }
   function post(h,en,beforeHp,ctx,label='Attack'){
@@ -93,7 +93,8 @@
     const old=window.attack;window.attack=function(){
       const h=controlledHero();let q=null,before=null,ctx=null;
       const oc=window.chooseWeaponTarget,oa=window.activeAttackValue,oe=window.effArmor;
-      if(typeof oc==='function')window.chooseWeaponTarget=function(){q=oc.apply(this,arguments);if(q?.en){before=q.en.hp;ctx=prepare(h,q.en,{isHeroCard:false});}return q};
+      if(typeof oc==='function')window.chooseWeaponTarget=function(){q=oc.apply(this,arguments);if(q?.en){before=q.en.hp;// The ordinary Basic calculator already includes Cinder Edge.
+        ctx=prepare(h,q.en,{isHeroCard:false,cinderAlreadyQuoted:typeof window.equipmentBasicAttackMods33612==='function'});}return q};
       if(typeof oa==='function')window.activeAttackValue=function(){return oa.apply(this,arguments)+(ctx?.bonus||0)};
       if(typeof oe==='function')window.effArmor=function(en){return Math.max(0,oe.apply(this,arguments)-((q&&en===q.en)?(ctx?.ignore||0):0))};
       try{return old.apply(this,arguments)}finally{window.chooseWeaponTarget=oc;window.activeAttackValue=oa;window.effArmor=oe;if(q?.en&&before!=null)post(h,q.en,before,ctx,'Basic Attack')}

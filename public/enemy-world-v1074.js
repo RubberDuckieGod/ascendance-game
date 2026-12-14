@@ -711,7 +711,8 @@ function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
  if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
  const attackAfterTotem=attackValue-Number(!!totem);
  const armor=arcaneBallista?0:target.armor;
- const damage=Math.min(target.hp,Math.max(1,attackAfterTotem-armor)),afterHp=target.hp-damage;
+ const etching=gear.etchedWeaponAttack(g,hero,{tileKey:site,basic:true});
+ const damage=Math.min(target.hp,Math.max(1,attackAfterTotem-armor)+Number(!!etching)),afterHp=target.hp-damage;
  const q=g.campaign.genericQuest,c=q.counters;
  unit.actions--;
  q.flags.q010AttackScope1061=scope(g);
@@ -744,7 +745,7 @@ function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
  }
  if(volatileMagic)settleObjectVolatileMagic1061(g,hero,unit,options);
  return {cost:1,targetId,tileKey,attack:attackAfterTotem,armor,bannerBonus:breakdown.relic,
-  beforeHp:target.hp,afterHp,damage,enemyChanged1074};
+  beforeHp:target.hp,afterHp,damage,enemyChanged1074,...(etching?{etchedWeapon1061:etching}:{})};
 }
 function preserveQ010Fortress(before,next,{freshAttempt=false,phaseResult=false}={}){
  if(next?.campaign?.currentQuest!=='Q010')return;

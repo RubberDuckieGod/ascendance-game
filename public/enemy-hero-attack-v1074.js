@@ -425,11 +425,24 @@
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
  }
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
+ function wardbladeBasic(g,h){
+  const instances=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+  return S.wearWeapon(g,h,'EQ119')&&instances.equipmentCount(g,h,'EQ119')===1;
+ }
+ function resolveWardbladeBasic(g,h,target,attack){
+  const W=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  const lastEmber=S.takeLastEmber1061(g,h),armor=W.effectiveEnemyArmor(g,target.enemy,attack);
+  const remainingArmor=Math.max(0,armor-1);
+  const {attackValue}=resolve(g,h,{key:target.tileKey},{enemy:target.enemy,starterEventId:attack.eventId});
+  const exposed=Number(S.has(target.enemy,'Exposed'))*(1+Number(!!g.shadowSignal));
+  const total=attackValue+lastEmber+exposed-W.enemyAttackPenalty(g,target.enemy,attack);
+  return {lastEmber,armor,remainingArmor,incoming:Math.max(1,total-remainingArmor)};
+ }
  function arcaneBallistaCounterValue(g,h,tileKey,enemy,attack,minimum=0){
   const W=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
   return Math.max(minimum,resolve(g,h,{key:tileKey},{primaryWeaponOnly:true,enemy}).attackValue-W.enemyAttackPenalty(g,enemy,attack));
  }
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,unetchedRecurveBow1061,paidRecurveBowCards1061,paidRecurveBowCard1061,emberEquipmentFollowUp1061,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,wardbladeBasic,resolveWardbladeBasic,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,unetchedRecurveBow1061,paidRecurveBowCards1061,paidRecurveBowCard1061,emberEquipmentFollowUp1061,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

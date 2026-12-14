@@ -519,6 +519,42 @@ test('H011-015 Q010 Fortress Gate pays +3 Attack and one post-hit recoil on the 
  const normal=W.q010AttackFortress(g,hero,fortressGate1061);
  assert.deepEqual([normal.attack,normal.damage,normal.afterHp,unit.hp,unit.actions],[4,1,8,6,0]);
 });
+test('CR183 direct etched Fortress attacks add one damage after Armor and its minimum',()=>{
+ const {g,hero,unit}=volatileFortress1061();
+ const fortress=g.tiles['0,0'],campaign=structuredClone(g.campaign),weapon=g.equipped[hero].Weapon;
+ g.gold=50;
+ g.inventory={[hero]:[['LT069',2],['LT064',1]].map(([id,qty])=>({id,qty,kind:'loot',key:'loot:'+id}))};
+ g.tiles['0,0']={id:'L129',name:'Spirit Court',revealed:true,enemies:[],facilities:['Enchanting Table']};
+ Object.assign(g.campaign,{currentQuest:'Q037',activeEvent:'WE013',day:2,downtime:true,
+  professionMastery3280:{Enchanting:4},factionReputation3342:{spiritCourt:1},
+  lastQuestOutcome:{quest:'Q037',day:1,outcome:'Completed'}});
+ assert.equal(crafting.act(g,hero,'Craft').error,undefined);
+ const quote=crafting.craftState(g,hero,'CR183'),target=quote.targets?.find(row=>row.slot==='Weapon');
+ assert.ok(target,quote.error);
+ const paid=crafting.craft(g,hero,'CR183',{targetReference:target.reference,commandId:'fortress-rune-craft'});
+ assert.equal(paid.error,undefined,paid.error);
+ assert.deepEqual([g.gold,unit.actions,g.lootDiscard],[0,3,['LT069','LT069','LT064']]);
+ const instanceId=g.equippedInstances1061[hero].Weapon.instanceId;
+ g.tiles['0,0']=fortress;
+ Object.assign(g.campaign,campaign,{downtime:false});
+ const unetched=structuredClone(g);
+ delete unetched.equippedInstances1061[hero].Weapon;
+ const base=W.q010AttackFortress(unetched,hero,fortressGate1061);
+ assert.deepEqual([base.attack,base.armor,base.damage,base.afterHp],[4,4,1,11]);
+ assert.equal(base.etchedWeapon1061,undefined);
+ const etched=W.q010AttackFortress(g,hero,fortressGate1061);
+ assert.deepEqual([etched.attack,etched.armor,etched.damage,etched.afterHp,unit.actions],[4,4,2,10,2]);
+ assert.deepEqual(etched.etchedWeapon1061,{weaponId:weapon,instanceId,slot:'Weapon'});
+ const ballista=W.q010AttackFortress(g,hero,{...fortressGate1061,targetId:'ballista-2'});
+ assert.deepEqual([ballista.attack,ballista.armor,ballista.damage,ballista.afterHp,unit.actions],[4,2,3,5,1]);
+ assert.deepEqual(ballista.etchedWeapon1061,etched.etchedWeapon1061);
+ const disarmed=structuredClone(g);
+ W.S.body(disarmed,hero).conditions=['Disarmed'];
+ const final=W.q010AttackFortress(disarmed,hero,{...fortressGate1061,targetId:'ballista-1'});
+ assert.equal(final.damage,1);
+ assert.equal(final.etchedWeapon1061,undefined);
+});
+
 for(const heatSink of [false,true])test(`H011-015 Q010 recoil respects ${heatSink?'Heat Sink before Reinforced':'Reinforced'}`,()=>{
  const {g,hero,unit}=volatileFortress1061({armor:'EQ083',accessory:heatSink?['EQ140']:[]});
  payVolatileFortress1061(g,hero,unit);

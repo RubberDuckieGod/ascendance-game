@@ -206,5 +206,5 @@
   return row;
  }
 
- return {field, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, hasCraftedAttachment, eternalSteelArmor, protectiveRuneArmor, weaponEtchingDamage, storeEquipped, removeEquipped, clearHero};
+ return {field,equipmentCount, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, hasCraftedAttachment, eternalSteelArmor, protectiveRuneArmor, weaponEtchingDamage, storeEquipped, removeEquipped, clearHero};
 });

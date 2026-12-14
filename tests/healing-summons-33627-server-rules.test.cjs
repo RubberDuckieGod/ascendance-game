@@ -3725,6 +3725,22 @@ function setupWarpath1061(game,mode){
  game.heroRuntimeStates[actor]={x:0,y:0,hp:12,maxHp:12,actions:3,conditions:[],discard:[],
   hand:[copy('first-held-warpath'),copy('exact-warpath')],deck:[{id:'H012-001',uid:'opening-savage-chop',
    name:'Savage Chop',cost:1,category:'Attack',speed:'Action'}]};
+ if(mode==='wardblade'){
+  // This party has the one crafted Wardblade from Q036 and is now on the published Q040 route.
+  Object.assign(game.campaign,{currentQuest:'Q040',activeEvent:'WE014',questStatus:{Q040:'Available'},
+   c4Blight:2,history:[{quest:'Q036',event:'WE012',outcome:'Completed',day:1}]});
+  game.equipped[actor].Weapon='EQ119';game.equipmentDecks.Legendary=[];
+  Object.assign(game.heroRuntimeStates[actor],{hp:7,conditions:['Poisoned']});
+  Object.assign(from,{id:'L133',name:'Moss Road',terrain:'Forest',traits:['Verdant Reach','Road'],edges:{N:true,E:true,S:true,W:true}});
+  Object.assign(to,{id:'L140',name:'Rotting Road',terrain:'Forest',traits:['Verdant Reach','Road','Blighted'],
+   edges:{N:true,E:false,S:true,W:true},visited:true,revealed:true,revealResolved:true});
+  const origin={x:1,y:0,hero:actor},token='warpath-wardblade-thorned-ambush';
+  const W=require('../public/enemy-world-v1074.js');
+  to.enemies=['E075','E073'].map(id=>{const row=W.C.get(id);return {...row,enemyId:id,enemyUid1074:'wardblade-warpath-'+id,
+   encounterToken:token,hp:row.hp,maxHp:row.hp,conditions:[]}});
+  game.activeEncounter320={id:'EN063',name:'Thorned Ambush',token,severity:5,origin};
+  return;
+ }
  Object.assign(from,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
   edges:{N:true,E:true,W:true},rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
  Object.assign(to,{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],
@@ -3819,5 +3835,92 @@ for(const mode of ['attack','clear'])test(`H012-015 hosted Q010 Warpath preserve
   for(const peer of [resumed,r.b])assert.deepEqual(view(await read(peer)),end);
   assert.deepEqual(disk(),end);
   console.log(JSON.stringify({cardId,cardUid,mode,before,moved,end}));
+ }finally{resumed?.close();await r.close()}
+});
+
+test('EQ119 and H012-015 authenticate a single paid Wardblade Basic with both Last Ember and the earned Warpath bonus',
+ {timeout:20000},async t=>{
+ const W=require('../public/enemy-world-v1074.js'),A=require('../public/enemy-hero-attack-v1074.js'),
+  Healing=require('../public/healing-summons-rules-33627.js'),equipment=require('../public/equipment-instances-1061.js');
+ const hero='Garruk',cardUid='exact-warpath',cardId='H012-015',tileKey='1,0',r=await room({warpath:'wardblade'});
+ const file=path.join(r.dir,r.name+'.json'),read=async(peer=r.a)=>(await peer.canonical()).data.game;
+ const load=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const target=(g,id)=>g.tiles[tileKey].enemies.find(en=>W.enemyId(en)===id);
+ const state=g=>({
+  round:g.round,site:W.key(W.S.position(g,hero)),hp:W.S.body(g,hero).hp,actions:g.roomAuthority3300.actions[hero],
+  hand:uids(W.S.body(g,hero).hand),discard:uids(W.S.body(g,hero).discard),charge:g.equipmentAutoHit33613?.lastEmber?.[hero]??null,
+  used:g.equipmentAutoHit33613?.encounterUsed?.[hero+':EQ119:LastEmber']??null,warpath:g.warpath1061??null,
+  weapon:g.equipped[hero].Weapon,owned:equipment.equipmentCount(g,hero,'EQ119'),
+  carried:g.inventory[hero].filter(row=>row.kind==='equipment'&&row.id==='EQ119').length,
+  reserve:g.equipmentDecks.Legendary.filter(id=>id==='EQ119').length,
+  enemies:Object.fromEntries(['E075','E073'].map(id=>[id,target(g,id)?.hp??0])),
+ });
+ const make=(game,id,foe)=>({id,sourceHash1074:W.C.source.sha256,changes:[],
+  weaponAttack33621:{wardbladeBasic1061:{targetId:foe.roomEnemyId3301,hp:foe.hp,
+   activation:W.S.activationToken(game,hero),actions:game.roomAuthority3300.actions[hero]}}});
+ const impact=(g,enemyId)=>{
+  const testGame=clone(g);delete testGame.warpath1061;delete testGame.equipmentAutoHit33613?.lastEmber?.[hero];
+  const foe=target(testGame,enemyId);
+  const base=A.resolve(testGame,hero,{key:tileKey},{enemy:foe}).attackValue;
+  return {base,armor:foe.armor};
+ };
+ let owner=r.a,resumed;
+ try{
+  const start=state(await read());
+  assert.deepEqual({hp:start.hp,actions:start.actions,site:start.site,stock:[start.owned,start.carried,start.reserve],
+   weapon:start.weapon,warpath:start.warpath},{hp:6,actions:3,site:'0,0',stock:[1,0,0],weapon:'EQ119',warpath:null});
+  assert.ok(start.charge&&start.used===start.charge.encounter);
+  assert.ok(start.hand.includes(cardUid));
+
+  const movedAnswer=await owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',
+   {id:'mixed-exact-warpath',cardId,cardUid,tileKey});
+  assert.equal(movedAnswer.type,'MECHANICS_COMMAND_ACK',movedAnswer.data.reason);
+  assert.equal(movedAnswer.data.result.cost,1);
+  assert.equal(movedAnswer.data.result.cardUid,cardUid);
+  const movedGame=await read(r.b),moved=state(movedGame);
+  assert.deepEqual(moved,{...start,site:tileKey,actions:2,hand:start.hand.filter(uid=>uid!==cardUid),
+   discard:[...start.discard,cardUid],warpath:moved.warpath});
+  assert.deepEqual(moved.warpath.cardUids,[cardUid]);
+  assert.deepEqual(moved.warpath,Healing.warpathReceipt1061(movedGame,hero));
+  assert.deepEqual(state(load()),moved);
+
+  const firstEnemy=target(movedGame,'E075'),firstCommand=make(movedGame,'wardblade-warpath-first',firstEnemy),firstBase=impact(movedGame,'E075');
+  const submit=async()=>owner.rpc('COMBAT_COMMAND','',firstCommand);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await submit();
+   assert.equal(failed.type,'COMBAT_COMMAND_REJECTED',failed.data.reason);
+   assert.match(failed.data.reason,/Ashen Wardblade Attack could not be saved/);
+   assert.deepEqual(state(load()),moved);
+   assert.deepEqual(state(await read(r.b)),moved);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const firstAck=await submit();
+  assert.equal(firstAck.type,'COMBAT_COMMAND_ACK',firstAck.data.reason);
+  const first=firstAck.data.wardbladeBasic1061;
+  assert.deepEqual(first,{lastEmber:3,armor:3,remainingArmor:2,incoming:firstBase.base+3+1-2,
+   damage:firstBase.base+3+1-2-1,enemyId:firstEnemy.roomEnemyId3301,hpBefore:17,hpAfter:17-(firstBase.base+3+1-2-1)});
+  const afterFirst={...moved,actions:1,charge:null,warpath:null,enemies:{...moved.enemies,E075:first.hpAfter}};
+  assert.equal((await submit()).data.duplicate,true);
+  assert.deepEqual(state(load()),afterFirst);
+  assert.deepEqual(state(await read(r.b)),afterFirst);
+
+  const rejoinToken=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(owner.ws,'close');owner.close();await closed;
+  owner=resumed=await client(r.p,r.name,hero);
+  await owner.wait(owner.send('JOIN',{rejoinToken3321:rejoinToken}),m=>m.type==='ROOM_STATE');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const restored=await read(owner);
+  assert.deepEqual(state(restored),afterFirst);
+  const secondEnemy=target(restored,'E073'),secondBase=impact(restored,'E073');
+  const secondAck=await owner.rpc('COMBAT_COMMAND','',make(restored,'wardblade-warpath-second',secondEnemy));
+  assert.equal(secondAck.type,'COMBAT_COMMAND_ACK',secondAck.data.reason);
+  const second=secondAck.data.wardbladeBasic1061;
+  assert.deepEqual(second,{lastEmber:0,armor:1,remainingArmor:0,incoming:secondBase.base,damage:secondBase.base,
+   enemyId:secondEnemy.roomEnemyId3301,hpBefore:11,hpAfter:11-secondBase.base});
+  const afterSecond={...afterFirst,actions:0,enemies:{...afterFirst.enemies,E073:second.hpAfter}};
+  assert.deepEqual(state(load()),afterSecond);
+  assert.deepEqual(state(await read(r.b)),afterSecond);
+  t.diagnostic(JSON.stringify({start,moved,firstBase,first,afterFirst,secondBase,second,afterSecond,
+   cardId,cardUid,rollback:true,duplicate:true,rejoined:true}));
  }finally{resumed?.close();await r.close()}
 });

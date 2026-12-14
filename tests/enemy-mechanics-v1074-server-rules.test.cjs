@@ -21621,6 +21621,62 @@ test('EQ005 Hold the Line routes its optional paid redirect to the equipped Hero
  assert.deepEqual(Sword.uses((await resumed.canonical()).data.game),[receipt]);
 });
 
+test('CR183 hosted Q010 saves the exact etched Gate and Ballista hits at one Action each',async()=>{
+ const hero='Lyra',R=require('../public/downtime-rules-33622.js'),A=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E016',{setup(g){
+  const fortress={...g.tiles['0,0'],id:'L020',name:'Goblin Fortress Gate',revealed:true};
+  g.tiles['0,0']={id:'L129',name:'Spirit Court',revealed:true,enemies:[],facilities:['Enchanting Table']};
+  Object.assign(g.campaign,{currentQuest:'Q037',activeEvent:'WE013',downtime:true,day:2,
+   professionMastery3280:{Enchanting:4},factionReputation3342:{spiritCourt:1},
+   lastQuestOutcome:{quest:'Q037',day:1,outcome:'Completed'}});
+  g.gold=50;g.equipped[hero].Weapon='EQ003';
+  g.inventory[hero]=[['LT069',2],['LT064',1]].map(([id,qty])=>({id,qty,kind:'loot',key:'loot:'+id}));
+  assert.equal(R.act(g,hero,'Craft').error,undefined);
+  const quote=R.craftState(g,hero,'CR183'),target=quote.targets?.find(row=>row.slot==='Weapon');
+  assert.ok(target,quote.error);
+  assert.equal(R.craft(g,hero,'CR183',{targetReference:target.reference,commandId:'q010-fortress-etching'}).error,undefined);
+  g.tiles['0,0']=fortress;
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',downtime:false,questStatus:{Q010:'Available'},
+   genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,gateDefense:4}}});
+  delete g.campaign.lastQuestOutcome;
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),actions=before.lyra.actions;
+ const etching=A.etchedWeaponAttack(before,hero,{tileKey:'0,0',basic:true});
+ assert.ok(etching?.instanceId);
+ assert.deepEqual([before.gold,before.lootDiscard],[0,['LT069','LT069','LT064']]);
+ const op=W.q010FortressAttackOp,gate={id:'q010-cr183-gate',tileKey:'0,0',targetId:'gate'};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',op,gate)).data.reason,/Fortress Attack could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(await read(b),before);
+ const first=await a.rpc('MECHANICS_COMMAND',op,gate);
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ const gateResult=first.data.result,gateDamage=Math.max(1,gateResult.attack-4)+1;
+ assert.deepEqual([gateResult.cost,gateResult.armor,gateResult.damage,gateResult.afterHp,gateResult.etchedWeapon1061],
+  [1,4,gateDamage,12-gateDamage,etching]);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,gate)).data.duplicate,true);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const rejoined=await read(owner);
+ assert.equal(rejoined.lyra.actions,actions-1);
+ assert.equal(rejoined.campaign.genericQuest.counters.gateHp,12-gateDamage);
+ const second=await owner.rpc('MECHANICS_COMMAND',op,{...gate,id:'q010-cr183-ballista',targetId:'ballista-2'});
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ const ballista=second.data.result,ballistaDamage=Math.max(1,ballista.attack-2)+1;
+ assert.deepEqual([ballista.cost,ballista.armor,ballista.damage,ballista.afterHp,ballista.etchedWeapon1061],
+  [1,2,ballistaDamage,8-ballistaDamage,etching]);
+ for(const saved of [await read(b),await read(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(saved.lyra.actions,actions-2);
+  assert.deepEqual(saved.campaign.genericQuest.counters.ballistas,[8,8-ballistaDamage]);
+  assert.deepEqual(A.etchedWeaponAttack(saved,hero,{tileKey:'0,0',basic:true}),etching);
+ }
+ console.log(JSON.stringify({gate:gateResult,ballista,actionsBefore:actions,actionsAfter:actions-2}));
+});
+
 test('LT142 Q010 pays a Banner-aware Fortress Attack once and restores the exact action on persistence failure',async()=>{
  const {a,b,name}=await room('E016',{setup(g){
   g.inventory.Aldric=[{kind:'loot',id:'LT142',key:'loot:LT142',qty:1,name:'Banner of Unity'}];
