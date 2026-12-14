@@ -23138,6 +23138,62 @@ for(const [hero,cardId,name,benefit] of [
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test('SD058 '+(hosted?'hosted':'solo')+
+ ' Q010 Vault pays one shared Cave-In crossing and keeps its named second Move',async({browser},info)=>{
+ const hero='Lucien',cardId='H015-012',searchId='SD058',searchUid='vault-paid-cave-in';
+ const room=await setup(browser,{quest:'Q010',actor:hero,party:[hero,'Mira'],turnActions:{[hero]:3,Mira:3},
+  heroes:{Mira:{key:'-2,0'}},cards:{[hero]:[cardId]},searchCard:searchId,searchCardUid:searchUid,
+  questState:{activeEvent:'WE004',questStatus:{Q010:'Available'}},
+  tiles:{'0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   edges:{N:true,E:true,W:true},rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,searchCount:0,searchLimit:1},
+  '1,0':{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],edges:{N:true,W:true,E:true}},
+  '2,0':{id:'L012',name:'Cave Entrance',terrain:'Cave',traits:['Outdoor','Cave Entrance'],edges:{N:true,W:true}}}},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,cardId})=>{
+  const unit=runtimeHeroState(hero),mine=g.tiles['0,0'];
+  return {actions:unit.actions,key:ascEnemyWorld1074.key(ascStatusRules33627.position(g,hero)),hand:unit.hand.filter(row=>row.id===cardId).map(row=>row.uid),
+   discard:unit.discard.filter(row=>row.id===cardId).map(row=>row.uid),weak:!!mine.rubble1058,rubble:!!mine.rubbleSearch,
+   traits:mine.traits,searches:mine.searchCount,spent:(g.partySearchDiscard1058||[]).map(row=>row.uid),
+   choice:ascHealingSummonsRules33627.passiveChoices(g,hero)[0]?.type??null};
+ },{hero,cardId});
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Vault\b/});
+ const first=owner.getByRole('dialog',{name:'Vault: choose a connected revealed Location (Cancel keeps the card)',exact:true});
+ const second=owner.getByRole('dialog',{name:'Vault: choose a connected revealed Location',exact:true});
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({actions:3,key:'0,0',hand:[expect.any(String)],discard:[],weak:true,rubble:false,searches:0,spent:[],choice:null});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,searchUid);
+  await expect(owner.locator('#searchName')).toHaveText('Cave-In');
+  await owner.locator('#resolveSearch').click();
+  const searched={...before,actions:2,rubble:true,searches:1,spent:[searchUid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(searched);
+  await card.click();
+  await expect(first.getByRole('button',{name:'Goblin Mines · 1 extra Action',exact:true})).toBeVisible();
+  await first.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(searched);
+  await card.click();
+  await first.getByRole('button',{name:'Goblin Mines · 1 extra Action',exact:true}).click();
+  await expect(second.getByRole('button',{name:'Cave Entrance',exact:true})).toBeVisible();
+  await expect(second.getByRole('button',{name:'Abandoned Mine',exact:true})).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('dialog',{name:/^Vault:/})).toHaveCount(0);
+  const moved={...searched,key:'1,0',actions:0,hand:[],discard:[uid],weak:false,rubble:false,
+   traits:['Underground','Mine'],choice:'vaultSecond1061'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(moved);
+  await second.getByRole('button',{name:hosted?'Cave Entrance':'Stay here',exact:true}).click();
+  const finished={...moved,key:hosted?'2,0':'1,0',choice:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(finished);
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(finished);
+  expect(dialogs).toEqual([]);
+  await info.attach('sd058-q010-vault-shared-rubble',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,searched,moved,finished,restored:await read(owner)})});
+ }finally{await room.close()}
+});
+
+
 test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before its named Arrival',async({browser},info)=>{
  const hero='Lyra',site='1,0',gland='LT083',unrelated='LT031';
  const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,cards:{[hero]:[]},lootStock:[unrelated,gland],

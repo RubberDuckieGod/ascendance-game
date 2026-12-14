@@ -84,3 +84,37 @@ test('EN052 honors an older save with an earned WE009 all-three marker and no se
  const next=Encounters.resolve(JSON.parse(JSON.stringify(first)),{...pending,encounterSerial33621:2}).game;
  assert.equal(Encounters.hazardsAt(next,'0,0').length,1);
 });
+
+test('WE005 General Reputation loss requires a genuine expired day and respects the printed floor in both settlements',()=>{
+ const {g,cmd,options}=fixture(),event=rules.event('WE005');
+ const previous={event:'WE005',quest:'Q013',outcome:'Completed',day:1};
+ const last={event:'WE005',quest:'Q014',outcome:'Failed',day:5};
+ const scenario={activeEvent:'WE005',currentQuest:'Q014',day:5,questStatus:{Q013:'Completed',Q014:'Available',Q015:'Available'}};
+ Object.assign(g.campaign,scenario,{history:[previous],lastQuestOutcome:last});
+ Object.assign(cmd,{fromEvent:'WE005',fromQuest:'Q014'});
+ assert.match(rules.advance(g,cmd,options).error,/required Main Quests/);
+ g.campaign.history.push(last);
+ g.campaign.day=4;
+ assert.match(rules.advance(g,cmd,options).error,/required Main Quests/);
+ g.campaign.day=5;
+ const page=fs.readFileSync('public/index.html','utf8');
+ const start=page.indexOf('function applyWorldEventResolution('),end=page.indexOf('\nfunction advanceWorldEvent(',start);
+ assert.ok(start>=0&&end>start);
+ const resolution=page.slice(start,end);
+ for(const [before,after] of [[4,3],[-4,-5],[-5,-5]]){
+  g.reputation=before;
+  const advanced=rules.advance(g,cmd,options);
+  assert.ok(advanced.game,advanced.error);
+  assert.equal(advanced.receipt.forced,true);
+  assert.equal(advanced.game.reputation,after);
+  assert.equal(g.reputation,before);
+  assert.deepEqual(rules.advance(advanced.game,cmd,{...options,revision:8}),{duplicate:true,receipt:advanced.receipt});
+  const solo=structuredClone(g);
+  const runtime={g:solo,campaignCompletedCount:()=>1,campaignRequiredComplete:()=>false,
+   recordCampaignEffect:effect=>solo.campaign.effects.push(effect),questStatus:id=>solo.campaign.questStatus[id],log:()=>{}};
+  vm.runInNewContext(resolution+';applyWorldEventResolution(event,true);',{...runtime,event});
+  assert.equal(solo.reputation,after);
+  assert.deepEqual(solo.campaign.effects,advanced.game.campaign.effects);
+  assert.deepEqual(solo.campaign.questStatus, Object.fromEntries(Object.keys(scenario.questStatus).map(id=>[id,advanced.game.campaign.questStatus[id]])));
+ }
+});

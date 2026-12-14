@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,craneStance=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
+function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,craneStance=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false,vaultCave=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -87,7 +87,7 @@ function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,craneS
   g.levels.Elara=1;g.equipped.Elara.Accessory=[];
   if(wings){g.hero.x=1;g.conditions=['Bleeding','Poisoned'];}
  }
- if(caveInMovement||rocketCaveLeg||wingsCave){
+ if(caveInMovement||rocketCaveLeg||wingsCave||vaultCave){
   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',
    traits:['Underground','Mine','Difficult Terrain'],rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
@@ -95,6 +95,19 @@ function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,craneS
   if(blockedCaveExit)g.tiles['0,0'].edges.E={open:true,blocked:true};
   g.searchDeck=[{id:'SD058',uid:'physical-cave-in',name:'Cave-In',elig:['Cave','Mine'],
    text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'}];
+  if(vaultCave){
+   Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'}});
+   g.partyHeroes=['Lucien','Aldric'];g.activeHero='Lucien';g.equipped.Lucien={Accessory:[]};
+   g.inventory.Lucien=[];g.levels.Lucien=1;
+   g.heroRuntimeStates.Lucien={x:0,y:0,hp:8,maxHp:9,actions:3,conditions:[],discard:[],
+    hand:[{id:'H015-012',uid:'exact-vault',name:'Vault',cost:1,speed:'Action',category:'Movement'}],
+    deck:[{id:'H015-011',uid:'opening-fancy-footwork',name:'Fancy Footwork',speed:'Action',category:'Movement',cost:1}]};
+   const mines=g.tiles['1,0'];
+   Object.assign(g.tiles['0,0'].edges,{N:true,W:true});
+   // Rotate printed Goblin Mines to open both existing links.
+   Object.assign(mines,{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],edges:{N:true,W:true,E:true},visited:false});
+   g.tiles['2,0']={...clone(mines),id:'L012',name:'Cave Entrance',terrain:'Cave',traits:['Outdoor','Cave Entrance'],edges:{N:true,W:true}};
+  }
   if(wingsCave){
    g.partyHeroes=['Aldric','Elara','Rowan'];g.activeHero='Aldric';g.hero.x=0;g.actions=3;
    g.heroRuntimeStates.Rowan={x:1,y:0,hp:3,maxHp:9,actions:3,conditions:['Burning','Poisoned'],hand:[],deck:[],discard:[]};
@@ -3524,4 +3537,88 @@ test('H009-013 hosted Inner Focus spends an exact copy and discounts one paid Me
   assert.equal((await r.a.rpc(packet,op,med)).data.duplicate,true);
   assert.deepEqual(view(await read(r.b)),expected);
  }finally{await r.close()}
+});
+
+test('H015-012 hosted Q010 Vault pays its physical Cave-In departure and resumes at zero Actions', {timeout:30000},async()=>{
+ const r=await room({vaultCave:true}),actor='Lucien',cardId='H015-012',cardUid='exact-vault';
+ const file=path.join(r.dir,r.name+'.json'),read=async peer=>view((await peer.canonical()).data.game);
+ let resumed;
+ function view(g){
+  const unit=g.heroRuntimeStates[actor],mine=g.tiles['0,0'];
+  return {x:unit.x,actions:unit.actions,hand:uids(unit.hand),discard:uids(unit.discard),
+   weak:mine.rubble1058??false,rubble:mine.rubbleSearch??false,traits:mine.traits,
+   search:uids(g.partySearchDiscard1058||[]),choice:g.healingPassiveChoices33627?.[actor]?.[0]??null,
+   entry:g.healingEntries33627?.[actor]??null};
+ }
+ const disk=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const start=(owner,id,tileKey='1,0')=>owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid,tileKey});
+ const finishEntry=(owner,id,result)=>owner.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',
+  {id,tileKey:result.tileKey,entryId:result.entryReceipt.id});
+ try{
+  const before=await read(r.a);
+  assert.deepEqual([before.actions,before.weak,before.rubble,before.hand],[3,true,false,[cardUid,'opening-fancy-footwork']]);
+  const draw=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD058']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,'physical-cave-in');
+  const search=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(search.data.result.caveInSearch1061,'Abandoned Mine',search.data.reason);
+  const searched={...before,actions:2,rubble:true,search:['physical-cave-in']};
+  assert.deepEqual(await read(r.b),searched);
+  assert.equal((await start(r.b,'wrong-vault-owner')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await start(r.a,'vault-nonadjacent','2,0')).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await start(r.a,'paid-vault-first');
+   assert.match(denied.data.reason,/movement card could not be saved/);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(await read(r.b),searched);
+  assert.deepEqual(disk(),searched);
+  const first=await start(r.a,'paid-vault-first');
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.deepEqual([first.data.result.cardUid,first.data.result.cost],[cardUid,2]);
+  assert.equal((await start(r.a,'paid-vault-first')).data.duplicate,true);
+  const open=await read(r.b);
+  assert.equal(open.choice.type,'vaultSecond1061');
+  assert.deepEqual(open,{...searched,x:1,actions:0,hand:['opening-fancy-footwork'],discard:[cardUid],weak:false,rubble:false,
+   traits:['Underground','Mine'],choice:open.choice,entry:first.data.result.entryReceipt});
+  assert.deepEqual(disk(),open);
+  const complete=await finishEntry(r.a,'complete-vault-first',first.data.result);
+  assert.equal(complete.type,'MECHANICS_COMMAND_ACK',complete.data.reason);
+  const waiting={...open,entry:null};
+  assert.deepEqual(await read(r.b),waiting);
+  const beforeDisconnect=await r.a.turn();
+  assert.equal(beforeDisconnect.turnHero,actor);
+  assert.equal(beforeDisconnect.pendingByHero[actor],true);
+  const token=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,actor);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(await read(resumed),waiting);
+  const restoredTurn=await resumed.turn();
+  assert.equal(restoredTurn.turnHero,actor);
+  assert.equal(restoredTurn.activationSeq,beforeDisconnect.activationSeq);
+  assert.equal(restoredTurn.pendingByHero[actor],true);
+  const next=(owner,id,tileKey)=>owner.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{id,choiceId:open.choice.id,tileKey});
+  assert.equal((await next(r.b,'forbidden-vault-peer','2,0')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await next(resumed,'forbidden-vault-return','0,0')).data.reason,/legal connected revealed Location for Vault/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await next(resumed,'vault-second','2,0');
+   assert.match(rejected.data.reason,/movement card could not be saved/);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(await read(r.b),waiting);
+  assert.deepEqual(disk(),waiting);
+  const continued=await next(resumed,'vault-second','2,0');
+  assert.equal(continued.type,'MECHANICS_COMMAND_ACK',continued.data.reason);
+  assert.equal(continued.data.result.cost,0);
+  assert.equal((await next(resumed,'vault-second','2,0')).data.duplicate,true);
+  const end=await finishEntry(resumed,'complete-vault-second',continued.data.result);
+  assert.equal(end.type,'MECHANICS_COMMAND_ACK',end.data.reason);
+  const expected={...waiting,x:2,choice:null};
+  for(const peer of [r.b,resumed])assert.deepEqual(await read(peer),expected);
+  assert.deepEqual(disk(),expected);
+  console.log(JSON.stringify({cardId,cardUid,searchUid:draw.data.result.pending.card.uid,
+   before,searched,first:open,rejoined:waiting,finished:expected,firstCost:first.data.result.cost,
+   nextCost:continued.data.result.cost,activationSeq:restoredTurn.activationSeq,rollbacks:2}));
+ }finally{resumed?.close();await r.close()}
 });
