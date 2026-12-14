@@ -15036,10 +15036,13 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
  }finally{await room.close()}
 });
 
-test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before countering',async({browser},info)=>{
+for(const axe of [false,true])test(axe?
+ 'EQ015 solo Spiderling Brace consumes the lethal first Sundering Blow in the Encounter':
+ 'Solo: Aldric’s Brace waits for the actual Spiderling Attack before countering',async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric'],cards:{Aldric:['H001-010']},
   deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
   heroes:{Aldric:{hp:12,maxHp:14,conditions:['Vulnerable','Cracked Armor']}},
+  ...(axe?{activeEncounterToken:'native-steel-spider-brood',equipped:{Aldric:{Weapon:'EQ015'}}}:{}),
   enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'});
  const [page]=room.pages;
  let completion;
@@ -15064,11 +15067,20 @@ test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before count
   await completion;
   const read=()=>page.evaluate(({uid,spiderId})=>({round:g.round,health:g.hp,
    held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
-   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp??0}),{uid:before.uid,spiderId:attacker.id});
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp??0,
+   axeUses:g[ascEnemyWorld1074.steelBattleAxeField]?.uses??{},
+   mother:g.tiles['2,0'].enemies.some(enemy=>enemyId322(enemy)==='E023'&&enemy.hp>0)}),{uid:before.uid,spiderId:attacker.id});
   const after=await read();
   expect(counter).toEqual({hp:9,actions:1,held:true,discarded:false,attacker:2});
   expect(after).toMatchObject({round:before.round+1,health:9,held:false,discardCount:1});
   expect(after.attacker).toBeLessThan(attacker.hp);
+  if(axe){
+   expect(after.attacker).toBe(0);
+   expect(after.mother).toBe(true);
+   const [encounter]=Object.keys(after.axeUses);
+   expect(encounter).toContain('native-steel-spider-brood');
+   expect(Object.values(after.axeUses)).toEqual([expect.objectContaining({hero:'Aldric',enemyId:attacker.id,applied:false})]);
+  }
   await reload(room,0);
   expect(await read()).toEqual(after);
   await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter},null,2)});
@@ -15140,10 +15152,13 @@ test('H002-011 hosted Acrobatic Escape reduces the actual legacy Spiderling hit 
  }
 });
 
-test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the saved result',async({browser},info)=>{
+for(const axe of [false,true])test(axe?
+ 'EQ015 hosted Spiderling Brace consumes the lethal first Sundering Blow in the Encounter':
+ 'Room: Aldric owns Brace against the legacy Spiderling and rejoins the saved result',async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',cards:{Aldric:['H001-010']},
   deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
   heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'-2,0'}},
+  ...(axe?{activeEncounterToken:'native-steel-spider-brood',equipped:{Aldric:{Weapon:'EQ015'}}}:{}),
   enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0',broodAttack:{'1,0':8}},true);
  const [worker,owner]=room.pages;
  let completion;
@@ -15155,7 +15170,9 @@ test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the save
   const [attacker]=before.spider;
   const read=page=>page.evaluate(({uid,id})=>({round:g.round,health:g.hp,actions:g.actions,
    held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
-   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===id)?.hp??0}),{uid:before.uid,id:attacker.id});
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===id)?.hp??0,
+   axeUses:g[ascEnemyWorld1074.steelBattleAxeField]?.uses??{},
+   mother:g.tiles['2,0'].enemies.some(enemy=>enemyId322(enemy)==='E023'&&enemy.hp>0)}),{uid:before.uid,id:attacker.id});
   await worker.evaluate(()=>{
    enemyAudit1074.spiderPackets=[];
    const send=WebSocket.prototype.send;
@@ -15183,6 +15200,13 @@ test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the save
   const after=await read(owner),sent=await worker.evaluate(()=>enemyAudit1074.spiderPackets);
   expect(after).toMatchObject({round:before.round+1,health:overlaid.health,actions:0,held:false,discardCount:1});
   expect(after.attacker).toBeLessThan(attacker.hp);
+  if(axe){
+   expect(after.attacker).toBe(0);
+   expect(after.mother).toBe(true);
+   const [encounter]=Object.keys(after.axeUses);
+   expect(encounter).toContain('native-steel-spider-brood');
+   expect(Object.values(after.axeUses)).toEqual([expect.objectContaining({hero:'Aldric',enemyId:attacker.id,applied:false})]);
+  }
   expect(sent.map(packet=>packet.braceStage)).toEqual(['play','counter','settle']);
   expect(sent[0]).toMatchObject({sourceUid:attacker.id,cardUid:before.uid,legacyBrace1061:{heroKey:'0,0',enemyKey:'0,0',route:['1,0','0,0']}});
   expect(sent[2]).toMatchObject({sourceUid:attacker.id,cardUid:before.uid,strike:{enemyId:attacker.id,enemyHpBefore:2,enemyHpAfter:after.attacker}});
