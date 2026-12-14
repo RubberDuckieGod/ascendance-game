@@ -6922,3 +6922,94 @@ for(const [card,name] of [['EQ094','Dragonhide Cuirass'],['EQ120','Starfall Staf
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+for(const {mastery,enemyId,reason,legacySalve=false} of [
+ {mastery:3,enemyId:'E029',reason:/Alchemy Tier III required/},
+ {mastery:4,enemyId:'E020',reason:/Defeat a Warg/,legacySalve:true},
+ {mastery:4,enemyId:'E029'},
+])test(`CR177 authenticated Alchemy Mastery ${mastery} ${reason?(legacySalve?'requires a Warg with a record-only save':'rejects the lower Tier'):'pays for one physical Warg-Hunter Salve'}`,{timeout:20000},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr177-paid-room-')),players=[];
+ const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+ const W=require('../public/enemy-world-v1074.js');
+ const completion={quest:'Q006',event:'WE002',day:5,outcome:'Completed'};
+ Object.assign(game.campaign,{currentQuest:'Q006',activeEvent:'WE002',day:6,lastQuestOutcome:completion,
+  questStatus:{Q006:'Completed'},history:[completion],serviceAccess:{L000:true},professionMastery3280:{Alchemy:mastery}});
+ game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]}};
+ game.lyra.x=0;
+ const ingredients=[['LT087',1],['LT055',1],['LT085',1]],recipeId='CR177',resultId='LT194';
+ game.inventory.Aldric=ingredients.map(([id,qty])=>item(id,qty));
+ game.lootDeck=['LT001','LT031'];game.lootDiscard=['LT041'];
+ const oldRecord={recipeId,resultId,name:'Warg-Hunter Salve',owner:'Lyra',at:'2026-01-01T00:00:00.000Z'};
+ if(legacySalve)game.craftedSpecials=[oldRecord];
+ // Start from a saved prior defeat through the same printed Enemy recorder as combat.
+ const printed=W.C.get(enemyId),defeated={workbookId:enemyId,hp:0};
+ assert.ok(W.recordCraftingDefeat(game,defeated));
+ assert.deepEqual(game.campaign.defeatedEnemyNames,[printed.name]);
+ let host;
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
+  const initial=(await actor.state()).data.game,recipe=legacy.recipe(recipeId);
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.unlock,recipe.resultId],
+   ['Alchemy','III','Alchemy Kit',3,30,'Defeat a Warg',resultId]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),ingredients);
+  assert.equal(initial.campaign.professionMastery3280.Alchemy,mastery);
+  assert.ok(initial.campaign.defeatedEnemyNames.includes(printed.name));
+  if(legacySalve){assert.deepEqual(initial.craftedSpecials,[oldRecord]);assert.deepEqual(initial.inventory.Lyra,game.inventory.Lyra);}
+  assert.equal(initial.lootDeck.includes(resultId),false);
+  const token=legacy.token(initial);
+  const craft={id:`cr177-paid-${mastery}-${enemyId}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId};
+  assert.match((await actor.command({...craft,id:'no-craft-activity'})).data.reason,/Choose Craft/);
+  assert.equal((await actor.command({id:'cr177-choose-craft',token,op:'ACTIVITY',type:'Craft'})).type,'DOWNTIME_COMMAND_ACK');
+  const before=(await peer.state()).data.game;
+  if(reason){
+   const rejected=await actor.command(craft);
+   assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');assert.match(rejected.data.reason,reason);
+   assert.deepEqual((await peer.state()).data.game,before);
+   assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game,before);
+   t.diagnostic(JSON.stringify({mastery,enemyId,defeatedNames:before.campaign.defeatedEnemyNames,rejected:rejected.data.reason,
+    recordOnly:legacySalve,materials:before.inventory.Aldric,gold:before.gold,physicalSalve:0}));
+   return;
+  }
+  const closedKit=structuredClone(before);closedKit.campaign.facilityChanges={L000:{disabled:['Alchemy Kit']}};
+  assert.match(legacy.craftState(closedKit,'Aldric',recipeId).error,/Requires Alchemy Kit/);
+  assert.match((await peer.command({...craft,id:'wrong-cr177-owner',hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await actor.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+   assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await actor.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,30);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),ingredients);
+  assert.equal((await actor.command(craft)).data.duplicate,true);
+  assert.match((await actor.command({...craft,id:'new-cr177-after-spending'})).data.reason,/Missing Warg Fang/);
+  const check=after=>{
+   assert.equal(after.gold,before.gold-30);
+   assert.equal(after.actions,before.actions);
+   assert.deepEqual(after.inventory.Aldric,[item(resultId,1)]);
+   assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(after.lootDeck,before.lootDeck);
+   assert.deepEqual(after.lootDiscard,[...before.lootDiscard,...ingredients.map(([id])=>id)]);
+   assert.deepEqual(after.craftedSpecials.map(({recipeId,resultId,owner})=>({recipeId,resultId,owner})),
+    [{recipeId,resultId,owner:'Aldric'}]);
+  };
+  const settled=(await peer.state()).data.game;check(settled);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',actor.token);players.push(resumed);
+  assert.equal((await resumed.command(craft)).data.duplicate,true);
+  check((await resumed.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  t.diagnostic(JSON.stringify({mastery,enemyId,defeatedNames:settled.campaign.defeatedEnemyNames,ingredients,
+   price:accepted.data.result.goldSpent,gold:[before.gold,settled.gold],craftTime:recipe.actions,
+   actions:[before.actions,settled.actions],physical:settled.inventory.Aldric,rollback:true,replay:true,rejoined:true}));
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

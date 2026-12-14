@@ -17264,7 +17264,8 @@ wss.on('connection',ws=>{
    const backAlleysWitness=before?.campaign?.currentQuest==='Q015'&&waitingWitness?.actor===hero&&
     !waitingWitness.resolved&&!before.partyResourceSources1058.backAlleysHidden1061&&
     ['WITNESS_KEEP','SECOND_INTERPRETATION'].includes(cmd.use);
-   const loreBaseline=boundSpirit||groveShamanicMarkings||backAlleysWitness?scoutRoomBaseline1061(r):null;
+   const suspectQuestion=cmd.use==='QUESTION_SUSPECT'&&before?.campaign?.currentQuest==='Q016';
+   const loreBaseline=boundSpirit||groveShamanicMarkings||backAlleysWitness||suspectQuestion?scoutRoomBaseline1061(r):null;
    if(cmd.use==='READ_AHEAD'&&woundedHunterInspectionPending1061(r)){
     reject('Finish the Wounded Hunter inspection before reordering the Encounter Deck.');return;
    }
@@ -17281,10 +17282,11 @@ wss.on('connection',ws=>{
     r.revision=(r.revision||0)+1;
     const saved=saveRoomState(rn,r.latestState);
     const backAlleysGranted=backAlleysWitness&&g.partyResourceSources1058?.backAlleysHidden1061;
-    if((boundSpirit||groveShamanicMarkings||backAlleysGranted)&&persistenceEnabled&&!saved){
+    if((boundSpirit||groveShamanicMarkings||backAlleysGranted||suspectQuestion)&&persistenceEnabled&&!saved){
      Object.assign(r,loreBaseline);
      reject(boundSpirit?'The Bound Spirit choice could not be saved. Retry the same choice.':
       backAlleysGranted?'The Witness roll could not be saved. Retry the same roll.':
+      suspectQuestion?'Question Suspect could not be saved. Retry the same question.':
       'The Mushroom Grove roll could not be saved. Retry the same roll.');return;
     }
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
@@ -18620,14 +18622,14 @@ wss.on('connection',ws=>{
     entry.tileKey===enemyWorld1074.key(statusRules33627.position(game,ws.role));
    const settlingBow=worldTreeBow1061.pending(game,ws.role)||
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
-   const settlingVault=healingSummons33627.vaultSettlementPending1061(game,ws.role);
+   const settlingTwoStepCard=healingSummons33627.secondMoveCardSettlementPending1061(game,ws.role);
    const settlingScoutAhead=ws.role==='Lyra'&&game?.[scoutAheadDrawField1061];
    const settlingAnimalSpeech=ws.role==='Thorne'&&healingSummons33627.currentAnimalSpeech1061(game);
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
    const heldTemporalMove=currentTemporalClaim1061(r);
    const settlingTemporalMove=heldTemporalMove?.kind==='move'&&heldTemporalMove.plan.target===ws.role;
-   if(turn33618?.turnHero===ws.role&&!settlingVault&&!settlingTemporalMove&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   if(turn33618?.turnHero===ws.role&&!settlingTwoStepCard&&!settlingTemporalMove&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

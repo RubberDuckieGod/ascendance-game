@@ -232,6 +232,30 @@ test('Two real Warg Hunts transfer one stocked Warg Hide each on their own defea
  expect(await read()).toEqual(prior);
 });
 
+test('CR177 solo loads a legacy Salve history without restoring spent Loot or giving a usable Salve',async({page},info)=>{
+ await openBear(page);
+ const history={recipeId:'CR177',resultId:'Consumable',name:'Warg-Hunter Salve',owner:'Aldric',at:'2026-01-01T00:00:00.000Z'};
+ const spent=['LT087','LT055','LT085'];
+ const legacy=await page.evaluate(stageSalveFight,{earned:{inventory:{Aldric:[]},lootDiscard:spent,craftedSpecials:[history]}});
+ legacy.game.lootDeck=legacy.game.lootDeck.filter(id=>id!=='LT085'&&id!=='LT194');
+ const load=save=>page.evaluate(save=>{lobbySetMultiplayerControls('local','SALVE-SOLO','Aldric');applyLoadedSave(save);lobbyClose()},save);
+ const read=()=>page.evaluate(()=>({history:g.craftedSpecials,spent:g.lootDiscard,actions:g.actions,
+  stock:g.lootDeck.filter(id=>id==='LT085'||id==='LT194'),
+  salve:g.inventory.Aldric.filter(item=>item.id==='LT194'),ready:!!g.wargHunterSalve1061?.Aldric}));
+ await load(legacy);
+ await page.evaluate(()=>openInventory());
+ await expect(page.locator('#inventoryList .invCard').filter({hasText:'Warg-Hunter Salve'})).toHaveCount(0);
+ const absent={history:[history],spent,actions:3,stock:[],salve:[],ready:false};
+ expect(await read()).toEqual(absent);
+ const saved=await page.evaluate(()=>buildSaveFile('Legacy Salve craft history'));
+ await openBear(page);
+ await load(saved);
+ const reloaded=await read();
+ expect(reloaded).toEqual(absent);
+ await info.attach('cr177-legacy-record-without-physical-salve',{contentType:'application/json',
+  body:JSON.stringify({loaded:absent,reloaded})});
+});
+
 test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or Warg-Hunter Salve recipe',async({page},info)=>{
  await openEncounter(page,'EN005',3,['LT085','LT084'],[['LT039',4],['LT050',1],['LT087',1],['LT055',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
@@ -268,7 +292,10 @@ test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or W
  await page.locator('#pass32521').click();
  await page.locator('#declineReaction').click();
  await expect.poll(()=>page.evaluate(()=>g.round)).toBe(2);
- verifySalveHit(await page.evaluate(salveFightState));
+ const resolved=await page.evaluate(salveFightState);
+ verifySalveHit(resolved);
+ await info.attach('cr177-earned-physical-salve-use',{contentType:'application/json',
+  body:JSON.stringify({prepared:prepared.state.game.wargHunterSalve1061.Aldric,resolved})});
 });
 
 test('EN009 pays two source-matched Loot cards at the actual Forest Path First Visit',async({page},info)=>{

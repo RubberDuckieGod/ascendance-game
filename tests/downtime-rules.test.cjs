@@ -2581,3 +2581,18 @@ test('Beast Heart remains a one-copy sourced material and CR177 requires a Warg 
  assert.match(rules.craft(g,hero,row.id).error,/Missing Warg Fang/);
  assert.deepEqual(g,spent);
 });
+
+test('CR177 direct keeps a legacy record when its spent Beast Heart cannot pay for another Salve',()=>{
+ const g=game(),hero=g.partyHeroes[0];
+ g.campaign.professionMastery3280={Alchemy:10};
+ g.campaign.defeatedEnemyNames=['Warg'];
+ g.gold=60;
+ g.lootDeck=[];
+ g.lootDiscard=['LT087','LT055','LT085'];
+ g.inventory[hero]=['LT087','LT055'].map(id=>({id,kind:'loot',key:'loot:'+id,qty:1}));
+ g.craftedSpecials=[{recipeId:'CR177',resultId:'Consumable',name:'Warg-Hunter Salve',owner:hero,at:'2026-01-01T00:00:00.000Z'}];
+ assert.equal(rules.act(g,hero,'Craft').error,undefined);
+ const restored=JSON.parse(JSON.stringify(g));
+ assert.match(rules.craft(restored,hero,'CR177').error,/Missing Beast Heart/);
+ assert.deepEqual(restored,g);
+});

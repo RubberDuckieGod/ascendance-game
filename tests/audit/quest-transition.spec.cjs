@@ -6500,6 +6500,118 @@ test('Black Wax Seal settles the actual paid Q013 ambush and authentic room rejo
  }finally{await connected.close()}
 });
 
+
+function prepareWE005Q016FirstCombat({online=false}={}){
+ const party=online?['Aldric','Lyra']:['Aldric'];
+ init('Q014',party);
+ lobbySetMultiplayerControls('local','WE005-Q016-START','Aldric');lobbyClose();
+ const failed={event:'WE005',quest:'Q014',outcome:'Failed',day:5};
+ Object.assign(g.campaign,{instanceId32537:'we005-q016-first-scripted-combat',activeEvent:'WE005',currentQuest:'Q014',
+  day:5,downtime:true,questStatus:{Q013:'Completed',Q014:'Available',Q015:'Available'},
+  history:[{event:'WE005',quest:'Q013',outcome:'Completed',day:1},failed],lastQuestOutcome:failed,
+  afterQuestExplore32920:{active:false,quest:'Q014'},effects:[]});
+ g.reputation=4;g.partyQuestItems=[];
+ const command={id:'native-we005-q016-deadline',baseRevision:1,fromEvent:'WE005',fromQuest:'Q014',
+  questEpoch33626:ascWorldEventRules33627.epoch(g)};
+ const advanced=ascWorldEventRules33627.advance(g,command,{actor:'Aldric',isHost:true,revision:1});
+ if(!advanced.game||advanced.game.reputation!==3||advanced.game.campaign.currentQuest!=='Q016')
+  throw Error('Expected the canonical WE005 Day 5 handoff: '+JSON.stringify(advanced.receipt||advanced.error));
+ g=advanced.game;startCampaignQuest('Q016');
+ const q=g.campaign.genericQuest,site=g.tiles['0,0'];
+ if(q?.id!=='Q016'||q.counters.suspicion!==1||site?.id!=='L066'||g.campaign.downtime)
+  throw Error('Expected ordinary Q016 Gilded Ward setup with the earned Day 5 Suspicion.');
+ const order=online?['Innocent','Innocent','Cult','Cult','Cult','Innocent']:['Cult','Cult','Cult','Innocent','Innocent'];
+ if(Object.keys(q.flags.suspects).length!==order.length)throw Error('Expected the printed Q016 Suspect stock.');
+ for(const [i,id] of Object.keys(q.flags.suspects).entries())q.flags.suspects[id]={type:order[i],revealed:false};
+ Object.assign(site,{enemies:[],visited:true,revealed:true,revealResolved:true});
+ g.activeHero=g.turnHero='Aldric';g.actions=3;g.round=3;g.phase='Hero Phase';
+ if(online){
+  const estate=g.pool.find(tile=>tile.id==='L062'),placement=estate&&legal(estate,heroPos('Aldric'))[0];
+  if(!placement)throw Error('Expected a legal Q016 connection to Noble Estate.');
+  g.tiles[key(placement.x,placement.y)]={...estate,edges:placement.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile!==estate);
+  Object.assign(g.lyra,{x:placement.x,y:placement.y,actions:0});
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+   actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ }
+ render();lobbyClose();
+}
+
+function inspectWE005Q016FirstCombat(game=g){
+ const quest=game.campaign.genericQuest;
+ return {event:game.campaign.activeEvent,quest:game.campaign.currentQuest,reputation:game.reputation,round:game.round,
+  suspicion:quest?.counters?.suspicion,evidence:ascPartyResources1058.balances(game).evidence,
+  reinforcement:quest?.flags?.we005FirstScriptedCombat1058===true,
+  suspects:Object.entries(quest?.flags?.suspects||{}).filter(([,suspect])=>suspect.revealed).map(([id])=>id),
+  acts:{Aldric:game.roomAuthority3300?.actions?.Aldric??game.actions,Lyra:game.roomAuthority3300?.actions?.Lyra??null},
+  roster:Object.entries(game.tiles).flatMap(([site,tile])=>(tile.enemies||[]).map(enemy=>({
+   site,location:tile.id,id:ascEnemyWorld1074.enemyId(enemy),hp:enemy.hp,uid:enemy.roomEnemyId3301??enemy.enemyUid1074??null
+  })))};
+}
+
+async function questionWE005Q016Suspect(page){
+ await declineDeepheartVisit(page);
+ const narrative=page.locator('#questNarrativeBegin3341');
+ if(await narrative.isVisible())await narrative.click();
+ const question=page.locator('#questObjectiveStatus').getByRole('button',{name:/^Quest Interaction/});
+ await expect(question).toBeEnabled();
+ await question.click({timeout:5000});
+}
+
+test('WE005 solo Q016 paid first Cult reveal adds one Acolyte to the authored combat',async({page},info)=>{
+ await open(page);
+ await page.evaluate(prepareWE005Q016FirstCombat,{online:false});
+ const before=await page.evaluate(inspectWE005Q016FirstCombat);
+ expect(before).toMatchObject({event:'WE006',quest:'Q016',reputation:3,suspicion:1,evidence:0,reinforcement:false,suspects:[],acts:{Aldric:3},roster:[]});
+ await questionWE005Q016Suspect(page);
+ await expect.poll(()=>page.evaluate(inspectWE005Q016FirstCombat)).toMatchObject({round:before.round,suspicion:2,
+  evidence:1,reinforcement:true,suspects:['L066'],acts:{Aldric:2},roster:[
+   {site:'0,0',location:'L066',id:'E035',hp:8},{site:'0,0',location:'L066',id:'E035',hp:8}]});
+ const settled=await page.evaluate(inspectWE005Q016FirstCombat);
+ const save=await page.evaluate(()=>buildSaveFile('WE005 first Q016 scripted combat'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
+ await page.evaluate(state=>{applyLoadedSave(state);lobbyClose()},save);
+ await expect.poll(()=>page.evaluate(inspectWE005Q016FirstCombat)).toEqual(settled);
+ await info.attach('q016-we005-first-scripted-combat',{body:JSON.stringify({route:'cult',before,settled,restored:await page.evaluate(inspectWE005Q016FirstCombat)}),contentType:'application/json'});
+});
+
+test('WE005 hosted Q016 paid second Innocent reveal joins the first scripted Veiled Agent with one Acolyte',async({browser},info)=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareWE005Q016FirstCombat,prepareArgs:{online:true}});
+ const [host,peer]=connected.pages;
+ try{
+  const before=await host.evaluate(inspectWE005Q016FirstCombat);
+  expect(before).toMatchObject({event:'WE006',quest:'Q016',reputation:3,suspicion:1,evidence:0,reinforcement:false,suspects:[],acts:{Aldric:3,Lyra:0},roster:[]});
+  await questionWE005Q016Suspect(host);
+  await expect.poll(()=>peer.evaluate(inspectWE005Q016FirstCombat)).toMatchObject({round:before.round,
+   suspicion:2,evidence:0,reinforcement:false,suspects:['L066'],acts:{Aldric:2},roster:[]});
+  const first=await peer.evaluate(inspectWE005Q016FirstCombat);
+  await host.locator('#pass32521').click();
+  await claimDeepheartTurn(peer,'Lyra');
+  const ready=await peer.evaluate(inspectWE005Q016FirstCombat);
+  expect(ready).toMatchObject({round:before.round,suspicion:2,acts:{Lyra:3},roster:[]});
+  const wireAt=await peer.evaluate(()=>questPackets.length);
+  await questionWE005Q016Suspect(peer);
+  await expect.poll(()=>host.evaluate(inspectWE005Q016FirstCombat)).toMatchObject({round:before.round,reputation:3,
+   suspicion:3,evidence:0,reinforcement:true,suspects:['L066','L062'],acts:{Lyra:2},roster:[{id:'E036',hp:10},{id:'E035',hp:8}]});
+  const settled=await host.evaluate(inspectWE005Q016FirstCombat),[agent,acolyte]=settled.roster;
+  expect(agent.site).toBe(acolyte.site);expect(agent.uid).toBeTruthy();expect(acolyte.uid).toBeTruthy();expect(agent.uid).not.toBe(acolyte.uid);
+  const wire=await peer.evaluate(at=>questPackets.slice(at).find(packet=>packet.type==='PARTY_LORE_ACK'&&packet.data.spawned===2)?.data,wireAt);
+  expect(wire).toMatchObject({actionsSpent:1,spawned:2,suspicion:3,granted:0});
+  const serverGame=await canonical(host),disk=JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game;
+  for(const game of [serverGame,disk]){
+   expect(game.partyResourceCommands1058[wire.id]).toMatchObject({actor:'Lyra',use:'QUESTION_SUSPECT',result:{spawned:2,actionsSpent:1}});
+   expect(await host.evaluate(inspectWE005Q016FirstCombat,game)).toEqual(settled);
+  }
+  await rejoinBeaconOrChains(peer,connected.code,'Q016');
+  await expect.poll(()=>peer.evaluate(inspectWE005Q016FirstCombat)).toEqual(settled);
+  await info.attach('q016-we005-first-scripted-combat',{body:JSON.stringify({route:'suspicion',before,first,ready,settled,wire,
+   restored:await peer.evaluate(inspectWE005Q016FirstCombat)}),contentType:'application/json'});
+ }finally{await connected.close()}
+});
+
 function prepareHeldRestoration({online=false,recipe='CR157'}={}){
  init('Q003',online?['Aldric','Lyra']:['Aldric']);
  lobbySetMultiplayerControls('local','HELD-RESTORATION','Aldric');lobbyClose();
