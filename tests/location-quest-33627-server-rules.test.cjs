@@ -3679,3 +3679,75 @@ test('LT069 actual room: paid Q014 Scholar’s Row Search supplies CR144 through
    discarded:seen.lootDiscard,gold:[before.gold,seen.gold],rolledBack:true,authenticatedRejoin:true,replay:replay.data.duplicate}));
  }finally{for(const socket of sockets)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('Q037 authenticated paid L134 placement saves its exact Sickened Grove group',{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q037-sickened-grove-')),p=await port(),sockets=[];
+ let proc;
+ t.after(async()=>{for(const socket of sockets)socket.ws.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});});
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/campaign34-3340.js'),'utf8');
+ const locations=JSON.parse(source.match(/^const C34_LOCATIONS=(.*);$/m)[1]);
+ const location=(id,visited)=>({...structuredClone(locations.find(row=>row.id===id)),enemies:[],revealed:true,revealResolved:visited,visited});
+ const room='Q037-SICKENED-GROVE-PLACEMENT',file=path.join(dir,room+'.json'),g=game(false);
+ Object.assign(g,{partyHeroes:['Aldric','Rowan'],activeHero:'Aldric',hero:{x:1,y:0},actions:3,
+  pool:[location('L134',false)],tiles:{'1,0':location('L133',true)}});
+ g.campaign={instanceId32537:room,currentQuest:'Q037',activeEvent:'WE013',c4Blight:6,day:1,history:[],downtime:false,
+  questStatus:{Q037:'Available'},c34Quest:{id:'Q037',resolved:false,flags:{},counters:{},objectives:{}}};
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ proc=await start(dir,p);
+ const join=async(hero,rejoinToken3321)=>{
+  const conn=await client(p,room,hero);sockets.push(conn);
+  await conn.wait(conn.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),m=>m.type==='ROOM_STATE');return conn;
+ };
+ const actor=await join('Aldric');let peer=await join('Rowan');
+ assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const drew=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L134']});
+ assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+ assert.equal(drew.data.result.pending.tile.id,'L134');
+ const place={id:'q037-grove-placement',tileId:'L134',x:1,y:-1,edges:g.pool[0].edges};
+ const preReveal=fs.readFileSync(file,'utf8'),blocker=file+'.tmp';
+ fs.mkdirSync(blocker);
+ try{
+  const failed=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Sickened Grove reveal could not be saved/);
+  assert.equal(fs.readFileSync(file,'utf8'),preReveal);
+  assert.equal((await peer.canonical()).data.game.tiles['1,-1'],undefined);
+ }finally{fs.rmdirSync(blocker);}
+ const settled=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ function verify(board){
+  assert.equal(board.actions,2);
+  const tile=board.tiles['1,-1'];assert.equal(tile.id,'L134');
+  assert.deepEqual(tile.enemies.map(unit=>[unit.enemyId,unit.hp,unit.max]),[['E069',10,10],['E069',10,10],['E070',11,11]]);
+  assert.equal(new Set(tile.enemies.map(unit=>unit.roomEnemyId3301)).size,3);
+  assert.equal(board.campaign.c34Quest.flags.revealed.L134,true);
+  assert.equal(board.campaign.c34Quest.flags.highGroupApplied,true);
+  assert.deepEqual(board.pool,[]);
+ }
+ verify((await actor.canonical()).data.game);verify((await peer.canonical()).data.game);
+ verify(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const beforeDuplicate=(await actor.canonical()).data.game.tiles['1,-1'].enemies.map(unit=>unit.roomEnemyId3301);
+ await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+ assert.deepEqual((await actor.canonical()).data.game.tiles['1,-1'].enemies.map(unit=>unit.roomEnemyId3301),beforeDuplicate);
+ const token=(await peer.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+ peer.ws.close();peer=await join('Rowan',token);
+ verify((await peer.canonical()).data.game);
+});
+
+test('Q037 legacy local reveal uses the same exact group and cannot replay the bonus',()=>{
+ const {gameRuntime,occupy}=require('./ironspine-survey-fixture.cjs');
+ const runtime=gameRuntime();
+ runtime.ascEnemyWorld1074=require('../public/enemy-world-v1074.js');
+ Object.assign(runtime.g,{partyHeroes:['Aldric','Lyra'],lyra:{x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[]}});
+ runtime.init('Q037',['Aldric','Lyra']);
+ runtime.g.campaign.c4Blight=6;
+ occupy(runtime,'L134',0,-1);
+ const tile=runtime.g.tiles['0,-1'];
+ runtime.genericQuestReveal(tile,0,-1);
+ assert.deepEqual(JSON.parse(JSON.stringify(tile.enemies.map(unit=>[unit.enemyId,unit.hp,unit.max]))),
+  [['E069',10,10],['E069',10,10],['E070',11,11]]);
+ tile.enemies[0].hp=8;
+ runtime.genericQuestReveal(tile,0,-1);
+ assert.deepEqual(JSON.parse(JSON.stringify(tile.enemies.map(unit=>unit.hp))),[8,10,11]);
+ assert.equal(runtime.g.campaign.c34Quest.flags.highGroupApplied,true);
+});

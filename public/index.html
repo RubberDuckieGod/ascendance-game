@@ -9251,7 +9251,9 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    if(!roomStrike)g.actions-=cost;
    g.difficultPrepared=false;
    let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;
-   const tempo=driving?window.ascEnemyRuntime1074?.takeDrivingAssaultTempo1061?.(e,handCard.uid)||0:0;
+   const runtime=window.ascEnemyRuntime1074;
+   const tempo=(driving?runtime?.takeDrivingAssaultTempo1061?.(e,handCard.uid):
+    runtime?.takeOrdinaryLocalCardTempo1061?.('Aldric',e,handCard))||0;
    let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0)+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Aldric',e)||0)+tempo;
    let armor=effArmor(e),dmg=Math.max(1,attackValue-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:attackValue-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
    log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);

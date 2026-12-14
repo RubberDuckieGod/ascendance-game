@@ -1889,3 +1889,108 @@ for(const [severity,hosted] of [[2,false],[7,true]]){
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });
 }
+
+function prepareSickenedGroveExplore(hosted){
+ init('Q037',['Aldric','Lyra']);lobbyClose();
+ const authored=id=>{
+  const tile=LOCS.find(row=>row.id===id);
+  if(!tile)throw Error(`Missing printed Q037 Location ${id}.`);
+  return {...structuredClone(tile),enemies:[]};
+ };
+ const road=authored('L133'),grove=authored('L134');
+ if(!road.edges.N||!grove.edges.S)throw Error('The printed Moss Road and Sickened Grove edges must connect.');
+ Object.assign(road,{revealed:true,visited:true,revealResolved:true,firstVisitUsed:true,firstVisitTriggered:true});
+ Object.assign(g,{tiles:{'0,0':road},pool:[grove],hero:{x:0,y:0},activeHero:'Aldric',
+  actions:3,round:3,phase:'Hero Phase',adventureStarted32723:true});
+ Object.assign(g.lyra,{x:0,y:0});
+ g.campaign.c4Blight=6;
+ const flags=g.campaign.c34Quest.flags;
+ if(flags.revealed)delete flags.revealed.L134;
+ delete flags.highGroupApplied;
+ if(!hosted)lobbySetMultiplayerControls('local','Q037-SICKENED-GROVE','Aldric');
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return state;
+}
+
+function sickenedGroveExploreView(game=g){
+ const locations=Object.entries(game.tiles||{}),flag=game.campaign.c34Quest.flags;
+ const grove=locations.find(([,tile])=>tile.id==='L134'),road=locations.find(([,tile])=>tile.id==='L133');
+ const where=unit=>`${unit.x},${unit.y}`;
+ return {quest:game.campaign.currentQuest,phase:game.phase,round:game.round,actions:game.actions,
+  heroes:[where(game.hero),where(game.lyra)],blight:game.campaign.c4Blight,
+  road:road?{id:road[1].id,key:road[0],north:road[1].edges.N}:null,
+  grove:grove?{id:grove[1].id,name:grove[1].name,key:grove[0],south:grove[1].edges.S,
+   enemies:grove[1].enemies.map(enemy=>({id:enemyId322(enemy),hp:enemy.hp,max:enemy.max,
+    identity:enemy.roomEnemyId3301||enemy.enemyUid1074}))}:null,
+  marked:flag.revealed?.L134===true,highGroup:flag.highGroupApplied===true,pool:game.pool.map(tile=>tile.id)};
+}
+
+for(const hosted of [false,true])gameTest(`Q037 paid Explore places both Critical Sickened Grove Blightlings in ${hosted?'a hosted room':'solo'}`,
+ async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='Q037GROVENATIVE'+Date.now()+Math.floor(Math.random()*100000),frames=[],errors=[];
+  const file=path.join(server.dir,room+'.json'),read=page=>page.evaluate(sickenedGroveExploreView);
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{
+    const packet=JSON.parse(String(payload));
+    if(packet.type==='EXPLORATION_COMMAND'&&['EXPLORE_DRAW','EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(packet.data?.op))frames.push(packet.data);
+   }catch{}
+  }));
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const state=await actor.evaluate(prepareSickenedGroveExplore,hosted);
+   if(hosted){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+   }
+   const before=await read(actor);
+   expect(before).toMatchObject({quest:'Q037',phase:'Hero Phase',round:3,actions:3,heroes:['0,0','0,0'],blight:6,
+    road:{id:'L133',key:'0,0'},grove:null,marked:false,highGroup:false,pool:['L134']});
+   const explore=actor.locator('#explore');
+   await expect(explore).toBeEnabled();await explore.click();
+   await actor.waitForFunction(()=>pLoc?.id==='L134');
+   const revealedName=await actor.locator('#locName').textContent();
+   expect(revealedName).toContain('Sickened Grove');
+   const pendingTile=()=>hosted?
+    JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305?.pendingByHero?.Aldric?.tile?.id:
+    actor.evaluate(()=>pLoc?.id);
+   await expect.poll(pendingTile).toBe('L134');
+   const pending=await pendingTile();
+   await actor.locator('#placements').getByRole('button',{name:/^Place N ·/}).first().click();
+   await actor.waitForFunction(()=>!pLoc&&g.tiles['0,-1']?.id==='L134');
+   const expected={quest:'Q037',phase:'Hero Phase',round:3,actions:2,heroes:['0,0','0,0'],blight:6,
+    road:{id:'L133',key:'0,0'},grove:{id:'L134',name:'Sickened Grove',key:'0,-1',enemies:[
+     {id:'E069',hp:10,max:10,identity:expect.any(String)},
+     {id:'E069',hp:10,max:10,identity:expect.any(String)},
+     {id:'E070',hp:11,max:11,identity:expect.any(String)},
+    ]},marked:true,highGroup:true,pool:[]};
+   await expect.poll(()=>read(actor)).toMatchObject(expected);
+   const placed=await read(actor),members=placed.grove.enemies.map(enemy=>enemy.identity);
+   expect(new Set(members).size).toBe(3);
+   expect(placed.road.north).toBeTruthy();expect(placed.grove.south).toBeTruthy();
+   let persisted;
+   if(hosted){
+    await expect.poll(()=>read(peer)).toEqual(placed);
+    const [draw,placement]=frames;
+    expect(frames).toHaveLength(2);
+    expect(draw).toMatchObject({op:'EXPLORE_DRAW',origin:{x:0,y:0}});
+    expect(placement).toMatchObject({op:'EXPLORE_PLACE',tileId:'L134',x:0,y:-1});
+    const canonical=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    persisted=await actor.evaluate(sickenedGroveExploreView,canonical);expect(persisted).toEqual(placed);
+    await open(peer,server);await join(peer,room,'Lyra');
+    await expect.poll(()=>read(peer)).toEqual(placed);
+   }else{
+    const saved=await actor.evaluate(()=>buildSaveFile('Q037 Critical Sickened Grove'));
+    persisted=await actor.evaluate(sickenedGroveExploreView,saved.state.game);expect(persisted).toEqual(placed);
+    await open(actor,server);
+    await actor.evaluate(save=>{lobbySetMultiplayerControls('local','Q037-SICKENED-GROVE','Aldric');applyLoadedSave(save);lobbyClose()},saved);
+    await expect.poll(()=>read(actor)).toEqual(placed);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('q037-paid-explore-critical-grove',{contentType:'application/json',body:JSON.stringify({hosted,before,pending,
+    placed,persisted,frames,restored:await read(peer||actor)})});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
