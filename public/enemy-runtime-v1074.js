@@ -535,7 +535,7 @@ function namedBasicWandFollowUpType1061(hero,card){
 async function namedBasicWandFollowUp1061(hero,resolve,followUp){
  const game=G(),bow=followUp.kind==='storm-bow-chain-shot';
  const lightningWeapon=bow?'EQ049':W.secondaryLightningWeapon(game,hero);
- const copyId=window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ const copyId=bow?W.stormBowBasicCopy1061(game,hero):window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
  const cards=window.ascHealingSummonsRules33627;
  const paidCard=followUp.kind==='shock-cartridge-lightning'?cards?.grandReceipt(game,hero):null;
  const capture={game,hero,followUp,lightningWeapon,copyId,paidCard,
@@ -583,8 +583,9 @@ async function settleNamedLightning1061(capture,finish){
  const available=()=>W.arcLightningTargets(game,tileKey,enemy,event,damage).filter(target=>candidates.includes(target));
  const targets=available(),hp=num(enemy.hp),primaryKey=W.find(game,enemy,true)?.key;
  const current=followUp.isCurrent;
- followUp.isCurrent=()=>current()&&S.wearWeapon(game,hero,lightningWeapon)&&
-  window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId===copyId&&num(enemy.hp)===hp&&
+ const equippedCopy=()=>lightningWeapon==='EQ049'?W.stormBowBasicCopy1061(game,hero):
+  window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ followUp.isCurrent=()=>current()&&S.wearWeapon(game,hero,lightningWeapon)&&equippedCopy()===copyId&&num(enemy.hp)===hp&&
   (!paidCard||window.ascHealingSummonsRules33627.grandReceipt(game,hero)===paidCard)&&
   W.find(game,enemy,true)?.key===primaryKey&&available().length>0;
  followUp.waiting=true;

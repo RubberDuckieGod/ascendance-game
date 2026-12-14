@@ -18288,8 +18288,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Static Charg
    body:JSON.stringify({initial,first,renewed,settled,wire},null,2)});
  }finally{await room.close()}
 });
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot names a different Enemy after the paid Basic Attack`,async({browser},info)=>{
- const hero='Lyra',weapon='EQ049',copyId='native-physical-storm-bow';
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot names a different Enemy after a paid Basic Attack with the ordinary Bow`,async({browser},info)=>{
+ const hero='Lyra',weapon='EQ049';
  const names=['Storm Bow Primary Raider','Storm Bow Secondary Raider','Storm Bow Distant Raider'];
  const outgoing=[],incoming=[];
  const collect=(frame,destination,types)=>{
@@ -18304,7 +18304,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot n
   socket.on('framereceived',frame=>collect(frame,incoming,['TURN_COMMAND_ACK','COMBAT_COMMAND_ACK']));
  }):undefined;
  const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],turnActions:{[hero]:4},
-  equipped:{[hero]:{Weapon:weapon}},equippedInstances:{[hero]:{Weapon:{id:weapon,instanceId:copyId}}},
+  equipped:{[hero]:{Weapon:weapon}},
   enemies:names.map((name,index)=>({id:'E001',key:index===2?'1,0':'0,0',patch:{name,hp:25,max:25}})),
  },multi,observeOwner);
  const [owner,peer]=room.pages;
@@ -18315,7 +18315,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot n
   const world=ascEnemyWorld1074,all=world.all(g,true);
   return {actions:ascStatusRules33627.body(g,hero).actions,
    hp:names.map(name=>all.find(({en})=>en.name===name)?.en.hp??0),
-   copy:ascEquipmentInstances1061.equippedAt(g,hero,'Weapon'),
+   weapon:g.equipped[hero].Weapon,attachment:ascEquipmentInstances1061.equippedAt(g,hero,'Weapon')??null,
    chain:g.enemyRules1074?.receipts?.stormBowChain1061?.[hero]?.turn??null};
  },{hero,names});
  const attack=async name=>{
@@ -18325,7 +18325,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot n
  };
  try{
   const before=await read(owner);
-  expect(before).toMatchObject({actions:4,hp:[25,25,25],copy:{id:weapon,instanceId:copyId},chain:null});
+  expect(before).toMatchObject({actions:4,hp:[25,25,25],weapon,attachment:null,chain:null});
   const boundary={commands:outgoing.length,packets:incoming.length};
   await attack(names[0]);
   const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
@@ -18348,7 +18348,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot n
     return commands.filter(message=>message.type==='COMBAT_COMMAND')
      .flatMap(({data})=>(data.enemyEvents1074||[]).flatMap(event=>{
       const claim=event.attack?.stormBowBasic1061;
-      if(claim?.copyId!==copyId||!event.attack.arcLightningTarget1061)return [];
+      if(claim?.copyId!==weapon||!event.attack.arcLightningTarget1061)return [];
       const payments=commands.filter(message=>message.type==='TURN_COMMAND'&&
        message.data.reason==='storm-bow-chain-shot-attack-payment:'+claim.attackId);
       return [{attackId:claim.attackId,combatId:data.id,secondaryId:event.attack.arcLightningTarget1061,

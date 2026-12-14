@@ -44,11 +44,11 @@ const craftTest = test.extend({
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
   stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false,
-  bloodletter = false, stormcleaver = false, goblinbreaker = false } = {}) {
+  bloodletter = false, stormcleaver = false, goblinbreaker = false, stormBow = false, mastery } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
   return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista,
-    bloodletter, stormcleaver, goblinbreaker }) => {
+    bloodletter, stormcleaver, goblinbreaker, stormBow, mastery }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -62,11 +62,12 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     Object.assign(g.campaign, {
       day: 2, downtime: true, lastQuestOutcome: outcome, history: [outcome],
       afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { Q025: true },
-      professionMastery3280: stormwoven || arcaneBallista ? { Enchanting: 7 } : { Blacksmithing: 7 }, factionReputation3342: {},
+      professionMastery3280: stormwoven || arcaneBallista || stormBow ? { Enchanting: mastery ?? 7 } : { Blacksmithing: 7 },
+      factionReputation3342: {},
     });
     g.campaign.questStatus.Q025 = completed ? 'Completed' : 'Available';
     if (goblinbreaker) g.campaign.defeatedEnemyNames = ['Goblin Captain'];
-    if (disabled) g.campaign.facilityChanges = { L089: { disabled: stormwoven ? ['Arcane Forge'] : ['Forge', 'Master Forge'] } };
+    if (disabled) g.campaign.facilityChanges = { L089: { disabled: stormwoven || stormBow ? ['Arcane Forge'] : ['Forge', 'Master Forge'] } };
     const visits = ascFirstVisit1061.campaignState(g).used;
     visits.L088 = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
     if (!smelt) visits.L089 = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
@@ -78,6 +79,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       : stormcleaver ? [['LT039', 4], ['LT062', 1], ['LT103', 1], ['LT090', 1]]
       : goblinbreaker ? [['LT039', 3], ['LT078', 1], ['LT073', 2]]
       : arcaneBallista ? [['LT062', 2], ['LT069', 2]]
+      : stormBow ? [['LT062', 1], ['LT102', 1]]
       : stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
       : smelt ? [['LT031', 2], ['LT034', 2]]
       : [['LT039', 1], ...(earnResin ? [] : [['LT065', 2]]), ['LT034', 2], ['LT049', 1]];
@@ -89,7 +91,22 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       }
       addInventoryItem('Aldric', id, 'loot', count);
     }
-    if (!smelt && !flamingSword && !bloodletter && !stormcleaver && !goblinbreaker) {
+    if (stormBow) {
+      const deck = g.equipmentDecks.Rare;
+      for (const hero of g.partyHeroes) {
+        const held = g.inventory[hero].findIndex(row => row.id === 'EQ047');
+        if (held < 0) continue;
+        if (deck.includes('EQ047') || g.inventory[hero][held].qty !== 1) throw Error('Duplicate physical Elven Longbow');
+        g.inventory[hero].splice(held, 1);
+        deck.push('EQ047');
+      }
+      const index = deck.indexOf('EQ047');
+      if (index < 0) throw Error('Expected the authored Rare Elven Longbow');
+      deck.splice(index, 1);
+      if (equipped) g.equipped.Aldric.Weapon = 'EQ047';
+      else addInventoryItem('Aldric', 'EQ047', 'equipment', 1);
+    }
+    if (!smelt && !flamingSword && !bloodletter && !stormcleaver && !goblinbreaker && !stormBow) {
       const copies = g.equipmentDecks.Uncommon;
       const base = stormwoven ? 'EQ087' : 'EQ054';
       const index = copies.indexOf(base);
@@ -100,16 +117,14 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     }
     if (!smelt) {
       const result = flamingSword ? 'EQ006' : bloodletter ? 'EQ019' : stormcleaver ? 'EQ018' : arcaneBallista ? 'EQ058'
-        : stormwoven ? 'EQ090' : goblinbreaker ? 'EQ088' : 'EQ057';
+        : stormBow ? 'EQ049' : stormwoven ? 'EQ090' : goblinbreaker ? 'EQ088' : 'EQ057';
       const deck = g.equipmentDecks[goblinbreaker ? 'Rare' : 'Epic'];
-      const startingGearIndex = g.inventory.Aldric.findIndex(row => row.id === result);
-      // Advanced starts draw one random Epic card. If it is the test result,
-      // return that physical copy to its deck before opening the Forge.
-      if (startingGearIndex >= 0) {
-        if (deck.includes(result) || g.inventory.Aldric[startingGearIndex].qty !== 1) {
-          throw Error('Unexpected duplicate starting Equipment: ' + result);
-        }
-        g.inventory.Aldric.splice(startingGearIndex, 1);
+      // Advanced starts can award the exact result to either Hero.
+      for (const hero of g.partyHeroes) {
+        const initial = g.inventory[hero].findIndex(row => row.id === result);
+        if (initial < 0) continue;
+        if (deck.includes(result) || g.inventory[hero][initial].qty !== 1) throw Error('Unexpected duplicate starting Equipment: ' + result);
+        g.inventory[hero].splice(initial, 1);
         deck.push(result);
       }
       const index = deck.indexOf(result);
@@ -125,7 +140,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     state.adventureStarted32723 = true;
     return state;
   }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter,
-    stormcleaver, goblinbreaker });
+    stormcleaver, goblinbreaker, stormBow, mastery });
 }
 
 async function openRecipe(page, id, name) {
@@ -504,6 +519,118 @@ craftTest('Room CR092 settles one physical Stormwoven Mail upgrade and preserves
     await host.reload({ waitUntil: 'domcontentloaded' });
     await join(host, 'Aldric');
     await expect.poll(() => host.evaluate(inspectStormwoven)).toEqual(after);
+  } finally {
+    await Promise.allSettled([hostContext.close(), peerContext.close()]);
+  }
+});
+
+function inspectStormBowCraft() {
+  const hero = 'Aldric', inventory = g.inventory[hero], ids = ['EQ047', 'LT062', 'LT102'];
+  return {
+    quest: g.campaign.currentQuest, q025: g.campaign.questStatus.Q025, downtime: g.campaign.downtime,
+    gold: g.gold, actions: g.actions, weapon: g.equipped[hero].Weapon,
+    equippedMetadata: ascEquipmentInstances1061.equippedAt(g, hero, 'Weapon') ?? null,
+    materials: Object.fromEntries(ids.map(id => [id, inventory.filter(row => row.id === id).reduce((sum, row) => sum + row.qty, 0)])),
+    inventory: inventory.filter(row => row.id === 'EQ049'), stock: g.equipmentDecks.Epic.filter(id => id === 'EQ049').length,
+    discard: g.lootDiscard, total: g.partyHeroes.reduce((count, name) => count +
+      Number(g.equipped[name].Weapon === 'EQ049') + g.inventory[name].filter(row => row.id === 'EQ049').reduce((sum, row) => sum + row.qty, 0), 0),
+  };
+}
+
+async function openStormBowRecipe(page) {
+  const row = await openRecipe(page, 'CR119', 'Storm Bow');
+  await expect(row.locator('.craftMeta')).toContainText('Tier IV · Downtime · 205 Gold · Tool: Arcane Forge');
+  for (const ingredient of ['EQ047 Elven Longbow x1', 'Mana Crystal x1', 'Polished Sapphire x1']) {
+    await expect(row).toContainText(ingredient);
+  }
+  return { row, craft: row.getByRole('button', { name: 'Craft', exact: true }) };
+}
+
+craftTest('Solo CR119 checks Q025, Forge service, Enchanting Tier IV, the unequipped Bow and finite Epic stock', async ({ page, server }, info) => {
+  craftTest.setTimeout(65000);
+  const denied = [];
+  for (const reason of [{ completed: false }, { disabled: true }, { mastery: 6 }, { equipped: true }, { stock: false }]) {
+    await seed(page, server, { stormBow: true, ...reason });
+    const before = await page.evaluate(inspectStormBowCraft);
+    const { craft } = await openStormBowRecipe(page);
+    await expect(craft).toBeDisabled();
+    expect(await page.evaluate(inspectStormBowCraft)).toEqual(before);
+    denied.push({ reason, before });
+  }
+  await seed(page, server, { stormBow: true });
+  const { craft } = await openStormBowRecipe(page);
+  await expect(page.locator('#craftLocation')).toContainText(/Current Location: High Forge · Facilities:.*Arcane Forge/);
+  const before = await page.evaluate(inspectStormBowCraft);
+  expect(before).toMatchObject({ q025: 'Completed', gold: 300, actions: 3, stock: 1, total: 0,
+    materials: { EQ047: 1, LT062: 1, LT102: 1 }, discard: [] });
+  await expect(craft).toBeEnabled();
+  await craft.click();
+  const after = { ...before, gold: 95, stock: 0, total: 1, materials: { EQ047: 0, LT062: 0, LT102: 0 },
+    inventory: [{ key: 'equipment:EQ049', kind: 'equipment', id: 'EQ049', qty: 1 }], discard: ['LT062', 'LT102'] };
+  await expect.poll(() => page.evaluate(inspectStormBowCraft)).toEqual(after);
+  await expect(craft).toBeDisabled();
+  await page.locator('#invTabInventory').click();
+  await page.locator('#inventoryList .invCard').filter({ hasText: 'Storm Bow' }).getByRole('button', { name: 'Equip', exact: true }).click();
+  const equipped = { ...after, inventory: [], weapon: 'EQ049', equippedMetadata: null };
+  await expect.poll(() => page.evaluate(inspectStormBowCraft)).toEqual(equipped);
+  await page.evaluate(() => { applyLoadedSave(buildSaveFile('CR119 equipped Storm Bow')); lobbyClose(); });
+  await expect.poll(() => page.evaluate(inspectStormBowCraft)).toEqual(equipped);
+  await info.attach('cr119-solo-finite-copy', { contentType: 'application/json', body: JSON.stringify({ denied, before, after, equipped }) });
+});
+
+craftTest('Room CR119 transfers one ordinary EQ049 at High Forge for 205 Gold and preserves it on rejoin', async ({ browser, server }, info) => {
+  craftTest.setTimeout(65000);
+  const [hostContext, peerContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+  try {
+    const [host, peer] = await Promise.all([hostContext.newPage(), peerContext.newPage()]);
+    const room = 'STORMBOWCRAFT' + Date.now(), file = path.join(server.dir, room + '.json');
+    const sent = [], received = [];
+    host.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/ws') return;
+      const collect = (frame, destination, wanted) => {
+        const payload = String(frame.payload);
+        if (!payload.startsWith('{')) return;
+        const packet = JSON.parse(payload);
+        if (packet.type === wanted) destination.push(packet);
+      };
+      socket.on('framesent', frame => collect(frame, sent, 'DOWNTIME_COMMAND'));
+      socket.on('framereceived', frame => collect(frame, received, 'DOWNTIME_COMMAND_ACK'));
+    });
+    const state = await seed(host, server, { stormBow: true, online: true });
+    fs.writeFileSync(file, JSON.stringify({ room, state }));
+    await peer.goto(server.url, { waitUntil: 'domcontentloaded' });
+    const join = async (page, hero) => {
+      await page.evaluate(({ room, hero }) => {
+        lobbySetMultiplayerControls('remote', room, hero);
+        mpFreshNewGame32529 = false;
+        mpConnect();
+      }, { room, hero });
+      await page.waitForFunction(() => mpJoinReady && mpConnected() && document.body.dataset.ascAdventureActive === '1');
+    };
+    await join(host, 'Aldric');
+    await join(peer, 'Lyra');
+    const { craft } = await openStormBowRecipe(host);
+    const before = await peer.evaluate(inspectStormBowCraft);
+    expect(before).toMatchObject({ q025: 'Completed', gold: 300, stock: 1, total: 0,
+      materials: { EQ047: 1, LT062: 1, LT102: 1 } });
+    await expect(craft).toBeEnabled();
+    await craft.click();
+    const after = { ...before, gold: 95, stock: 0, total: 1, materials: { EQ047: 0, LT062: 0, LT102: 0 },
+      inventory: [{ key: 'equipment:EQ049', kind: 'equipment', id: 'EQ049', qty: 1 }], discard: ['LT062', 'LT102'] };
+    await expect.poll(() => peer.evaluate(inspectStormBowCraft)).toEqual(after);
+    await expect(craft).toBeDisabled();
+    const crafts = sent.filter(packet => packet.data?.op === 'CRAFT_RECIPE' && packet.data.recipeId === 'CR119');
+    expect(crafts).toHaveLength(1);
+    expect(crafts[0].data.craftSite).toBe('L089');
+    expect(received.filter(packet => packet.data?.id === crafts[0].data.id)).toHaveLength(1);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
+    expect(saved.inventory.Aldric.filter(row => row.id === 'EQ049')).toEqual(after.inventory);
+    expect(saved.equipmentDecks.Epic).not.toContain('EQ049');
+    await host.reload({ waitUntil: 'domcontentloaded' });
+    await join(host, 'Aldric');
+    await expect.poll(() => host.evaluate(inspectStormBowCraft)).toEqual(after);
+    await info.attach('cr119-room-finite-copy', { contentType: 'application/json',
+      body: JSON.stringify({ before, after, craft: crafts[0], ack: received.find(packet => packet.data?.id === crafts[0].data.id) }) });
   } finally {
     await Promise.allSettled([hostContext.close(), peerContext.close()]);
   }

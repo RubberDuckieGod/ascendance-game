@@ -28053,17 +28053,18 @@ for(const accept of [true,false])test(`EQ035 room Lucien Riposte ${accept?'appli
  check((await restored.canonical()).data.game);
 });
 
-test('EQ049 Static Charge preserves paid zero-damage hits across rejoin and removes Ward before Staggered',async()=>{
- const hero='Lyra',copyId='storm-bow-hosted',itemKey='loot:LT150';
+for(const unetched of [false,true])test(`EQ049 Static Charge preserves paid zero-damage hits across rejoin and removes Ward before Staggered${unetched?' with the ordinary crafted-copy shape':''}`,async()=>{
+ const hero='Lyra',copyId=unetched?'EQ049':'storm-bow-hosted',itemKey='loot:LT150';
  const {a,b,name}=await room('E011',{enemy:{hp:25,max:25,armor:20,conditions:['Barrier','Ward']},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
   g.equipped[hero]={Weapon:'EQ049',Accessory:[]};
-  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ049',instanceId:copyId}}};
+  if(!unetched)g.equippedInstances1061={[hero]:{Weapon:{id:'EQ049',instanceId:copyId}}};
   g.inventory[hero]=[{id:'LT150',key:itemKey,kind:'loot',qty:1}];
  }});
  const read=async(client=b)=>(await client.canonical()).data.game;
  const condition=(game,name)=>S.has(one(game),name);
  const start=await read(),targetId=one(start).roomEnemyId3301;
+ assert.equal(W.stormBowBasicCopy1061(start,hero),copyId);
  const history=g=>g.enemyRules1074.receipts.stormBowStatic1061?.[hero];
  async function attack(client,serial,wantDamage){
   const attackId='10614956-a0a8-4faf-8e49-00000000000'+serial;

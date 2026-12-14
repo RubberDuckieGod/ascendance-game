@@ -1352,8 +1352,10 @@ function secondaryLightningWeapon(g,hero){
 function stormBowBasicCopy1061(g,hero){
  const copy=g.equippedInstances1061?.[hero]?.Weapon;
  const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
- return owner===hero&&activeHeroTurn(g)&&num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ049')&&
-  copy?.id==='EQ049'&&typeof copy.instanceId==='string'&&copy.instanceId?copy.instanceId:null;
+ if(owner!==hero||!activeHeroTurn(g)||num(body(g,hero)?.hp)<=0||!S.wearWeapon(g,hero,'EQ049'))return null;
+ // The one ordinary Epic card comes from stock without attachment metadata.
+ if(!copy)return 'EQ049';
+ return copy.id==='EQ049'&&typeof copy.instanceId==='string'&&copy.instanceId?copy.instanceId:null;
 }
 function stormBowLegacyChainSpent1061(g,hero){
  const round=num(g.round),receipt=state(g).receipts.stormBowChain1061?.[hero];
