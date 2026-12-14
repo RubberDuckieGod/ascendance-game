@@ -4966,7 +4966,7 @@ function arcaneMissilePrimary1061(play,enemyId){
   (!enemyId||event.enemyId===enemyId)&&event.attack?.isAttack===true&&
   event.attack.attackerId==='Vaelis'&&event.attack.equipmentCard1061==='H004-002');
 }
-function claimArcaneMissile1061(play,primary,secondary){
+function claimArcaneMissile1061(play,primary,secondary,sovereignty=false){
  primary.attack.arcaneMissileCardUid1061=play.cardUid;
  const claims=play.game.pendingWeaponAttack33621??={};
  if(play.timeStop){
@@ -4980,15 +4980,21 @@ function claimArcaneMissile1061(play,primary,secondary){
   ...(play.paid?{paid:true}:{}),
   ...(play.encounter?{encounter:play.encounter}:{}),
   ...(play.spellEchoId?{spellEchoId:play.spellEchoId}:{}),...(play.parallel?{parallel:play.parallel}:{}),
-  primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
+  primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{}),
+  ...(sovereignty?{sovereignty:true}:{})};
 }
-function arcaneMissileDamage1061(hero,card,original,target){
- const game=G(),origin=W.arcaneMissileOrigin(game,hero);
+function arcaneMissileDamage1061(hero,card,original,target,sovereignty=false){
+ const game=G(),origin=sovereignty?W.arcaneMissileSovereignty(game,hero,card):W.arcaneMissileOrigin(game,hero);
  if(!origin||card?.id!=='H004-002'||original===target||!W.arcaneMissileTarget(game,origin,target))return null;
  const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false};
  const lens=arcaneLensMissile1061?.game===game&&arcaneLensMissile1061.card.uid===card.uid?
   {...arcaneLensMissile1061.card,missileFollowUp:true}:undefined;
- if(!boundObjectiveRoom())return incoming(target,1,{...frame,arcaneLensCard1061:lens});
+ if(!boundObjectiveRoom()){
+  const result=incoming(target,1,{...frame,arcaneLensCard1061:lens});
+  if(result!=null&&sovereignty&&W.useArcaneMissileSovereignty(game,hero,card))
+   log('Arcane Sovereignty: Arcane Missile treats its Arcane Location prerequisite as satisfied.');
+  return result;
+ }
  const play=arcaneMissilePlay1061;
  if(play?.game!==game||play.cardUid!==card.uid||!target.roomEnemyId3301||!original.roomEnemyId3301)return null;
  const events=game.pendingEnemyEvents1074||[];
@@ -4997,7 +5003,7 @@ function arcaneMissileDamage1061(hero,card,original,target){
  const result=incoming(target,1,{...frame,arcaneMissileSecond1061:true,arcaneLensCard1061:lens});
  const secondary=events.at(-1);
  if(result===null||!secondary?.attack?.arcaneMissileSecond1061)return null;
- claimArcaneMissile1061(play,primary,secondary);
+ claimArcaneMissile1061(play,primary,secondary,sovereignty);
  return result;
 }
 function paidArcaneBoltLens1061(card,enemy){
