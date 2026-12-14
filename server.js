@@ -1943,7 +1943,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  const rows=events.filter(event=>{
   const attack=event?.attack;
   if(!attack)return false;
-  if(localStrikeClaims1061.some(claim=>attack[claim]!==undefined))return true;
+  if(attack.stormBowHunterShot1061!==undefined||localStrikeClaims1061.some(claim=>attack[claim]!==undefined))return true;
   const id=attack.equipmentCard1061;
   if(typeof id!=='string'||!Object.hasOwn(paidLocalStrikes1061,id))return false;
   const card=paidLocalStrikes1061[id];
@@ -1952,6 +1952,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  });
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
+ const stormBowHunterShot=attack.stormBowHunterShot1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
  const cost=card?.cost??1,followUp=card&&healingSummons33627.lyraStrikeFollowUp1061(cardId);
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
@@ -1965,7 +1966,8 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
     typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
  const held=heroCardZones3310(g,hero).hand.find(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost);
- if(!held)return refuse;
+ if(!held||stormBowHunterShot!==undefined&&(!enemyWorld1074.stormBowHunterShotReady1061(g,attack)||
+    !isDeepStrictEqual(stormBowHunterShot,{copyId:enemyWorld1074.stormBowBasicCopy1061(g,hero),cardUid:uid})))return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
  const lyra=hero==='Lyra',chosen=lyra||card.recurveBow?map.get(claim.selectedEnemyId):target;
  if(!target||!chosen||!card.connected&&!card.recurveBow&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
@@ -1975,15 +1977,19 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  let recurveBow;
  if(card.recurveBow){
   const equipped=goblinbaneOil1061.equippedWeaponAttack(g,hero,{tileKey:chosen.tileKey,card:held},{cardRange:'Within 3 Connections'});
-  if(equipped?.weaponId!=='EQ048'||equipmentInstances1061.weaponEtchingDamage(g,hero,'EQ048'))return refuse;
-  recurveBow={weaponId:equipped.weaponId,instanceId:equipped.instanceId};
+  if(stormBowHunterShot){
+   if(equipped?.weaponId!=='EQ049')return refuse;
+  }else{
+   if(equipped?.weaponId!=='EQ048'||equipmentInstances1061.weaponEtchingDamage(g,hero,'EQ048'))return refuse;
+   recurveBow={weaponId:equipped.weaponId,instanceId:equipped.instanceId};
+  }
  }
  if(lyra||card.recurveBow){
   const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
   const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
   const unit=statusRules33627.body(g,hero);
   const attacks=events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061);
-  const rapidShot=(cardId==='H002-006'||card.recurveBow)&&attacks.length===2&&attacks[0]===hit&&
+  const rapidShot=(cardId==='H002-006'||recurveBow)&&attacks.length===2&&attacks[0]===hit&&
    attacks[1].attack.rapidShot1061?.priorEventId===attack.eventId;
   if(expected!==target.enemy||expected===chosen.enemy&&(card.connected||card.recurveBow?attack.ranged!==true:attack.ranged)||statusRules33627.actionError(unit)||
      followUp?.requiresStealth&&!unit?.stealth&&!statusRules33627.has(unit,'Stealth')||
@@ -1994,7 +2000,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
  return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
-  ...(recurveBow?{recurveBow}:{}),
+  ...(recurveBow?{recurveBow}:{}),...(stormBowHunterShot?{stormBowHunterShot}:{}),
   ...(cardId==='H005-001'&&statusRules33627.has(chosen.enemy,'Marked')?{huntersShotDraw:true}:{}),
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
@@ -2899,7 +2905,7 @@ function acceptStormBowBasic1061(g,hero,target,attack,store){
 }
 function arcLightningAttackSource1061(g,attack,tileKey){
  const hero=attack.attackerId,id=attack.equipmentCard1061;
- if(attack.stormBowBasic1061!==undefined)return true;
+ if(attack.stormBowBasic1061!==undefined||attack.stormBowHunterShot1061!==undefined)return true;
  if(statusRules33627.wearWeapon(g,hero,'EQ018'))return g.phase==='Hero Phase'&&attack.attackerKind==='hero';
  if(attack.isAttack!==true&&statusRules33627.wearWeapon(g,hero,'EQ070'))return true;
  if(!id||id==='BASIC'||id==='BASIC-EQ')
@@ -3174,7 +3180,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    if(name==='Burning'&&events.some(event=>event.enemyId===id&&event.attack?.flamingLongswordRolls1061?.zeal)){
     igniteZeal.add(id);continue;
    }
-   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.stormBowBasic1061&&event.attack.stormBowStaticRolls1061?.zeal)){
+   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&(event.attack?.stormBowBasic1061||event.attack?.stormBowHunterShot1061)&&event.attack.stormBowStaticRolls1061?.zeal)){
     stormBowStaticZeal.add(id);continue;
    }
    if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.concussiveRolls1061?.zeal)){
@@ -3937,7 +3943,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    recordStormcleaverRoll1061:(enemyId,kind,roll)=>{(usedStormcleaverRolls[enemyId]??={})[kind]=roll}};
   const bloodletterDamage=(attack.attackerKind==null||attack.attackerKind==='hero')&&enemyWorld1074.bloodletterAxe(trial,attack.attackerId);
   const stormBowStaticRolls=attack.stormBowStaticRolls1061,usedStormBowStaticRolls={};
-  if(stormBowStaticRolls!==undefined&&(!attack.stormBowBasic1061||!stormBowStaticRolls||typeof stormBowStaticRolls!=='object'||
+  const stormBowAttack=attack.stormBowBasic1061||localStrike?.stormBowHunterShot&&localStrike.eventId===eventId;
+  if(stormBowStaticRolls!==undefined&&(!stormBowAttack||!stormBowStaticRolls||typeof stormBowStaticRolls!=='object'||
      Array.isArray(stormBowStaticRolls)||Object.entries(stormBowStaticRolls).some(([kind,value])=>
       !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
    return {error:'Static Charge needs its current harmful-Condition roll.'};
@@ -4037,7 +4044,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
       rotCloudChoice(trial,effect,context):null}:{}),
     concussiveStrike:attack.attackerId===hero||!!attack.grant,sunderingBlow:attack.attackerId===hero||!!attack.grant,concussiveRolls1061:concussiveRolls,
     deepWounds:bloodletterDamage,deepWoundsRolls1061:deepWoundsRolls,
-    stormBowStaticAttack1061:attack.stormBowBasic1061?attack:null,
+    stormBowStaticAttack1061:stormBowAttack?attack:null,
     stormBowStaticRolls1061:stormBowStaticRolls,recordStormBowStaticRoll1061:(kind,value)=>{usedStormBowStaticRolls[kind]=value},
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
@@ -12193,6 +12200,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const arrows=encounterEffects1070.arrowsOfDead(g.encDeck[index]?.id);
  const flooded=g.encDeck[index]?.id==='EN037';
  const quietCell=g.encDeck[index]?.id==='EN035';
+ const fleeingRefugees=g.encDeck[index]?.id==='EN008';
  const saboteursCache=g.encDeck[index]?.id==='EN017';
  const ordinaryRoadblock=!searchPending&&encounterEffects1070.goblinRoadblockTravel({card:g.encDeck[index],source});
  if(ordinaryRoadblock){
@@ -12204,7 +12212,10 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(saboteursCache&&(encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown||
     !searchPending&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey)))
   return {error:"Enter the revealed Ruins, Road, or Forest Location before drawing Saboteur's Cache."};
- if(saboteursCache){
+ if(fleeingRefugees&&(encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown||
+    !searchPending&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey)))
+  return {error:'Enter the revealed Road or Settlement before drawing Fleeing Refugees.'};
+ if(saboteursCache||fleeingRefugees){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
@@ -12244,7 +12255,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
- const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||crossbows||quietCell||saboteursCache||card.id==='EN002')&&!searchPending?undefined:cmd.fixedSeverity);
+ const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||crossbows||quietCell||saboteursCache||fleeingRefugees||card.id==='EN002')&&!searchPending?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
@@ -12256,7 +12267,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
  }
  if(ordinaryRoadblock&&event==='WE001')worldModifier=1;
- if(['EN002','EN009','EN017','EN030'].includes(card.id)&&!searchPending)worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
+ if(['EN002','EN008','EN009','EN017','EN030'].includes(card.id)&&!searchPending)worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
  if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);
@@ -13486,6 +13497,7 @@ wss.on('connection',ws=>{
     cmd.op==='ROCKET_BOOTS_CONTINUE'&&cmd.tileKey!=null)&&
     g.tiles?.[enemyWorld1074.key(statusRules33627.position(g,hero))]?.rubbleSearch===true;
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
+   const repeatingShotAction=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-002'||moveChoice?.type==='repeatingShot1061';
    const lyraStrikeMove=healingSummons33627.isLyraStrikeMove1061(moveChoice);
    const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||lyraStrikeMove;
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
@@ -13733,7 +13745,7 @@ wss.on('connection',ws=>{
    }
    const ascendantWillCard=cmd.op==='PLAY_HEAL_SUMMON'&&g.equipped?.[hero]?.Accessory?.includes('EQ110');
    const masterEngineerPlay=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-019';
-   const mechanicsBaseline1061=skewerMove||masterEngineerPlay||playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=repeatingShotAction||skewerMove||masterEngineerPlay||playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(ascendantWillCard||areaEquipmentCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -14558,6 +14570,7 @@ wss.on('connection',ws=>{
     if(clearEncounterHazard){reject('Clearing the Encounter hazard could not be saved. Retry the same action.');return}
     if(placeWorldrootAwakening){reject('Worldroot Awakening could not be saved. Retry the same action.');return}
     if(ballistaObjectAttack){reject('The Arcane Ballista object Attack could not be saved. Retry the same action.');return}
+    if(repeatingShotAction){reject('Repeating Shot could not be saved. Retry the same step.');return;}
     if(playLocalSupport){reject(`${healingSummons33627.CARDS[cmd.cardId].name} could not be saved. Retry the same card.`);return}
     if(playMoveCard||caveInCardMove||chooseMoveBenefit){reject('The movement card could not be saved. Retry the same action.');return}
     if(playUnyieldingStand){reject('Unyielding Stand could not be saved. Retry the same card.');return;}
@@ -15330,8 +15343,23 @@ wss.on('connection',ws=>{
    const precisionTwin=planCardTwinStrike1061(g,cmd,hero);
    if(precisionTwin?.error){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:precisionTwin.error,combat:combatPublic3301(r)}});return}
    if(precisionTwin){cmd.enemyEvents1074=[precisionTwin.event];cmd.sourceHash1074=enemyWorld1074.C.source.sha256}
+   if(healingSummons33627.passiveChoices(g,hero)[0]?.type==='repeatingShot1061'){
+    send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current Repeating Shot choice first.',combat:combatPublic3301(r)}});return;
+   }
    const grand=healingSummons33627.grandReceipt(g,hero),grandId=cmd.weaponAttack33621?.grandInventionId;
    if(grandId||grand){if(!grand||grand.id!==grandId||t?.turnHero!==hero||grand.round!==g.round){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Mira Attack requires its current unresolved card receipt.',combat:combatPublic3301(r)}});return}}
+   const repeatingShotCombat=grand?.card?.id==='H010-002';
+   if(repeatingShotCombat){
+    const target=healingSummons33627.miraTarget(g,grand.targets?.[0]);
+    const hits=Array.isArray(cmd.enemyEvents1074)?cmd.enemyEvents1074.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061):[];
+    const [hit]=hits,attack=hit?.attack;
+    const redirect=target&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,target.en),attack||{}).redirectUid;
+    const enemy=redirect?enemyWorld1074.find(g,redirect,false)?.en:target?.en;
+    if(hits.length!==1||!enemy||hit.enemyId!==enemy.roomEnemyId3301||attack.attackerId!==hero||
+       attack.equipmentCard1061!=='H010-002'||attack.grant){
+     send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Repeating Shot’s actual Attack before choosing a discard.',combat:combatPublic3301(r)}});return;
+    }
+   }
    const twinfangPrecision=planTwinfangPrecisionPrimary1061(g,cmd,hero,grand);
    if(twinfangPrecision?.error){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:twinfangPrecision.error,combat:combatPublic3301(r)}});return}
    const glaiveSweepingCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(
@@ -15442,7 +15470,7 @@ wss.on('connection',ws=>{
    const explosiveBoltClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.explosiveBolt1061!==undefined);
    const arcLightningCombat=Array.isArray(cmd.enemyEvents1074)&&(
     cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined||
-     event?.attack?.stormBowBasic1061!==undefined||
+     event?.attack?.stormBowBasic1061!==undefined||event?.attack?.stormBowHunterShot1061!==undefined||
      statusRules33627.wearWeapon(g,event?.attack?.attackerId,'EQ018')||
      event?.attack?.damageType==='Lightning'&&enemyWorld1074.secondaryLightningAbility(g,event.attack))||
     cmd.enemyEvents1074.length>0&&party3300(g).some(wearer=>g.equipped?.[wearer]?.Armor==='EQ090'&&
@@ -15520,7 +15548,7 @@ wss.on('connection',ws=>{
    const spiritMarkCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack&&
     (event.attack.spiritMark1061||enemyWorld1074.spiritMarkTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)||
      enemyWorld1074.maleficHexTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
-   const perfectFormBaseline=glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=repeatingShotCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -15533,7 +15561,8 @@ wss.on('connection',ws=>{
      localStrike.lungingRubble?1:localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
     if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
-    if(localStrike.followUp||localStrike.recurveBow||localStrike.cardId==='H002-006'||localStrike.lungingRubble&&!localStrike.lungingRubble.moveOnly)
+    if(localStrike.followUp||localStrike.recurveBow||localStrike.stormBowHunterShot||localStrike.cardId==='H002-006'||
+       localStrike.lungingRubble&&!localStrike.lungingRubble.moveOnly)
      statusRules33627.breakConcealment(unit);
     if(!localStrike.lungingRubble?.moveOnly&&!glaiveBackstab)combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
@@ -15867,6 +15896,7 @@ wss.on('connection',ws=>{
      Object.assign(r,perfectFormBaseline);
      if(encounterPiercingCombat){rejectPerfectForm('The encounter Attack could not be saved. Try the same Attack.');return}
      if(guidingLightCombat){rejectPerfectForm('Guiding Light could not be saved. Try the same Attack.');return}
+     if(repeatingShotCombat){rejectPerfectForm('Repeating Shot’s Attack could not be saved. Try the same Attack.');return}
      if(spiritMarkCombat){rejectPerfectForm('Spirit Mark could not be saved. Try the same Attack.');return}
      if(executionerCombat){rejectPerfectForm('The Executioner’s Axe Attack could not be saved. Try the same Attack.');return}
      if(dragonLanceCombat){rejectPerfectForm('The Dragon Lance Attack could not be saved. Try the same Attack.');return}
@@ -15892,7 +15922,8 @@ wss.on('connection',ws=>{
      if(enemyProof1074.arcLightningChanged1061){
       const weapons=cmd.enemyEvents1074.map(event=>enemyWorld1074.secondaryLightningWeapon(g,event?.attack?.attackerId));
       const arcTarget=cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined);
-      const bow=cmd.enemyEvents1074.some(event=>event?.attack?.stormBowBasic1061!==undefined);
+      const bow=cmd.enemyEvents1074.some(event=>event?.attack?.stormBowBasic1061!==undefined||
+       event?.attack?.stormBowHunterShot1061!==undefined);
       const ability=bow?'Chain Shot':weapons.includes('EQ018')?(arcTarget?'Chain Lightning':'Thunder Crash'):
        weapons.includes('EQ122')?'Static Focus':'Arc Lightning';
       rejectPerfectForm(`${ability} could not be saved. Try the same Attack.`);return;
@@ -16633,17 +16664,18 @@ wss.on('connection',ws=>{
    const trapperSnareResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN006'&&encounterEffects1070.supports(pending,g);
    const boarChargeResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN013'&&encounterEffects1070.supports(pending,g);
    const saboteursCacheResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN017'&&encounterEffects1070.supports(pending,g);
-   const explicitEncounterResolve=arrowsResolve||roadblockResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
+   const refugeeResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN008'&&encounterEffects1070.supports(pending,g);
+   const explicitEncounterResolve=refugeeResolve||arrowsResolve||roadblockResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
+    (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
    const tracksEncounter=card=>encounterEffects1070.goblinRoadblockTravel({card,source:cmd.source})||
-    ['EN002','EN006','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+    ['EN002','EN006','EN008','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
    const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation,cmd.source||'Encounter'):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
-   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN017','EN019','EN022','EN023','EN027'].includes(card.id));
+   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN008','EN015','EN017','EN019','EN022','EN023','EN027'].includes(card.id));
    const suppressedFirstVisit=(op==='FIRST_VISIT'||op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit')&&encounterDeck33624.suppressesOrdinaryTravel(g,'First Visit');
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
@@ -16652,6 +16684,7 @@ wss.on('connection',ws=>{
     reject(Number(pending.severity)<5?"Saboteur's Cache does not place an Enemy at this Severity.":
      "Reload the latest rules to place the printed Saboteur's Cache Enemies.");return;
    }
+   if(refugeeResolve&&cmd.spawnedEnemies?.length){reject('Fleeing Refugees does not place an Enemy at this Severity.');return;}
    if(trapperSnareResolve&&cmd.spawnedEnemies?.length){reject("Trapper's Snare does not place an Enemy at this Severity.");return;}
    if(roadblockResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Goblin Roadblock Enemies.');return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}

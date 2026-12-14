@@ -81,7 +81,7 @@ test('EN008 refuses a stale donation after the party drops below 10 Gold',()=>{
  const result=E.resolve(g,p,{},env);
  assert.equal(result.game.gold,9);
  assert.deepEqual(result.game.encDiscard,[refugees]);
- for(const severity of [1,5,7])assert.equal(E.supports(pending(refugees,severity)),false);
+ for(const severity of [5,7])assert.equal(E.supports(pending(refugees,severity)),false);
 });
 test('EQ142 Oasis Echo recovery does not spend the exploring Hero’s Pilgrim Symbol',()=>{
  const oasis=card('EN096'),g=fixture(oasis);

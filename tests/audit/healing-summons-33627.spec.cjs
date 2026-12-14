@@ -825,7 +825,15 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
   const cycleOptions=before.hand.filter(c=>c.uid!=='healing-summon-card'),cycleIndex=cycleOptions.findIndex(c=>c.uid==='mira-cycle-card');
   if(id==='H010-002')expect(cycleIndex).toBeGreaterThanOrEqual(0);
   const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();if(d.message().startsWith('Repeating Shot: choose card to discard'))return d.accept(String(cycleIndex+1));return d.accept('1')});
-  const result=await play(actor);expect(result?.error).toBeFalsy();
+  let result;
+  if(id==='H010-002'){
+   await actor.locator('#runtimeHeroHand').getByRole('button',{name:/^Repeating Shot/}).click();
+   await actor.getByRole('dialog',{name:'Repeating Shot: choose an Enemy'})
+    .getByRole('button',{name:/Mira test primary/}).click();
+   await actor.getByRole('dialog',{name:'Repeating Shot: discard one card to draw one'})
+    .getByRole('button',{name:cycleOptions[cycleIndex].name,exact:true})
+    .nth(cycleOptions.slice(0,cycleIndex).filter(card=>card.name===cycleOptions[cycleIndex].name).length).click();
+  }else{result=await play(actor);expect(result?.error).toBeFalsy();}
   const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[48,50-base-3]:[50,50];
   for(const p of pages){
    await expect.poll(async()=>{const v=await miraResult(p);return {pending:v.pending,actions:v.actions,discard:v.discard,x:v.x,hp:[v.primaryHp,v.secondaryHp],adjacent:v.adjacentHp}}).toEqual({pending:false,actions:before.actions-before.cost,discard:1,x:id==='H010-015'?1:0,hp:expected,adjacent:50});
@@ -833,7 +841,14 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
    if(id==='H010-003')expect(v.primaryConditions).toContain('Shocked');
    if(id==='H010-005')expect(v.primaryConditions).toContain('Burning');
    if(id==='H010-008'){expect(v.primaryConditions).toContain('Burning');expect(v.secondaryConditions).not.toContain('Burning')}
-   if(id==='H010-002'){console.log('MIRA1069 '+JSON.stringify({mode,before,after:v,prompts:actorPrompts,result}));expect(v.cycle).toBe(true);expect(v.discardUids.filter(uid=>uid==='mira-cycle-card')).toHaveLength(1);expect(v.hand).toEqual([...before.hand.filter(c=>!['healing-summon-card','mira-cycle-card'].includes(c.uid)).map(c=>c.uid),before.next]);const prompt=actorPrompts.find(p=>p.message.startsWith('Repeating Shot: choose card to discard'));expect(prompt?.message.split('\n').slice(1)).toEqual(cycleOptions.map((c,i)=>String(i+1)+'. '+c.name))}
+   if(id==='H010-002'){
+    const hand=[...before.hand.filter(c=>!['healing-summon-card','mira-cycle-card'].includes(c.uid)).map(c=>c.uid),before.next];
+    await expect.poll(async()=>{
+     const {cycle,discardUids,hand:actualHand}=await miraResult(p);
+     return {cycle,discardUids,hand:actualHand};
+    }).toEqual({cycle:true,discardUids:['healing-summon-card','mira-cycle-card'],hand});
+    expect(actorPrompts).toEqual([]);
+   }
    expect(p.healSummonErrors).toEqual([]);
   }
   expect(otherPrompts).toEqual([]);
@@ -1664,6 +1679,12 @@ for(const [id,title,price,bonus] of [['H010-001','Precision Bolt',1,1],['H010-00
     };
    });
    await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
+   if(id==='H010-002'){
+    await actor.getByRole('dialog',{name:'Repeating Shot: choose an Enemy'})
+     .getByRole('button',{name:/Armored Ballista target/}).click();
+    await actor.getByRole('dialog',{name:'Repeating Shot: discard one card to draw one'})
+     .getByRole('button',{name:'Keep hand',exact:true}).click();
+   }
    const expected={hp:[40-baseAttack-bonus,...(cannon?[39]:[])],conditions:[['Barrier'],...(cannon?[[]]:[])],
     actions:before.actions-price,exhausted:{EQ058:true},pending:false,discards:1};
    await expect.poll(()=>miraBallistaBrowserState(peer)).toEqual(expected);
@@ -1716,4 +1737,109 @@ for(const lethal of [false,true])test(`EQ058 native Arc Cannon follows Bodyguard
    actions:before.actions-2,exhausted:{EQ058:true},pending:false,discards:1});
   expect(actor.healSummonErrors).toEqual([]);expect(peer.healSummonErrors).toEqual([]);
  }finally{await room.close()}
+});
+
+function prepareExactMiraAttack(shot,room=false){
+ const actor=runtimeHeroState('Mira'),full=buildHeroRuntimeDeck('Mira'),id=shot?'H010-002':'H010-020';
+ const held=full.filter(card=>card.id===id);if(held.length!==1)throw Error('Expected one printed physical '+id);
+ const cycle=full.find(card=>card.id==='H010-009');
+ actor.hand=shot?[...held,cycle]:held;
+ actor.deck=full.filter(card=>card.id!==id&&(!shot||card.uid!==cycle.uid));actor.discard=[];
+ if(!room){g.round=3;g.activeHero='Mira';actor.actions=shot?1:3;}
+ const location=g.tiles['0,0'];
+ const make=(id,name,hp,armor)=>({...encounterEnemy320(id),name,hp,max:hp,maxHp:hp,armor,conditions:[]});
+ if(shot){
+  location.edges={E:true};
+  for(const [x,id,name] of [[1,'L004','River Crossing'],[2,'L009','Rocky Pass'],[3,'L001','Forest Path'],[4,'L006','Goblin Lookout']]){
+   const tile=structuredClone(location);
+   Object.assign(tile,{id,name,revealed:true,visited:true,traits:[],edges:{W:true,E:x<4},enemies:[]});
+   g.tiles[x+',0']=tile;
+   g.pool=g.pool.filter(candidate=>candidate.id!==id);
+  }
+  g.tiles['3,0'].enemies=[make('E001','Three connections',18,1)];
+  g.tiles['4,0'].enemies=[make('E002','Four connections',18,1)];
+ }else{
+  location.enemies=[make('E001','Armored survivor',20,99),make('E002','Exposed survivor',20,0),make('E003','Defeated lookout',1,0)];
+  g.tiles['1,0'].enemies=[make('E004','Separate site',20,0)];
+  if(!room){
+   const id='authored-prior-deploy-turret';
+   g.heroCreatedPieces3294=[{id,type:'turret',name:'Turret',owner:'Mira',locationKey:'1,0',hp:3,maxHp:4,armor:1,data:{cardId:'H010-009'}}];
+   actor.turret={x:1,y:0,hp:3,maxHp:4,armor:1,damage:2,pieceId33628:id};
+  }
+ }
+ render();
+}
+function exactMiraAttackView(shot){
+ const actor=runtimeHeroState('Mira'),statuses=ascStatusRules33627;
+ const enemies=x=>(g.tiles[x+',0'].enemies||[]).filter(enemy=>enemy.hp>0)
+  .map(enemy=>[enemy.name,enemy.hp,statuses.has(enemy,'Burning')]).sort((a,b)=>a[0].localeCompare(b[0]));
+ return {actions:heroActionCount('Mira'),hand:actor.hand.map(card=>[card.id,card.uid]),
+  deck:actor.deck.map(card=>[card.id,card.uid]),discard:actor.discard.map(card=>[card.id,card.uid]),
+  attack:actor.miraAttack1069?.id??actor.grandInvention1068?.id??null,
+  offer:ascHealingSummonsRules33627.passiveChoices(g,'Mira')[0]?.id??null,
+  enemies:[enemies(shot?3:0),enemies(shot?4:1)],
+  turrets:(g.heroCreatedPieces3294||[]).filter(piece=>piece.type==='turret'&&piece.owner==='Mira').map(piece=>[piece.id,piece.locationKey,piece.hp])};
+}
+for(const hosted of [false,true])test('H010-002 actual Repeating Shot pays the three-connection Attack then '+(hosted?'cycles one physical card in room':'keeps hand solo'),async({browser,page},info)=>{
+ test.setTimeout(45000);
+ const room=hosted?await nativeRoom(browser,'Mira','H010-002',source=>(0,eval)('('+source+')')(true,true),prepareExactMiraAttack.toString()):null;
+ if(!room){await solo(page,'Mira','H010-002');await page.evaluate(source=>(0,eval)('('+source+')')(true),prepareExactMiraAttack.toString())}
+ const pages=room?.pages??[page],[owner,peer]=pages;
+ const view=client=>client.evaluate(exactMiraAttackView,true);
+ const chooser=owner.getByRole('dialog',{name:'Repeating Shot: choose an Enemy'});
+ const offerName='Repeating Shot: discard one card to draw one';
+ const offer=owner.getByRole('dialog',{name:offerName});
+ try{
+  const before=await view(owner),copy=before.hand.find(([id])=>id==='H010-002');
+  const base=await owner.evaluate(()=>extraAttack('Mira'));
+  expect(before.actions).toBe(hosted?3:1);expect(copy[1]).not.toBe('healing-summon-card');
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Repeating Shot/}).click();
+  await expect(chooser.getByRole('button',{name:/Four connections/})).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+  await chooser.getByRole('button',{name:/Three connections/}).click();
+  await expect(offer).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:offerName})).toHaveCount(0);
+  const held=await view(owner);
+  expect(held.offer).toBeTruthy();
+  const afterHit={...before,actions:before.actions-1,hand:before.hand.filter(card=>card[1]!==copy[1]),
+   discard:[...before.discard,copy],offer:held.offer,enemies:[[['Three connections',18-Math.max(1,base-1),false]],before.enemies[1]]};
+  for(const client of pages)await expect.poll(()=>view(client)).toEqual(afterHit);
+  const choice=hosted?held.hand.find(([id])=>id==='H010-009'):null;
+  const answer=offer.getByRole('button',{name:hosted?'Deploy Turret':'Keep hand',exact:true});
+  // Option order matches the held hand. The first Deploy Turret may have a same-named copy.
+  await (hosted?answer.first():answer).click();
+  const expected=hosted?{...held,offer:null,hand:[...held.hand.filter(card=>card[1]!==choice[1]),held.deck[0]],
+   deck:held.deck.slice(1),discard:[...held.discard,choice]}:{...held,offer:null};
+  for(const client of pages){await expect.poll(()=>view(client)).toEqual(expected);expect(client.healSummonErrors).toEqual([])}
+  if(peer){const saved=await summonRoomSave(peer);expect(saved.heroRuntimeStates.Mira.discard.map(card=>card.uid)).toEqual(expected.discard.map(card=>card[1]));}
+  await info.attach('mira-repeating-shot',{body:JSON.stringify({hosted,before,held,settled:expected}),contentType:'application/json'});
+ }finally{await room?.close()}
+});
+for(const hosted of [false,true])test('H010-020 actual Grand Invention pays three, resolves all local Attacks, and '+(hosted?'places one Turret in room':'keeps a distant Turret solo'),async({browser,page},info)=>{
+ test.setTimeout(45000);
+ const room=hosted?await nativeRoom(browser,'Mira','H010-020',source=>(0,eval)('('+source+')')(false,true),prepareExactMiraAttack.toString()):null;
+ if(!room){await solo(page,'Mira','H010-020');await page.evaluate(source=>(0,eval)('('+source+')')(false),prepareExactMiraAttack.toString())}
+ const pages=room?.pages??[page],[owner,peer]=pages;
+ const view=client=>client.evaluate(exactMiraAttackView,false);
+ try{
+  const before=await view(owner),copy=before.hand.find(([id])=>id==='H010-020');
+  const base=await owner.evaluate(()=>extraAttack('Mira'));
+  expect(before.actions).toBe(3);expect(copy[1]).not.toBe('healing-summon-card');
+  expect(before.turrets).toEqual(hosted?[]:[['authored-prior-deploy-turret','1,0',3]]);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Grand Invention/}).click();
+  for(const client of pages){
+   await expect.poll(async()=>{const after=await view(client);return {...after,turrets:after.turrets.map(piece=>piece.slice(1))}}).toEqual({
+    ...before,actions:0,hand:before.hand.filter(card=>card[1]!==copy[1]),discard:[...before.discard,copy],
+    enemies:[[['Armored survivor',20,true],['Exposed survivor',20-base-2,true]],before.enemies[1]],turrets:hosted?[['0,0',4]]:[['1,0',3]]});
+   expect(client.healSummonErrors).toEqual([]);
+  }
+  const after=await view(owner);
+  if(!hosted)expect(after.turrets).toEqual(before.turrets);
+  if(peer){
+   const saved=await summonRoomSave(peer);
+   expect(saved.heroRuntimeStates.Mira.discard.map(card=>card.uid)).toEqual(after.discard.map(card=>card[1]));
+   expect(saved.heroCreatedPieces3294.filter(piece=>piece.type==='turret').map(piece=>piece.id)).toEqual(after.turrets.map(piece=>piece[0]));
+  }
+  await info.attach('mira-grand-invention',{body:JSON.stringify({hosted,base,before,after}),contentType:'application/json'});
+ }finally{await room?.close()}
 });

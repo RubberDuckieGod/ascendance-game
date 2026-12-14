@@ -1455,6 +1455,41 @@ test('EQ031 Phalanx grants exactly one Armor to each living colocated member of 
  assert.equal(enemy.hp,C.get('E011').hp);
 });
 
+test('EQ049 Hunter’s Shot and Basic Attacks share the same Chain Shot and Static Charge ledgers',()=>{
+ const hero='Rowan',copyId='EQ049',tile='0,0';
+ const {g,enemy}=fixture('E001','Q003');
+ g.partyHeroes=[hero];g.activeHero=hero;g.equipped={[hero]:{Weapon:'EQ049'}};
+ g.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
+ enemy.hp=25;enemy.max=25;
+ const other={...structuredClone(enemy),roomEnemyId3301:'other'};
+ g.tiles[tile].enemies.push(other);
+ const start=token=>{
+  W.S.heroStart(g,hero,{token,baseActions:3});
+  W.heroStart(g,hero,{token});
+ };
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ049',damageType:'Piercing'};
+ const basic={...frame,equipmentCard1061:'BASIC',stormBowBasic1061:{copyId,attackId:'basic'}};
+ const shot={...frame,equipmentCard1061:'H005-001',equipmentCardUid1061:'held-hunters-shot',
+  stormBowHunterShot1061:{copyId,cardUid:'held-hunters-shot'}};
+ start('opening-shot-turn');
+ assert.equal(W.stormBowHunterShotReady1061(g,{...shot,equipmentCardUid1061:'wrong-copy'}),false);
+ const first=W.damageEnemy(g,enemy,3,{...shot,eventId:'opening-card'});
+ assert.equal(first.stormBowStaticCharge1061,undefined);
+ assert.equal(W.resolveArcLightning(g,tile,enemy,shot,first.damage,'other').damage,1);
+ const sameTurn=W.damageEnemy(g,enemy,3,{...basic,eventId:'same-turn-basic'});
+ assert.equal(sameTurn.stormBowStaticCharge1061,undefined);
+ assert.equal(W.resolveArcLightning(g,tile,enemy,basic,sameTurn.damage),null);
+ assert.equal(other.hp,24);
+ start('next-actual-turn');
+ const next=W.damageEnemy(g,enemy,3,{...basic,eventId:'next-turn-basic'});
+ assert.deepEqual(next.stormBowStaticCharge1061,{applied:true});
+ assert.equal(W.S.has(enemy,'Staggered'),true);
+ assert.equal(W.S.has(other,'Staggered'),false);
+ assert.equal(W.resolveArcLightning(g,tile,enemy,basic,next.damage,'other').damage,1);
+ assert.equal(W.resolveArcLightning(g,tile,enemy,shot,next.damage),null);
+ assert.equal(other.hp,23);
+});
+
 test('EQ049 Static Charge distinguishes a legal zero-damage hit, Chain Shot, and consecutive physical targets',()=>{
  const hero='Aldric',copyId='storm-bow-direct';
  const {g,enemy}=fixture('E011','Q003');

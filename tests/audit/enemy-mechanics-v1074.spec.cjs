@@ -107,7 +107,7 @@ function fixture(options={}){
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-  if(!['EQ011','EQ041','EQ058','EQ073','EQ019','EQ026','EQ033','EQ034','EQ090','EQ093'].includes(item))continue;
+  if(!['EQ011','EQ041','EQ058','EQ073','EQ019','EQ026','EQ033','EQ034','EQ049','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -15855,6 +15855,59 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(
+ `EN008 ${hosted?'hosted':'solo'} paid Road Search awards one source-matched Fleeing Refugees Loot copy`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const uid='native-fleeing-refugees',searchUid='native-road-arrows-in-bark',stock=['LT013','LT052','LT118','LT052'];
+ const severity=hosted?2:1;
+ const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},searchLocation:'L047',
+  searchCard:'SD062',searchCardUid:searchUid,encounterCard:'EN008',encounterFixedSeverity:severity,
+  encounterCopyUid:uid,lootStock:stock},hosted);
+ const [owner]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const qty=(hero,id)=>(g.inventory[hero]||[]).filter(item=>item.id===id).reduce((sum,item)=>sum+item.qty,0);
+  return {gold:g.gold,reputation:g.reputation,actions:heroActionCount('Aldric'),searches:g.tiles['0,0'].searchCount,
+   search:pSearch?.card?.id==='SD062'?{uid:pSearch.card.uid}:null,
+   encounter:pEnc?.card?.id==='EN008'?{uid:pEnc.card.uid,source:pEnc.source,severity:pEnc.severity??pEnc.roll}:null,
+   discard:g.encDiscard.map(card=>card.uid),stock:g.lootDeck,searchStock:g.searchDeck.map(card=>card.uid),
+   enemies:ascEnemyWorld1074.all(g).length,linen:[qty('Aldric','LT052'),qty('Lyra','LT052')]};
+ });
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({gold:37,actions:3,searches:0,discard:[],stock,linen:[0,0],searchStock:[searchUid]});
+  await owner.locator('#search').click();
+  await expect.poll(()=>state(owner)).toMatchObject({actions:2,search:{uid:searchUid}});
+  await owner.locator('#resolveSearch').click();
+  const handoff={actions:2,searches:1,search:null,encounter:{uid,source:'Search Card',severity},
+   stock,linen:[0,0],discard:[]};
+  await expect.poll(()=>state(owner)).toMatchObject(handoff);
+  await expect(owner.locator('#searchDraw')).toBeHidden();
+  let reopenedHandoff=null;
+  if(hosted){
+   await expect(room.pages[1].locator('#resolveEnc')).toBeHidden();
+   await reload(room);
+   await expect.poll(()=>state(owner)).toMatchObject(handoff);
+   await expect(owner.locator('#searchDraw')).toBeHidden();
+   reopenedHandoff=await state(owner);
+  }
+  await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
+  await owner.locator('#resolveEnc').click();
+  const recipient=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
+  await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
+  await recipient.getByRole('button',{name:'Lyra',exact:true}).click();
+  const after={gold:37,reputation:before.reputation,actions:2,searches:1,search:null,encounter:null,discard:[uid],
+   stock:['LT013','LT118','LT052'],searchStock:[searchUid],linen:[0,1],enemies:0};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(after);
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(after);
+  }
+  await info.attach('en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,before,handoff,reopenedHandoff,final:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EN006 hosted paid Broken Barricade takes exactly one Action from the next Hero turn',async({browser},info)=>{
  const searchUid='native-paid-broken-barricade',snareUid='native-physical-trappers-snare';
  const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
@@ -18348,6 +18401,96 @@ for(const multi of [false,true])test(`H005-013 Rowan Scout Ahead pays one physic
   expect(prompts).toEqual([]);
   await info.attach('rowan-scout-ahead-physical-reveal',{body:JSON.stringify({mode:multi?'hosted':'solo',before,pending,settled,beforeArmor,revealArmor,revealEffects:await armorEffects(owner),savedReveal,prompts}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Hunter’s Shot names its paid primary and a different Chain Shot Enemy`,async({browser},info)=>{
+ const hero='Rowan',cardId='H005-001',weapon='EQ049';
+ const primary='Hunters Shot Marked Raider',secondary='Hunters Shot Local Raider',distant='Hunters Shot Distant Raider';
+ const names=[primary,secondary,distant],outgoing=[],incoming=[];
+ const observeOwner=multi?page=>page.on('websocket',socket=>{
+  if(new URL(socket.url()).pathname!=='/ws')return;
+  const collect=(frame,destination,types)=>{
+   const payload=String(frame.payload);
+   if(!payload.startsWith('{'))return;
+   const packet=JSON.parse(payload);
+   if(types.includes(packet.type))destination.push(packet);
+  };
+  socket.on('framesent',frame=>collect(frame,outgoing,['COMBAT_COMMAND','TURN_COMMAND']));
+  socket.on('framereceived',frame=>collect(frame,incoming,['COMBAT_COMMAND_ACK']));
+ }):undefined;
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{[hero]:4},equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[cardId]},deckCards:{[hero]:['H005-007']},
+  enemies:names.map((name,index)=>({id:'E001',key:index===2?'2,0':'1,0',patch:{
+   name,hp:25,max:25,conditions:index===0?['Marked']:[],
+  }})),
+ },multi,observeOwner);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,names})=>{
+  const body=runtimeHeroState(hero),all=ascEnemyWorld1074.all(g,true);
+  const targets=names.map(name=>all.find(({en})=>en.name===name)?.en);
+  return {actions:body.actions,hand:body.hand.map(({uid})=>uid),deck:body.deck.map(({uid})=>uid),
+   discard:body.discard.map(({uid})=>uid),hp:targets.map(enemy=>enemy?.hp??0),
+   identities:targets.map(enemy=>enemy&&ascEnemyWorld1074.arcLightningTargetId(g,enemy)),
+   staggered:targets.map(enemy=>ascStatusRules33627.has(enemy,'Staggered')),
+   chain:g.enemyRules1074?.receipts?.stormBowChain1061?.[hero]?.turn??null,
+   static:g.enemyRules1074?.receipts?.stormBowStatic1061?.[hero]??null};
+ },{hero,names});
+ try{
+  const before=await read(owner),[uid]=before.hand,[drawn]=before.deck;
+  expect(before).toMatchObject({actions:4,hand:[expect.any(String)],deck:[expect.any(String)],discard:[],
+   hp:[25,25,25],chain:null,static:null,staggered:[false,false,false]});
+  const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/});
+  const chosen=owner.getByRole('dialog',{name:/Hunter.s Shot: choose an Enemy/});
+  await button.click();
+  await expect(chosen.getByRole('button',{name:primary,exact:true})).toBeVisible();
+  await chosen.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await read(owner)).toEqual(before);
+  const start={outgoing:outgoing.length,incoming:incoming.length};
+  await button.click();
+  await chosen.getByRole('button',{name:primary,exact:true}).click();
+  const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(1);
+  await expect(chain.getByRole('button',{name:secondary,exact:true})).toBeVisible();
+  const during=await read(owner);
+  expect(during.hp[0]).toBeLessThan(25);
+  expect(during.hp.slice(1)).toEqual([25,25]);
+  if(peer)expect(await read(peer)).toEqual(before);
+  await chain.getByRole('button',{name:secondary,exact:true}).click();
+  const expected={actions:3,hand:[drawn],deck:[],discard:[uid],hp:[during.hp[0],24,25],
+   chain:expect.any(String),static:{hits:[{copyId:weapon,enemyId:before.identities[0]}],previous:[]},staggered:[false,false,false]};
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  const paid=await read(owner);
+  let wire=[];
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(paid);
+   const receipts=()=>{
+    const sent=outgoing.slice(start.outgoing),received=incoming.slice(start.incoming);
+    return sent.filter(packet=>packet.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.stormBowHunterShot1061?.cardUid===uid)
+     .map(event=>({card:event.attack.stormBowHunterShot1061.cardUid,weapon:event.attack.stormBowHunterShot1061.copyId,
+      enemy:event.enemyId,secondary:event.attack.arcLightningTarget1061,
+      acks:received.filter(packet=>packet.data?.id===data.id).length,
+      separateActionSpends:sent.filter(packet=>packet.type==='TURN_COMMAND'&&Number(packet.data?.delta)<0).length})));
+   };
+   await expect.poll(receipts).toEqual([{card:uid,weapon,enemy:before.identities[0],secondary:before.identities[1],acks:1,separateActionSpends:0}]);
+   wire=receipts();
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(paid);
+  await owner.locator('#attack').click();
+  await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name:primary,exact:true}).click();
+  await expect.poll(async()=>{
+   const state=await read(owner);
+   return {actions:state.actions,damaged:state.hp[0]<paid.hp[0],other:state.hp.slice(1),chain:state.chain,staggered:state.staggered};
+  }).toEqual({actions:2,damaged:true,other:[24,25],chain:paid.chain,staggered:[false,false,false]});
+  await expect(chain).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(await read(owner));
+  await info.attach('eq049-hunters-shot-chain-native',{contentType:'application/json',
+   body:JSON.stringify({before,during,paid,after:await read(owner),wire},null,2)});
  }finally{await room.close()}
 });
 
