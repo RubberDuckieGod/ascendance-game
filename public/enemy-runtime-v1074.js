@@ -202,6 +202,7 @@ function arcaneMissileRoomPending1061(game=G()){
 }
 const heldAreaCards1061={'H014-004':'graveBurst1061','H014-007':'corpseExplosion1061','H005-008':'rainOfArrows1061','H005-004':'longbowVolley1061','H005-020':'arrowStorm1061','H011-006':'infernoOverload1061'};
 let heldAreaPlay1061=null,heldAreaPending1061=null,heldArea1061=null;
+const infernoAreaFrames1061=new WeakSet();
 function withCorpseExplosionArea1061(game,card,servant,resolve){
  return withHeldArea1061(game,card,servant.locationKey,resolve,{servantId:servant.id});
 }
@@ -215,14 +216,21 @@ function withHeldArea1061(game,card,locationKey,resolve,extra={}){
  heldArea1061={game,cardId:card.id,cardUid:card.uid,locationKey};
  try{return resolve()}finally{heldArea1061=prior}
 }
+function withInfernoArea1061(game,card,targets,resolve){
+ const prior=heldArea1061;
+ heldArea1061={game,cardId:card.id,cardUid:card.uid,targets:new Set(targets.map(({en})=>en))};
+ try{return resolve()}finally{heldArea1061=prior}
+}
+function holdingInferno1061(card){
+ return card?.id==='H011-006'&&heldAreaPlay1061?.game===G()&&heldAreaPlay1061.cardUid===card.uid&&!!heldAreaPlay1061.claim;
+}
 function holdingInfernoOverload1061(card){
- return card?.id==='H011-006'&&heldAreaPlay1061?.game===G()&&heldAreaPlay1061.cardUid===card.uid&&
-  typeof heldAreaPlay1061.claim?.overloadEnemyId==='string';
+ return holdingInferno1061(card)&&typeof heldAreaPlay1061.claim.overloadEnemyId==='string';
 }
 function playRoomInfernoOverload1061(hero,card,targets,overload,dispatch){
- if(hero!=='Malachar'||card?.id!=='H011-006'||!overload.en.roomEnemyId3301)return false;
+ if(hero!=='Malachar'||card?.id!=='H011-006'||overload&&(!overload.en.roomEnemyId3301||S.isConcealed(overload.en)))return false;
  return playRoomHeldArea1061(hero,card,()=>{
-  heldAreaPlay1061.claim={cardUid:card.uid,overloadEnemyId:overload.en.roomEnemyId3301,
+  heldAreaPlay1061.claim={cardUid:card.uid,overloadEnemyId:overload?.en.roomEnemyId3301??null,
    targets:targets.map(({en})=>en.roomEnemyId3301)};
   const result=dispatch();
   if(!result)delete heldAreaPlay1061.claim;
@@ -4867,7 +4875,8 @@ function captureBasicAttackEffects1061(resolve,followUp){
 }
 function redirect(en,frame,announce=true){
  if(!en||!handles(en)||!frame.isAttack)return en;
- if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061&&!frame.rainOfArrowsTarget1061&&!frame.longbowVolleyTarget1061&&!frame.arrowStormTarget1061){
+ if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061&&!frame.rainOfArrowsTarget1061&&
+    !frame.longbowVolleyTarget1061&&!frame.arrowStormTarget1061&&!infernoAreaFrames1061.has(frame)){
   if(announce)log(en.name+' is Hidden and cannot be targeted.');
   return null;
  }
@@ -5410,12 +5419,17 @@ function wrapAttack(name,identify){
    }
    if(name==='lyraAttackEnemy'&&info.source?.roomStrike&&paidLocalStrikeClaims1061[info.card?.id]&&selectedEnemy.roomEnemyId3301)
     frame.paidLyraLocalCard1061={cardId:info.card.id,cardUid:info.card.uid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
-   if(holdingInfernoOverload1061(info.card)){
-    frame.infernoTarget1061=selectedEnemy.roomEnemyId3301;
-    frame.equipmentCardUid1061=cardUid;
-    if(frame.infernoTarget1061===heldAreaPlay1061.claim.overloadEnemyId)frame.infernoOverload1061=true;
-   }
    const area=heldArea1061;
+   if(printedId==='H011-006'&&info.hero==='Malachar'&&area?.game===G()&&area.cardId===printedId&&area.cardUid===cardUid&&
+      area.targets?.has(selectedEnemy)){
+    infernoAreaFrames1061.add(frame);
+    if(heldAreaPlay1061?.game===G()&&heldAreaPlay1061.cardUid===cardUid&&heldAreaPlay1061.claim){
+     frame.infernoTarget1061=selectedEnemy.roomEnemyId3301;
+     frame.equipmentCardUid1061=cardUid;
+     if(holdingInfernoOverload1061(info.card)&&frame.infernoTarget1061===heldAreaPlay1061.claim.overloadEnemyId)
+      frame.infernoOverload1061=true;
+    }
+   }
    if(area?.game===G()&&area.cardId===printedId&&area.cardUid===cardUid&&W.find(G(),selectedEnemy)?.key===area.locationKey){
     if(['H005-004','H005-008','H005-020'].includes(printedId)&&info.hero==='Rowan'){
      const targetField=printedId==='H005-004'?'longbowVolleyTarget1061':printedId==='H005-008'?'rainOfArrowsTarget1061':'arrowStormTarget1061';
@@ -7546,7 +7560,7 @@ Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBa
   capture=>capture?.game===G()&&capture.hero===hero&&!!(capture.followUp.stormBowBasic1061||capture.followUp.stormBowCard1061)),
  finishNamedLightning1061,hasNamedLightningDefeat1061,withCorpseExplosionArea1061,withHeldArea1061,reserveHeldAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrostNova1061,
- playRoomInfernoOverload1061,holdingInfernoOverload1061});
+ playRoomInfernoOverload1061,holdingInferno1061,holdingInfernoOverload1061,withInfernoArea1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;
