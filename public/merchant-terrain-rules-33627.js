@@ -69,6 +69,9 @@ function access(g,h){
  return null;
 }
 function definition(id,kind='equipment'){return CATALOG[`${kind}:${id}`]||null}
+function equipmentRarityAvailable(g,rarity){
+ return rarity==='Common'||g.campaign?.downtime!==true||g.campaign.activeEvent!=='WE001';
+}
 const fullValueSales=new Set(['LT099','LT109','LT114']);
 function canSell(def,id=def?.id){return !!def&&id!=='LT113'&&!def.quest&&def.rarity!=='Artifact'&&value(def.value)>0}
 function salePrice(def,id=def?.id){
@@ -102,6 +105,8 @@ const encounterEffects=()=>typeof module==='object'&&module.exports?require('./e
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest||def.rewardOnly)return {error:'This item is not available from this merchant.'};
+ if(kind==='equipment'&&!equipmentRarityAvailable(g,def.rarity))
+  return {error:'Only Common Equipment can be purchased during Goblin Raids Downtime.'};
  if(kind==='equipment'&&id==='EQ015'&&!ordinaryMerchantEquipment(g,id))return {error:'The Steel Battle Axe is out of stock.'};
  if(kind==='equipment'&&encounterEffects()?.cacheEquipmentFinite(g,id)&&!ordinaryMerchantEquipment(g,id))
   return {error:'This Equipment has no available physical copy.'};
@@ -317,5 +322,5 @@ function completeGuardedOffer(g){
  return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,sharedWeakSupportsRubble,weakSupportsOwnsDifficulty,separateDifficultDeparture,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,regionalTerrainEncounter,terrainTravelWorldModifier,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,sharedWeakSupportsRubble,weakSupportsOwnsDifficulty,separateDifficultDeparture,terrainFree,reputation,offer,access,definition,equipmentRarityAvailable,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,regionalTerrainEncounter,terrainTravelWorldModifier,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
 });

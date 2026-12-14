@@ -6565,6 +6565,94 @@ test('CR200 spends exact earned Q005 and Q012 trophies in hosted High Forge and 
  }finally{await connected.close()}
 });
 
+
+function prepareWE001GoblinMovement({online=false}={}){
+  init('Q003',online?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls('local','WE001-GOBLIN-MOVE','Aldric');lobbyClose();
+  Object.assign(g.campaign,{instanceId32537:'native-we001-goblin-raider-move',activeEvent:'WE001',currentQuest:'Q003',downtime:false});
+  g.round=3;g.phase='Hero Phase';g.activeHero=g.turnHero='Aldric';g.actions=3;
+  g.tiles['0,0'].enemies=[];
+  const routeIds=['L001','L036','L003'];
+  function place(i,previous,route){
+   if(i===routeIds.length){
+    const destination=route.at(-1);
+    return graphDistance(0,0,destination.x,destination.y)===3&&!route.some(step=>isDifficult(g.tiles[step.at]))?route:null;
+   }
+   const id=routeIds[i],tile=g.pool.find(row=>row.id===id);
+   if(!tile)throw Error('Missing actual Q003 Location '+id);
+   for(const position of legal(tile,previous)){
+    const at=key(position.x,position.y);
+    g.tiles[at]={...tile,edges:position.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+    const result=place(i+1,position,[...route,{...position,at}]);
+    if(result)return result;
+    delete g.tiles[at];
+   }
+   return null;
+  }
+  const route=place(0,{x:0,y:0},[]);
+  if(!route)throw Error('Expected three legal Q003 connections out of Stonebrook.');
+  const from=route.at(-1).at,expected=route[0].at,enemy=encounterEnemy320('E001');
+  if(enemy.move!==1)throw Error('Expected the printed E001 Movement of 1.');
+  g.tiles[from].enemies.push(enemy);
+  g.pool=g.pool.filter(tile=>!routeIds.includes(tile.id));
+  if(online){
+   g.adventureStarted32723=true;
+   g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+    actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  }
+  render();
+  return {from,expected,baseMovement:enemy.move,hp:g.hp,round:g.round,route:route.map(step=>({at:step.at,id:g.tiles[step.at].id,difficult:isDifficult(g.tiles[step.at])}))};
+}
+
+test('WE001 solo Goblin Raider moves two Locations in its first actual Enemy activation',async({page},info)=>{
+ await open(page);
+ const prepared=await page.evaluate(prepareWE001GoblinMovement,{online:false});
+ await declineDeepheartVisit(page);
+ await expect(page.locator('#pass32521')).toBeEnabled();
+ await page.locator('#pass32521').click();
+ await page.waitForFunction(round=>g.round>round&&g.phase==='Hero Phase',prepared.round);
+ const settled=await page.evaluate(()=>{
+  const found=Object.entries(g.tiles).flatMap(([at,tile])=>(tile.enemies||[]).map(enemy=>({at,enemy})))
+   .find(({enemy})=>ascEnemyWorld1074.enemyId(enemy)==='E001');
+  return {from:found?.at,move:found?.enemy.move,moved:found?.enemy.movedThisActivation322,
+   round:g.round,hp:g.hp};
+ });
+ expect(settled).toMatchObject({from:prepared.expected,move:1,moved:2,round:prepared.round+1,hp:prepared.hp});
+ await info.attach('we001-goblin-raider-first-movement',{body:JSON.stringify({prepared,settled}),contentType:'application/json'});
+});
+
+function inspectHostedWE001GoblinMovement(game=g){
+ const route=Object.entries(game.tiles);
+ const mover=route.flatMap(([at,tile])=>(tile.enemies||[]).map(enemy=>({at,enemy})))
+  .find(({enemy})=>ascEnemyWorld1074.enemyId(enemy)==='E001');
+ return {at:mover?.at,expected:route.find(([,tile])=>tile.id==='L001')?.[0],
+  uid:mover?.enemy.roomEnemyId3301,move:mover?.enemy.move,moved:mover?.enemy.movedThisActivation322,
+  round:game.round,hp:{Aldric:game.hp,Lyra:game.lyra.hp}};
+}
+test('WE001 hosted Enemy-phase worker moves the named Goblin Raider two Locations and preserves the route result through rejoin',async({browser},info)=>{
+ test.setTimeout(55000);
+ const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareWE001GoblinMovement,prepareArgs:{online:true}});
+ const [host,peer]=connected.pages;
+ try{
+  const before=await host.evaluate(inspectHostedWE001GoblinMovement);
+  expect(before).toMatchObject({round:3,move:1});
+  expect(before.uid).toBeTruthy();
+  expect(before.at).not.toBe(before.expected);
+  await declineDeepheartVisit(host);
+  await host.locator('#pass32521').click();
+  await claimDeepheartTurn(peer,'Lyra');
+  await peer.locator('#pass32521').click();
+  const expected={...before,at:before.expected,moved:2,round:4};
+  await expect.poll(()=>peer.evaluate(inspectHostedWE001GoblinMovement),{timeout:20000}).toEqual(expected);
+  await expect.poll(()=>host.evaluate(inspectHostedWE001GoblinMovement)).toEqual(expected);
+  expect(await host.evaluate(inspectHostedWE001GoblinMovement,await canonical(host))).toEqual(expected);
+  await rejoinBeaconOrChains(peer,connected.code,'Q003');
+  await expect.poll(()=>peer.evaluate(inspectHostedWE001GoblinMovement)).toEqual(expected);
+  await info.attach('we001-goblin-raider-hosted-first-movement',{body:JSON.stringify({before,settled:expected,
+   restored:await peer.evaluate(inspectHostedWE001GoblinMovement)}),contentType:'application/json'});
+ }finally{await connected.close()}
+});
+
 function prepareBlackWaxSeal({online=false}={}){
  const party=online?['Aldric','Lyra']:['Aldric'];
  init('Q013',party);lobbyClose();
@@ -7165,6 +7253,90 @@ for(const weapon of ['EQ015','EQ022']){
   }finally{await connected.close()}
  });
 }
+
+
+function prepareWE001MerchantDowntime({traveling}){
+ init('Q002',['Aldric']);
+ lobbySetMultiplayerControls('local','WE001-DOWNTIME-MERCHANT','Aldric');lobbyClose();
+ const c=g.campaign;
+ const outcome={event:'WE001',quest:'Q002',outcome:'Retreated',day:2};
+ Object.assign(c,{instanceId32537:traveling?'we001-retained-en029':'we001-paid-stonebrook',
+  activeEvent:'WE001',currentQuest:'Q002',day:3,downtime:true,history:[
+   {event:'WE001',quest:'Q001',outcome:'Completed',day:1},outcome],lastQuestOutcome:outcome,
+  questStatus:{Q001:'Completed',Q002:'Available',Q003:'Available'},
+  afterQuestExplore32920:{active:false,quest:'Q002'},afterQuestExploreDismissed32920:{Q002:true}});
+ g.gold=200;g.reputation=0;g.tiles['0,0'].enemies=[];
+ g.equipmentDecks={Common:['EQ029'],Uncommon:['EQ004']};
+ if(traveling){
+  const caravan=g.pool.find(tile=>tile.id==='L047');
+  if(!caravan)throw Error('Expected the actual Q002 Merchant Caravan card.');
+  function place(tile,origin){
+   const next=tile&&legal(tile,origin)[0];
+   if(!next)return null;
+   g.tiles[key(next.x,next.y)]={...tile,edges:next.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
+   return {x:next.x,y:next.y};
+  }
+  let at=place(caravan,heroPos('Aldric'));
+  if(!at){
+   const road=place(g.pool.find(tile=>tile.id==='L001'),heroPos('Aldric'));
+   at=road&&place(caravan,road);
+  }
+  if(!at)throw Error('Expected the authored Caravan to connect to the revealed Q002 route.');
+  g.hero=at;
+  const card=g.encDeck.find(row=>row.id==='EN029');
+  if(!card)throw Error('Expected an authored Traveling Merchant card for the retained offer.');
+  const retained=ascMerchantTerrainRules33627.encounterOffer(g,{card,hero:'Aldric',origin:at,severity:3});
+  if(!retained?.opened)throw Error('Expected the canonical severity-three Traveling Merchant offer.');
+ }
+ render();
+}
+
+function inspectWE001MerchantDowntime(){
+ return {downtime:g.campaign.downtime,event:g.campaign.activeEvent,quest:g.campaign.currentQuest,gold:g.gold,
+  items:g.inventory.Aldric.map(item=>item.id),common:g.equipmentDecks.Common,uncommon:g.equipmentDecks.Uncommon,
+  offer:g.activeMerchant?.sourceCard??null,rarities:g.activeMerchant?.rarities??null};
+}
+
+async function openWE001DowntimeEquipment(page){
+ await page.locator('#questTransition').getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabMerchant').click();
+ await expect(page.locator('#merchantList')).toBeVisible();
+}
+
+test('WE001 solo Downtime hides retained Traveling Merchant Uncommon and sells one stocked Common at Stonebrook',async({page},info)=>{
+ await open(page);
+ const read=()=>page.evaluate(inspectWE001MerchantDowntime);
+ await page.evaluate(prepareWE001MerchantDowntime,{traveling:true});
+ const retained=await read();
+ expect(retained).toMatchObject({event:'WE001',quest:'Q002',downtime:true,gold:200,offer:'EN029',rarities:['Common','Uncommon']});
+ await openWE001DowntimeEquipment(page);
+ const list=page.locator('#merchantList'),search=page.locator('#merchantSearch3351');
+ await search.fill('Steel Longsword');
+ await expect(list.getByText('Steel Longsword',{exact:true})).toHaveCount(0);
+ const blocked=await page.evaluate(()=>merchantBuyEquipment('Aldric','EQ004'));
+ expect(blocked.error).toMatch(/Only Common Equipment/);
+ expect(await read()).toEqual(retained);
+ await search.fill('Iron Spear');
+ await expect(list.getByText('Iron Spear',{exact:true})).toBeVisible();
+
+ await page.evaluate(()=>closeInventory());
+ await page.evaluate(prepareWE001MerchantDowntime,{traveling:false});
+ const stonebrook=await read();
+ expect(stonebrook).toMatchObject({event:'WE001',downtime:true,gold:200,offer:null,common:['EQ029'],uncommon:['EQ004']});
+ await openWE001DowntimeEquipment(page);
+ await search.fill('Iron Spear');
+ const offer=list.locator('.invCard').filter({has:page.getByText('Iron Spear',{exact:true})});
+ await offer.getByRole('button',{name:'Buy 40',exact:true}).click();
+ expect(stonebrook.items).not.toContain('EQ029');
+ await expect.poll(read).toMatchObject({gold:160,items:[...stonebrook.items,'EQ029'],common:[],uncommon:['EQ004']});
+ const settled=await read();
+ const save=await page.evaluate(()=>buildSaveFile('WE001 stocked Stonebrook purchase'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(state=>{applyLoadedSave(state);lobbyClose()},save);
+ await expect.poll(read).toEqual(settled);
+ await info.attach('we001-downtime-common-equipment',{body:JSON.stringify({retained,blocked,stonebrook,settled,restored:await read()}),contentType:'application/json'});
+});
 
 function spiritCourtSetup(){
  g.round=10;g.phase='Hero Phase';

@@ -26,6 +26,34 @@ test('Stonebrook Downtime cannot price unstocked Equipment or sell above Common 
  g.equipmentDecks.Common=[];current.equipmentDecks=clone(g.equipmentDecks);next.equipmentDecks=clone(g.equipmentDecks);
  assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
 });
+
+test('WE001 between-Quest Traveling Merchant restricts higher Equipment rarity and preserves in-adventure stock',()=>{
+ const M=require('../public/merchant-terrain-rules-33627.js');
+ const {g,current,next}=setup();
+ Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001'});
+ g.tiles['1,0']={id:'L047',terrain:'Road',enemies:[]};
+ g.hero.x=1;
+ M.encounterOffer(g,{card:{id:'EN029',name:'Traveling Merchant'},severity:3,hero:'Aldric',origin:{x:1,y:0}});
+ assert.deepEqual(M.access(g,'Aldric').rarities,['Common','Uncommon']);
+ assert.equal(g.activeMerchant.sourceCard,'EN029');
+ const uncommon=M.definition('EQ004'),common=M.definition('EQ029');
+ next.inventory.Aldric=[equipment('EQ004')];next.gold=75;
+ assert.equal(R.buyPlan(g,'Aldric',uncommon),null);
+ assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
+ assert.match(M.quote(g,'Aldric','EQ004').error,/Only Common Equipment/);
+ assert.equal(R.buyPlan(g,'Aldric',common).price,40);
+ assert.equal(M.quote(g,'Aldric','EQ029').price,40);
+ next.inventory.Aldric=[equipment('EQ029')];next.gold=160;
+ assert.deepEqual(R.inspect(g,next,'Aldric',current),{kind:'purchase',item:'equipment:EQ029',price:40,marks:[],travelMark:null});
+ assert.deepEqual(g.equipmentDecks.Uncommon,['EQ004']);
+ assert.equal(g.gold,200);
+ g.campaign.downtime=false;g.phase='Hero Phase';
+ assert.equal(M.quote(g,'Aldric','EQ004').price,125);
+ g.campaign.downtime=true;g.campaign.activeEvent='WE002';
+ assert.equal(R.buyPlan(g,'Aldric',uncommon).price,125);
+ assert.equal(M.quote(g,'Aldric','EQ004').price,125);
+});
+
 test('Stonebrook stock excludes roster-owned Equipment without counting unused starter slots',()=>{
  const {g}=setup(),id='EQ143',definition=R.equipmentDefinition(id);
  g.equipped.Lucien={Weapon:'EQ133',Armor:'EQ138',Shield:null,Offhand:null,Accessory:[id]};

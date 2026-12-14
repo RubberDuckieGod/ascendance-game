@@ -84,3 +84,22 @@ test('Blink keeps the physical card on a blocked connection, prohibited Move or 
  assert.deepEqual(body,snapshot);
  assert.equal(Blink.offer(g,card.uid).staffEncounter,token);
 });
+
+test('H004-008 direct Blink spends the exact card but leaves a ranged Attack valid at a non-Arcane destination',()=>{
+ const Room=require('../server/blink-1061.js');
+ const {g,body,card,second,barrier,drawn,play}=setup('EQ069');
+ const enemy={...structuredClone(W.C.get('E034')),enemyId:'E034',
+  enemyUid1074:'real-thug',roomEnemyId3301:'real-thug',enemyState1074:{}};
+ Object.assign(g.campaign,{currentQuest:'Q013'});
+ g.tiles['0,0'].enemies=[enemy];
+ g.tiles['1,0']={id:'L053',name:'Waystone Crossing',revealed:true,edges:{W:1,E:1},enemies:[]};
+ g.tiles['2,0']={id:'L052',name:"King's Road",revealed:true,edges:{W:1,E:1,N:1},enemies:[]};
+ body.x=1;
+ const quote=Room.offer(g,{cardUid:card.uid,from:'1,0',enemyKey:'0,0',enemyId:enemy.roomEnemyId3301,
+  hitId:`${W.phaseToken(g)}:${enemy.enemyUid1074}:1/1`});
+ assert.equal(quote.cost,1);
+ const destination=quote.options.find(row=>row.tileKey==='2,0');
+ assert.deepEqual(destination,{tileKey:'2,0',moveCost:0,arcane:false,endsAttack:false});
+ assert.deepEqual(play(card,'2,0'),{cardUid:card.uid,from:'1,0',tileKey:'2,0',cost:1,moveCost:0,arcane:false});
+ assert.deepEqual([body.x,body.actions,body.hand,body.deck,body.discard],[2,1,[second,barrier],[drawn],[card]]);
+});

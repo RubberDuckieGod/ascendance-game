@@ -2866,6 +2866,9 @@ function merchantMaySell(hero){const shop=merchantAccess(hero);return shop.ok&&s
 function merchantPrice(a,e){let base=numericValue(e.value),price=reputationBuyPrice(base);if(a.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)return 0;if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)price=Math.max(0,price-g.activeMerchant.discount)}return price}
 function merchantBuyEquipment(hero,id){
  let a=merchantAccess(hero),e=equipmentById(id);if(!a.ok||!e||!a.rarities.includes(e.rarity))return;
+ if(window.ascMerchantTerrainRules33627?.equipmentRarityAvailable(g,e.rarity)===false){
+  const error='Only Common Equipment can be purchased during Goblin Raids Downtime.';log(error);return {error};
+ }
  let base=numericValue(e.value);if(!base)return;
  const settlementDowntime=campaignDowntimeActive()&&a.source==='Settlement Shop';
  const plan=settlementDowntime&&window.ascDowntimeResourceRules33622?.buyPlan(g,hero,e);
@@ -2914,6 +2917,7 @@ function renderMerchant(){
  const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=st.partyStock||['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);
  const settlementDowntime=campaignDowntimeActive()&&st.source==='Settlement Shop';
  let base=EQUIPMENT_CARDS.filter(e=>st.rarities.includes(e.rarity)&&numericValue(e.value)>0&&
+  merchantRules?.equipmentRarityAvailable(g,e.rarity)!==false&&
   (!finiteOffer||!merchantRules.quote(g,hero,e.id).error)&&
   (!settlementDowntime||window.ascDowntimeResourceRules33622?.buyPlan(g,hero,e)));merchantSyncControls3351(base);let f=window.merchantFilter3351||{};let q=String(f.q||'').trim().toLowerCase();
  let rows=base.filter(e=>{let price=merchantPrice(st,e);return(!q||merchantSearchBlob3351(e).includes(q))&&(f.type==='All'||e.type===f.type||e.slot===f.type)&&(f.rarity==='All'||e.rarity===f.rarity)&&(f.family==='All'||e.family===f.family)&&(!f.affordable||partyGold()>=price)});
@@ -6084,11 +6088,12 @@ async function endTurn(){
    log(`${en.name} spends its Action to Stand.`);continue;
   }
   if(statusStart33627.stunned){log(`${en.name} is Stunned and cannot activate.`);continue}
-  if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en))await ascEnemyRuntime1074.begin(en);else enemyStartActivation322(en,p);
+  if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en))await ascEnemyRuntime1074.begin(en);
+  else{window.ascEnemyWorld1074?.beginGoblinRaidsMovement(g,en);enemyStartActivation322(en,p);}
   if(q001GoblinAttacksVillager(en,p)){if(questResolutionEpoch3283!==roundEpoch3283)return;render();await new Promise(r=>setTimeout(r,150));if(questResolutionEpoch3283!==roundEpoch3283)return;continue}
   if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en)){await ascEnemyRuntime1074.activate(en,{started:true,statusAlreadyStarted:true});continue}
   let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(en,p.x,p.y);if(!target)continue;log(`${en.name} selects ${target.name} as its target.`);
-  let effectiveEnemyRange=en.range+q003EnemyRange(en),d=distance(p.x,p.y,target.x,target.y),m=Math.max(0,en.move-q003EnemyMovePenalty(en)-((en.locationMovePenaltyRound===g.round)?(en.locationMovePenalty||0):0)-(hasCond(en,'Slowed')?1:0));
+  let effectiveEnemyRange=en.range+q003EnemyRange(en),d=distance(p.x,p.y,target.x,target.y),m=Math.max(0,en.move+(window.ascEnemyWorld1074?.goblinRaidsMovement(g,en)||0)-q003EnemyMovePenalty(en)-((en.locationMovePenaltyRound===g.round)?(en.locationMovePenalty||0):0)-(hasCond(en,'Slowed')?1:0));
   if(enemyEngagedAt(p.x,p.y)&&d>effectiveEnemyRange){
     log(`${en.name} is Engaged at ${p.t.name} and cannot voluntarily leave to pursue ${target.name}.`);
     m=0;
