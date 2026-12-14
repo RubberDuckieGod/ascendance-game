@@ -167,3 +167,72 @@ for(const {label,cards,copies,sourceTags} of stockGroups){
   }
  });
 }
+
+test('LT069 solo paid Q014 Scholar’s Row Search supplies a stocked CR144 Scout’s Kit',async({page},info)=>{
+ const keys={site:'0,-1',ink:'LT069',kit:'LT027',materials:['LT052','LT047']};
+ await load(page);
+ const seeded=await page.evaluate(({site,ink,kit,materials})=>{
+  init('Q014',['Aldric']);
+  const hub=g.tiles['0,0'],district=g.pool.find(tile=>tile.id==='L068');
+  const cache=g.searchDeck.find(card=>card.id==='SD001');
+  if(hub?.id!=='L051'||!hub.edges.N||!district?.edges.S||!cache||!valid(cache,district))
+   throw Error('Expected the authored Q014 Valewatch, Scholar’s Row, and a legal Hidden Cache.');
+  if(g.lootDeck.filter(id=>id===ink).length!==2||g.lootDeck.filter(id=>id===kit).length!==2)
+   throw Error('Expected two physical Ink and Scout’s Kit cards in the fresh campaign.');
+  g.campaign.instanceId32537='q014-runic-ink-audit';
+  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))
+   throw Error('Expected a fresh Masterworks campaign.');
+  g.campaign.professionMastery3280={Artificing:2};
+  g.tiles[site]={...district,revealed:true,revealResolved:true,visited:true,searchCount:0,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile!==district);
+  g.hero={x:0,y:-1};g.actions=3;g.gold=40;g.searchDeck=[cache];
+  for(const id of materials){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('Missing supporting stock '+id);
+   g.lootDeck.splice(index,1);
+   addInventoryItem('Aldric',id,'loot',1);
+  }
+  const stock=g.lootDeck.filter(id=>id===ink||id===kit);
+  g.lootDiscard.push(...g.lootDeck.filter(id=>id!==ink&&id!==kit));
+  g.lootDeck=stock;
+  lobbySetMultiplayerControls('local','Q014-RUNIC-INK-CRAFT','Aldric');lobbyClose();render();
+  return {stock,hub:hub.id,site:district.id};
+ },keys);
+ const view=()=>page.evaluate(({site,ink,kit,materials})=>{
+  const ids=[ink,kit,...materials];
+  return {actions:g.actions,gold:g.gold,used:g.tiles[site]?.searchCount,stock:[...g.lootDeck],
+   inventory:g.inventory.Aldric.filter(item=>ids.includes(item.id)).map(({id,qty})=>[id,qty]),
+   discarded:g.lootDiscard.filter(id=>ids.includes(id)),outcome:g.campaign.lastQuestOutcome?.outcome||null};
+ },keys);
+ const before=await view();
+ expect(before).toMatchObject({actions:3,gold:40,used:0,inventory:[['LT052',1],['LT047',1]]});
+ await search(page);
+ const earned=await view();
+ expect(earned).toEqual({...before,actions:2,used:1,stock:before.stock.filter((_,i)=>i!==before.stock.indexOf('LT069')),
+  inventory:[...before.inventory,['LT069',1]]});
+ await page.locator('#campaignRetreatTop').click();
+ await page.getByRole('dialog',{name:'Retreat from Q014?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
+ await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR144');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:/CR144 — Scout.s Kit/});
+ for(const label of ['Tool: Camp Kit','15 Gold','Linen Cloth x1','Runic Ink x1','Flexible Reed x1'])
+  await expect(recipe).toContainText(label);
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ const resting=await view(),settled={...resting,gold:25,inventory:[['LT027',1]],
+  stock:resting.stock.filter((_,i)=>i!==resting.stock.indexOf('LT027')),
+  discarded:[...resting.discarded,'LT052','LT069','LT047']};
+ await craft.click();
+ await expect.poll(view).toEqual(settled);
+ await expect(craft).toBeDisabled();
+ const save=await page.evaluate(()=>buildSaveFile('Scholar’s Row Ink used to make a Scout’s Kit'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},save);
+ await expect.poll(view).toEqual(settled);
+ await info.attach('earned-runic-ink-stocked-scout-kit',{body:JSON.stringify({seeded,before,earned,resting,settled}),
+  contentType:'application/json'});
+});

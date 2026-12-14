@@ -15950,6 +15950,8 @@ for(const hosted of [false,true])test(
    const target=owner.getByRole('dialog',{name:'Choose attack target',exact:true});
    if(roster.length-index>1||await target.isVisible())
     await target.getByRole('button',{name:kind==='E011'?/^Goblin Saboteur\b/:/^Goblin Trapper\b/}).click();
+   const strike=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+   await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
    const remaining=roster.slice(index+1);
    const expected={...during,enemies:remaining,discard:remaining.length?[]:[uid],held:{...opened.held,
     uid:remaining.length?uid:null,stage:remaining.length?'combat':'resolved',defeated:opened.held.ids.slice(0,index+1)}};
