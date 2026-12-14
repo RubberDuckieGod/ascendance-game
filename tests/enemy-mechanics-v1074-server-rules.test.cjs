@@ -28828,3 +28828,68 @@ for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassi
    }
   }
  });
+
+for(const attack of [false,true])test(`H011-015 a paid Volatile Magic stays armed through rejoin and ${attack?'settles one authenticated Attack and recoil':'expires unused at Pass'}`,async()=>{
+ const hero='Malachar',card={id:'H011-015',uid:'paid-volatile-magic',name:'Volatile Magic',speed:'Action',category:'Support',cost:1};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.inventory[hero]=[];g.equipped[hero]={Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:3,x:0,y:0,conditions:[],hand:[card],deck:[],discard:[]}};
+ }});
+ const read=async client=>(await client.canonical()).data;
+ const view=game=>{
+  const body=S.body(game,hero);
+  return {health:body.hp,actions:body.actions,bonus:body.nextAttackBonus,volatile:body.volatileMagic1061,
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)};
+ };
+ const before=view((await read(a)).game);
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ await resources(a,after=>{
+  const zones=after.cards[hero];
+  zones.discard.push(zones.hand.splice(zones.hand.findIndex(row=>row.uid===card.uid),1)[0]);
+ });
+ const armed=view((await read(b)).game);
+ assert.deepEqual(armed,{health:7,actions:before.actions-1,bonus:3,
+  volatile:{turn:S.activationToken((await read(b)).game,hero),bonus:3},hand:[],discard:[card.uid]});
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');
+ a.ws.terminate();
+ await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const stale=await read(resumed);
+ assert.deepEqual(view(stale.game),armed);
+ if(attack){
+  const paid=await resumed.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const ready=(await read(resumed)).game;
+  const amount=2+S.body(ready,hero).nextAttackBonus;
+  const packet=damagePacket(ready,amount,{attackerId:hero});
+  const combat=await resumed.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+  const hit=(await read(resumed)).game;
+  assert.equal(one(ready).hp-one(hit).hp,amount);
+  assert.equal(view(hit).health,7);
+  assert.equal(view(hit).bonus,0);
+  assert.equal(view(hit).volatile,undefined);
+  assert.ok(hit.reinforcedVolatile1061.attackId);
+  const recoil={id:'volatile-attack-recoil',reinforcedVolatile1061:false,changes:[{hero,hpDelta:-1}]};
+  for(let attempt=1;attempt<=2;attempt++){
+   const reply=await resumed.rpc('HERO_COMMAND','',recoil);
+   assert.equal(reply.type,'HERO_COMMAND_ACK',reply.data.reason);
+   assert.equal(view((await read(b)).game).health,6);
+  }
+  assert.equal((await read(b)).game.reinforcedVolatile1061,undefined);
+  return;
+ }
+ const passed=await resumed.rpc('TURN_COMMAND','PASS');
+ assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+ const expired=view((await read(b)).game);
+ assert.deepEqual(expired,{...armed,bonus:0,volatile:undefined});
+ const save=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8'));
+ assert.deepEqual(view(save.state.game),expired);
+ await patch(b,stale);
+ assert.deepEqual(view((await read(b)).game),expired);
+});

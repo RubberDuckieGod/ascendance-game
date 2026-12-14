@@ -5571,7 +5571,7 @@ function attack(){
   if(dead||secondaryDefeated)q001AfterEnemyDefeat();
   const equipment=globalThis.equipmentBasicAttackAfter33612?.(hero,en,dead,q);
   const finishBasic=()=>{
-   globalThis.heroCardBasicAttackAfter33611?.(hero,en,dead,q);
+   globalThis.heroCardBasicAttackAfter33611?.(hero,en,dead,q,hc);
    if(hero==='Kael'&&!globalThis.ascRoomTurn33618?.online())globalThis.ascKaelPerfectSequence1061?.recordLocal(g,hero,'Attack');
    checkQ003Objective();render();mpScheduleState();
   };
@@ -11035,6 +11035,7 @@ if(typeof addHeroCondition==='function'){
  function atk(h,c,q,b=0,ignore=0,overload=null){
   if(!q)return {dead:false,damage:0};
   const x=st(h),before=q.en.hp;
+  const volatileMagic=globalThis.ascStatusRules33627.takeVolatileMagic1061(g,h);
   b+=bonusState(h,c,q);
   if(h==='Malachar'&&Number(c.cost)>=2&&x.overloadRound!==g.round&&
      (overload??confirm(`Arcane Overload: give ${c.name} +2 Attack, then Malachar suffers 1 damage?`))){
@@ -11042,7 +11043,7 @@ if(typeof addHeroCondition==='function'){
   }
   const dead=runtimeHeroAttackEnemy(h,c,q,b,ignore),damage=Math.max(0,before-q.en.hp);
   if(h==='Malachar'&&x.overloaded){x.overloaded=false;ownEffectDamage(h,1,'Arcane Overload')}
-  if(x.volatileAfter){x.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}
+  if(volatileMagic)ownEffectDamage(h,1,'Volatile Magic');
   if(h==='Lucien'&&x.openingDraw){if(x.movedTurn)drawCardsForHero(h,1);x.openingDraw=false}
   return {dead,damage};
  }
@@ -11205,7 +11206,7 @@ if(typeof addHeroCondition==='function'){
      return true;
    }
    switch(id){
-    case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':ownEffectDamage(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;
+    case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':ownEffectDamage(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-015':return globalThis.ascStatusRules33627.armVolatileMagic1061(g,h);case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;
     case'H011-019':
      drawCardsForHero(h,2);
      discardOneHeroRuntime(h,c);
@@ -11278,7 +11279,7 @@ if(typeof addHeroCondition==='function'){
  // Asha Spirit Guide: first local Status application each Round permits draw 1, discard 1.
  const addES329=addEnemyStatus;addEnemyStatus=function(en,n){let r=addES329(en,n);if(isPartyHero('Asha')&&!heroDefeated('Asha')){let a=st('Asha'),ep=findE(en),ap=heroPos('Asha');if(a&&ep&&ep.x===ap.x&&ep.y===ap.y&&a.spiritGuideRound!==g.round){a.spiritGuideRound=g.round;let who=chooseHeroSame('Asha','Spirit Guide: choose a Hero to draw 1, then discard 1');if(who){drawCardsForHero(who,1);discardOne(who)}}}return r};
  // Reset turn-scoped effects as each round begins.
- const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
+ const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){globalThis.ascStatusRules33627.expireVolatileMagic1061(g,'Malachar');for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
  window.ascendance3290=()=>({version:V,coverage:{newHeroCardIds:ids.length,registered:ids.length},tokens:g?.asc329||null,party:[...(g?.partyHeroes||[])]});
  log('3.29.1 HERO MECHANICS: H011–H016 action/reaction mechanics layer loaded.');
 })();

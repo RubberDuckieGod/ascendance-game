@@ -11527,6 +11527,42 @@ for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`H011-015 ${multi?'hosted':'solo'} native Volatile Magic expires unused after the paid turn`,async({browser},info)=>{
+ const hero='Malachar';
+ const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],actor:hero,quest:'Q003',
+  heroes:{Malachar:{hp:7,key:'0,0'},Lyra:{key:'2,0'}},turnActions:{Malachar:3},
+  equipped:{Malachar:{Armor:null,Accessory:[]}},cards:{Malachar:['H011-015']},
+  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40,move:0,armor:0}}]},multi);
+ const [owner]=room.pages;
+ const snapshot=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Malachar');
+  return {round:g.round,actions:heroActionCount('Malachar'),health:heroCurrentHp('Malachar'),
+   enemyHealth:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
+   bonus:Number(body.nextAttackBonus||0),volatile:body.volatileMagic1061?.bonus??0,
+   discard:body.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   hand:body.hand.filter(card=>card.id==='H011-015').map(card=>card.uid)};
+ });
+ try{
+  const open=await snapshot(owner),[uid]=open.hand;
+  expect(uid).toEqual(expect.any(String));
+  const paid={...open,actions:open.actions-1,bonus:3,volatile:3,hand:[],discard:[uid]};
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  await expect.poll(()=>snapshot(owner)).toEqual(paid);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>snapshot(owner)).toEqual(paid);
+  await finishRound(room);
+  await claim(room,hero);
+  await expect.poll(()=>snapshot(owner)).toMatchObject({round:open.round+1,bonus:0,volatile:0,discard:[uid]});
+  const expired=await snapshot(owner),damage=await owner.evaluate(()=>Math.max(1,activeAttackValue()));
+  expect(expired.health).toBeGreaterThan(0);
+  expect(expired.enemyHealth).toBeGreaterThan(damage);
+  await owner.locator('#attack').click();
+  const struck={...expired,actions:expired.actions-1,enemyHealth:expired.enemyHealth-damage};
+  await expect.poll(()=>snapshot(owner)).toEqual(struck);
+  await info.attach('volatile-magic-unused-turn',{body:JSON.stringify({multi,open,paid,expired,struck}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EQ140 native solo Meteor reduces only Malachar’s own loss and saves the Heat Sink use',async({browser})=>{
  const room=await setup(browser,{
   party:['Malachar','Lyra'],actor:'Malachar',turnActions:{Malachar:3,Lyra:3},

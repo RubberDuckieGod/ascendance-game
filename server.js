@@ -1244,6 +1244,7 @@ function stageExtraTurn33621(g,t,hero,source,key){
  const extra=extraTurnState33621(g);
  extra.used[key]=true;extra.active[hero]=source;t.started[hero]=false;t.passed[hero]=false;
  const st=heroState3300(g,hero);
+ statusRules33627.expireVolatileMagic1061(g,hero);
  if(st)for(const flag of ['turnAttackBonus','nextAttackBonus','connectedAttackThisTurn','movedTurn'])st[flag]=0;
 }
 function beginExtraTurn33621(r,hero,source,{earnedKey,reaction,side}={}){
@@ -9558,6 +9559,7 @@ function condKey3303(v){try{return typeof v==='string'?v:JSON.stringify(v)}catch
 function mergeCanonicalHeroes3303(r,incoming){
  if(!incoming?.game||!r?.latestState?.game)return incoming;
  const canonical=r.latestState.game;
+ statusRules33627.preserveVolatileMagic1061(canonical,incoming.game);
  for(const h of party3300(canonical)){
    const s=heroSnapshot3303(canonical,h);if(!s)continue;
    heroHpWrite3303(incoming.game,h,s.hp);heroPosWrite3303(incoming.game,h,s.x,s.y);
@@ -15827,6 +15829,7 @@ wss.on('connection',ws=>{
     result.changed=true;
    }
    if(enemyProof1074.resolvedVolatileAttack1061&&!g.reinforcedVolatile1061.attackId){
+    statusRules33627.expireVolatileMagic1061(g,hero);
     g.reinforcedVolatile1061.attackId=id;
     result.changed=true;
    }
@@ -16283,7 +16286,10 @@ wss.on('connection',ws=>{
     statusRules33627.damageArmor1061(g,hero,1);
     if(overloadCard)delete g.reinforcedOverloadAttack1061;
    }
-   if(armedVolatile)g.reinforcedVolatile1061={activation:enemyGrantActivation1074(g,hero),cardUid:armedVolatile.uid};
+   if(armedVolatile){
+    statusRules33627.armVolatileMagic1061(g,hero);
+    g.reinforcedVolatile1061={activation:enemyGrantActivation1074(g,hero),cardUid:armedVolatile.uid};
+   }
    const settledWandPayment=!!paid&&!!wandClaim?.cardUid;
    if(settledWandPayment)delete spend.wandSpellPaid1061[wandClaim.cardUid];
    if(timeStopCard){delete g.runicTimeStopOffer1061;runicTimeStopLog1061(g,`Time Stop: ${timeStopCard.name} was played without spending an Action.`);r.revision++}

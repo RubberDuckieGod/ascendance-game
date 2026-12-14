@@ -302,7 +302,13 @@ async function playTacticalUpgrade(h,c){
  }finally{clearInterval(watch);tacticalUpgradeChoice=null;}
 }
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
-function attack(h,c,q,bonus=0,ignore=0){if(!q?.en||q.en.hp<=0)return{dead:false,damage:0};let before=q.en.hp,dead=!!globalThis.runtimeHeroAttackEnemy?.(h,c,q,bonus,ignore);return{dead,damage:Math.max(0,before-q.en.hp)}}
+function attack(h,c,q,bonus=0,ignore=0){
+ if(!q?.en||q.en.hp<=0)return{dead:false,damage:0};
+ const volatileMagic=globalThis.ascStatusRules33627?.takeVolatileMagic1061(G(),h);
+ const before=q.en.hp,dead=!!globalThis.runtimeHeroAttackEnemy?.(h,c,q,bonus,ignore);
+ if(volatileMagic)ownEffectDamage(h,1,'Volatile Magic');
+ return{dead,damage:Math.max(0,before-q.en.hp)};
+}
 function pieceMap(type){let gg=G();gg.asc329=gg.asc329||{};gg.asc329[type]=gg.asc329[type]||{};return gg.asc329[type]}
 function pieceTotal(type){return Object.values(pieceMap(type)).reduce((a,b)=>a+Number(b||0),0)}
 function boneMax(){return Number(globalThis.ascHeroRuntime3362?.boneMax?.()||1)}
@@ -426,6 +432,7 @@ function install(){
   return selected===undefined?choose(options,'Crane Stance: choose Enemy in your Location or a connected Location'):selected;
  };
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
+  const volatileMagic=globalThis.ascStatusRules33627?.takeVolatileMagic1061(G(),h);
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
   bonus+=marked+beast+Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);
   if(h==='Garruk'){bonus+=Number(s.turnAttackBonus)===1?0:Number(s.turnAttackBonus||0);if(Number(s.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))bonus+=3;if(s.challengeTarget===en&&s.challengeBonus){bonus+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}}
@@ -433,10 +440,10 @@ function install(){
   if(h==='Veyra'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
   if(h==='Lucien'){if(s.tauntTarget===en){bonus+=Number(s.tauntBonus||0);s.tauntTarget=null;s.tauntBonus=0}if(s.duelTarget===en)bonus+=2}
   let m=globalThis.ascHeroRuntime3362?.attackMods?.(h,en,{id:'BASIC',name:'Basic Attack'});if(m){bonus+=Number(m.bonus||0);ignore=Math.max(ignore,Number(m.ignore||0))}
-  return{bonus,ignore};
+  return{bonus,ignore,volatileMagic};
  };
- globalThis.heroCardBasicAttackAfter33611=function(h,en,dead,q){let s=st(h);if(!s)return;
-  if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}
+ globalThis.heroCardBasicAttackAfter33611=function(h,en,dead,q,{volatileMagic}={}){let s=st(h);if(!s)return;
+  if(h==='Malachar'&&volatileMagic)ownEffectDamage(h,1,'Volatile Magic');
   if(h==='Lucien'&&s.openingDraw){if(s.movedTurn)globalThis.drawCardsForHero?.(h,1);s.openingDraw=false}
   if(h==='Kael'&&s.connectedAttackThisTurn)s.connectedAttackThisTurn=false;
   globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'},q);
