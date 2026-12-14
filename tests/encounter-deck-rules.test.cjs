@@ -108,6 +108,34 @@ test('EN065 repair refreshes saved Bound Spirit text without changing card custo
   }
  }
 });
+test('EN008 refreshes exact legacy wording and preserves each saved card and encounter phase',()=>{
+ const g=game('Q007');
+ const approved=rules.catalog(g).find(card=>card.id==='EN008');
+ assert.equal(approved.c,'Choose whether to accept the escort. If accepted, defeat all listed Enemies (1 E001 + 1 E004) to gain +1 Reputation.');
+ assert.equal(approved.d,'Choose whether to accept the escort. If accepted, defeat all listed Enemies (1 E006 + 2 E001) to gain +2 Reputation.');
+ assert.equal(approved.failure,'Severity 5–6 and 7+: Retreating before the escort is complete after accepting it costs the party 1 Reputation once per Encounter. Declining the escort has no penalty.');
+ const legacy={
+  ...approved,a:'Gain 1 Item',
+  c:'Escort them through 1 E001 + 1 E004 to gain +1 Reputation',
+  d:'Escort them through 1 E006 + 2 E001 to gain +2 Reputation',
+  failure:'If the Heroes accept the escort and fail to complete it, lose 1 Reputation.',
+ };
+ g.encDeck=[{...legacy,uid:'deck-card'}];
+ g.encDiscard=[{...legacy,uid:'discard-card',c:'Custom encounter wording'}];
+ g.activeEncounter320={...legacy,uid:'active-card',phase:'combat'};
+ const p5={kind:'encounter',card:{...legacy,uid:'lower-card'},severity:5,text:legacy.c,phase:'choose'};
+ const p7={kind:'encounter',card:{...legacy,uid:'upper-card'},severity:7,text:legacy.d,phase:'choose'};
+ const options={pendingByHero:{Rowan:p5},localPending:p7};
+ assert.equal(rules.repair(g,options).changed,true);
+ assert.deepEqual(g.encDeck,[{...approved,uid:'deck-card'}]);
+ assert.deepEqual(g.encDiscard,[{...approved,uid:'discard-card',c:'Custom encounter wording'}]);
+ assert.deepEqual(g.activeEncounter320,{...approved,uid:'active-card',phase:'combat'});
+ assert.deepEqual(p5,{kind:'encounter',card:{...approved,uid:'lower-card'},severity:5,text:approved.c,phase:'choose'});
+ assert.deepEqual(p7,{kind:'encounter',card:{...approved,uid:'upper-card'},severity:7,text:approved.d,phase:'choose'});
+ assert.equal(g.actions,2);
+ assert.equal(g.gold,47);
+ assert.equal(rules.repair(g,options).changed,false);
+});
 test('A clean legitimately exhausted deck remains empty',()=>{
  const g=game('Q001');assert.equal(rules.repair(g).changed,false);assert.deepEqual(g.encDeck,[]);assert.deepEqual(g.encDiscard,[]);
 });
