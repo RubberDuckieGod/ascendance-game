@@ -1906,6 +1906,8 @@ const paidLocalStrikes1061={
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
  'H002-016':{hero:'Lyra',name:'Hit and Run',claim:'hitAndRunCard1061'},
  'H002-020':{hero:'Lyra',name:'Death from the Shadows',claim:'deathFromShadowsCard1061',cost:2},
+ 'H008-002':{hero:'Cassian',name:'Rapier Flourish',claim:'attackMoveCard1061',attackMove:true},
+ 'H015-006':{hero:'Lucien',name:'Passing Strike',claim:'attackMoveCard1061',attackMove:true},
  ...heroAttackValue1074.paidRecurveBowCards1061,
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
@@ -1957,7 +1959,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const stormBowCard=enemyWorld1074.stormBowCardProof1061(attack);
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
- const cost=card?.cost??1,followUp=card&&healingSummons33627.lyraStrikeFollowUp1061(cardId);
+ const cost=card?.cost??1,followUp=card&&(healingSummons33627.lyraStrikeFollowUp1061(cardId)||card.attackMove);
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
  const location=card?.recurveBow?'a revealed Location within three connections':card?.connected?'a connected revealed Location':'your Location';
  const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in ${location}.`};
@@ -1967,12 +1969,12 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     typeof uid!=='string'||!uid||uid.length>200||attack.attackerId!==hero||
     localStrikeClaims1061.some(key=>key!==card.claim&&attack[key]!==undefined)||
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
-    typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
+    typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<(card.attackMove?0:1))return refuse;
  const held=heroCardZones3310(g,hero).hand.find(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost);
  if(!held||stormBowCard!==undefined&&(!enemyWorld1074.stormBowCardReady1061(g,attack)||
     !isDeepStrictEqual(stormBowCard,{copyId:enemyWorld1074.stormBowBasicCopy1061(g,hero),cardUid:uid})))return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
- const lyra=hero==='Lyra',chosen=lyra||card.recurveBow?map.get(claim.selectedEnemyId):target;
+ const lyra=hero==='Lyra',chosen=lyra||card.recurveBow||card.attackMove?map.get(claim.selectedEnemyId):target;
  if(!target||!chosen||!card.connected&&!card.recurveBow&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     chosen.tile.revealed===false||chosen.tile.unrevealed||chosen.tile.faceDown||
     !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy)||
@@ -1987,7 +1989,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
    recurveBow={weaponId:equipped.weaponId,instanceId:equipped.instanceId};
   }
  }
- if(lyra||card.recurveBow){
+ if(lyra||card.recurveBow||card.attackMove){
   const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
   const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
   const unit=statusRules33627.body(g,hero);
@@ -2002,7 +2004,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  if(status&&Array.isArray(command.changes)&&command.changes.some(row=>
     Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
- return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
+ return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,attackMove:card.attackMove,
   ...(recurveBow?{recurveBow}:{}),...(stormBowCard?{stormBowCard}:{}),
   ...(cardId==='H005-001'&&statusRules33627.has(chosen.enemy,'Marked')?{huntersShotDraw:true}:{}),
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
@@ -15579,7 +15581,7 @@ wss.on('connection',ws=>{
     if(!localStrike.lungingRubble?.moveOnly)recordEnemyActionSpend1074(combatInput,hero,
      localStrike.lungingRubble?1:localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
-    if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
+    if(localStrike.lyra||localStrike.attackMove)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
     if(localStrike.followUp||localStrike.recurveBow||localStrike.stormBowCard||localStrike.cardId==='H002-006'||
        localStrike.lungingRubble&&!localStrike.lungingRubble.moveOnly)
      statusRules33627.breakConcealment(unit);
@@ -15657,6 +15659,14 @@ wss.on('connection',ws=>{
       {actor:hero,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
+    if(localStrike.attackMove){
+     const unit=statusRules33627.body(settled,hero);
+     if(hero==='Lucien'){
+      unit.nextAttackBonus=0;
+      if(unit.openingDraw){if(unit.movedTurn)drawHeroStartCards33621(settled,hero,1);unit.openingDraw=false;}
+     }
+     healingSummons33627.offerAttackMoveCard1061(settled,hero,localStrike.cardId,localStrike.cardUid,localStrike.eventId);
+    }
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
     if(enemy&&localStrike.wasExposed&&(glaiveBackstab||['H002-006','H002-020'].includes(localStrike.cardId)||
        ['H002-002','H002-003','H002-005'].includes(twinfangLyraCard?.cardId))){

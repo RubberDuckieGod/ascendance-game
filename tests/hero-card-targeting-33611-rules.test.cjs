@@ -239,7 +239,8 @@ function finaleGame({tiles,links,answers=[],beforeChoice}){
  context.window=context;
  const filename=path.join(__dirname,'../public/healing-summons-runtime-33627.js');
  vm.runInContext(fs.readFileSync(filename,'utf8'),context,{filename});
- return {card,body,g,choices,attacks,commands,
+ return {card,body,g,choices,attacks,commands,render:()=>context.render(),
+  controlAs:hero=>{context.controlledHero=()=>hero},
   play:(physical=card)=>context.playExtraCard(physical),
   control:predicate=>find(layout,predicate)};
 }
@@ -346,4 +347,28 @@ test('EQ011 Heavy Swing checks the weapon and exact attack-linked Move',()=>{
  g.equipped.Lucien.Weapon='EQ003';
  assert.equal(quote('H001-002'),null);
  assert.equal(quote('H015-002'),null);
+});
+
+
+test('Passing Strike automatically opens the current owner’s named Move once after the paid Attack',async()=>{
+ const p=finaleGame({tiles:{'0,0':makeTile('Origin',0),'1,0':makeTile('East road',0)},
+  links:{'0,0':['1,0'],'1,0':['0,0']},answers:['East road']});
+ const played={id:'H015-006',uid:'passing-strike-already-paid',name:'Passing Strike',cost:1};
+ p.body.actions=0;
+ p.body.hand=[];
+ p.body.discard=[played];
+ p.g.equipped={Lucien:{Weapon:'EQ003'}};
+ const offer=finaleRules.offerAttackMoveCard1061(p.g,'Lucien',played.id,played.uid,'paid-attack-1');
+ assert.ok(offer);
+ p.controlAs('Aldric');p.render();
+ await new Promise(setImmediate);
+ assert.deepEqual(p.choices,[]);
+ assert.equal(finaleRules.passiveChoices(p.g,'Lucien')[0].id,offer.id);
+ p.controlAs('Lucien');p.render();p.render();
+ await new Promise(setImmediate);
+ assert.deepEqual(p.choices,['Passing Strike: choose a connected revealed Location']);
+ assert.deepEqual(p.commands,[{op:'RESOLVE_HEAL_PASSIVE',choice:{choiceId:offer.id,tileKey:'1,0',entryChoices:{Lucien:{}}},h:'Lucien'}]);
+ assert.equal(p.body.x,1);
+ assert.equal(p.body.actions,0);
+ assert.deepEqual(p.body.discard,[played]);
 });

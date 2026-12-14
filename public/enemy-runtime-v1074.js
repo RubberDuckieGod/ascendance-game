@@ -1182,6 +1182,20 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
    else if(S.recordDefensiveSlash1061(gg,localCard.uid,event.eventId))log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
   }
  }
+ const moveStrike=heroAttack?.attackMoveFrame1061;
+ delete event.attackMoveFrame1061;
+ if(moveStrike&&!result.error&&event.isAttack&&!event.equipmentRider1061&&!event.grant&&heroAttack.targetUid===W.uid(gg,en)){
+  if(online()&&en.roomEnemyId3301){
+   event.attackMoveCard1061={cardUid:moveStrike.uid,selectedEnemyId:moveStrike.selectedEnemyId};
+   paidLocalStrikePending1061={game:gg,eventId:event.eventId,id:null,enemy:en};
+  }else if(!boundObjectiveRoom()){
+   const turn=S.activationToken(gg,event.attackerId);
+   queueMicrotask(()=>{
+    if(G()===gg&&S.activationToken(gg,event.attackerId)===turn&&globalThis.ascHealingSummonsRules33627?.offerAttackMoveCard1061(
+      gg,event.attackerId,moveStrike.id,moveStrike.uid,event.eventId)){render();mpScheduleState()}
+   });
+  }
+ }
  const lyraCard=heroAttack?.paidLyraLocalCard1061;
  delete event.paidLyraLocalCard1061;
  if(lyraCard&&event.isAttack&&event.attackerId==='Lyra'&&heroAttack.targetUid===W.uid(gg,en)&&online()&&en.roomEnemyId3301){
@@ -5104,6 +5118,8 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
+   if(name==='runtimeHeroAttackEnemy'&&!activeGrant&&cardUid&&finaleRules?.attackMoveCard1061(printedId)?.hero===info.hero)
+    frame.attackMoveFrame1061={id:printedId,uid:cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
    const namedBowCard=typeof legacyAttackFollowUp1061!=='undefined'&&legacyAttackFollowUp1061;
    const bowClaim=globalThis.ascEnemyHeroAttack1074.paidRecurveBowCard1061(printedId)?.claim;
    if(name==='runtimeHeroAttackEnemy'&&info.hero==='Rowan'&&bowClaim&&info.card?.uid&&

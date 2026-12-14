@@ -4588,6 +4588,58 @@ for(const multi of [false,true])for(const phase of ['before','after'])test(
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const [hero,cardId,name] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']])
+ test(`EQ011 ${name} preserves its paid Attack and checks named free movement in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const snapshots=[];
+  for(const blocked of [false,true]){
+   const weapon=blocked?'EQ011':null;
+   const expectedBase=require('../../public/hero-reference-33628.js').get(hero,1).attack;
+   const targetHealth=hero==='Lucien'?expectedBase+1:1;
+   const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:3},
+    equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[cardId]},heroes:{Aldric:{key:'-2,0'}},
+    tiles:{'1,0':{name:'Free departure road'}},enemies:[{id:'E001',key:'0,0',patch:{name:'Selected Raider',hp:targetHealth,max:targetHealth,armor:0}},
+     {id:'E002',key:'-1,0',patch:{name:'Distant Archer',hp:25,max:25,armor:0}}]},multi);
+   const [owner]=room.pages,prompts=[];
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+   const read=page=>page.evaluate(hero=>{
+    const unit=ascStatusRules33627.body(g,hero),pos=ascStatusRules33627.position(g,hero);
+    return {position:[pos.x,pos.y],actions:unit.actions,weapon:g.equipped[hero].Weapon,
+     hand:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid),
+     foes:ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]),
+     offer:ascHealingSummonsRules33627.passiveChoices(g,hero).find(row=>row.type==='attackMoveCard1061')?.cardUid??null};
+   },hero);
+   const observe=async expected=>{
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+   };
+   try{
+    const before=await read(owner),[uid]=before.hand;
+    expect(before).toMatchObject({position:[0,0],actions:3,weapon,hand:[expect.any(String)],discard:[]});
+    const attackValues=await owner.evaluate(()=>({base:activeAttackValue(),armor:effArmor(g.tiles['0,0'].enemies[0]),
+     targetHealth:g.tiles['0,0'].enemies[0].hp}));
+    expect(attackValues).toMatchObject({armor:0,targetHealth});
+    if(!blocked)expect(attackValues.base).toEqual(expectedBase);
+    const attack=owner.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · 1`,exact:true});
+    const choice=owner.getByRole('dialog',{name:`${name}: choose a connected revealed Location`,exact:true});
+    await attack.click();
+    const paid={position:[0,0],actions:2,weapon,hand:[],discard:[uid],foes:[['Distant Archer',25]],offer:blocked?null:uid};
+    await observe(paid);
+    if(blocked){
+     await expect(choice).toHaveCount(0);
+     await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+    }else{
+     if(multi)await reload(room,1,{claimTurn:false});
+     await choice.getByRole('button',{name:'Free departure road',exact:true}).click();
+    }
+    const settled={...paid,position:[1,0],actions:blocked?1:2,offer:null};
+    await observe(settled);
+    expect(prompts).toEqual([]);
+    snapshots.push({blocked,attackValues,before,paid,settled});
+   }finally{await room.close()}
+  }
+  await info.attach('eq011-attack-move-cards',{body:JSON.stringify({hero,cardId,multi,snapshots}),contentType:'application/json'});
+ });
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser},info)=>{
  const hero='Lucien',tiles={
   '0,0':{edges:{W:true,E:true,N:true}},

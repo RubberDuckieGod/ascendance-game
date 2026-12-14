@@ -1014,7 +1014,7 @@ function takeFirstAttackWeaponBonus(g,h){
 }
 function wearWeapon(g,h,id){return g.equipped?.[h]?.Weapon===id&&!has(body(g,h),'Disarmed')}
 function vanguardFreeMoveError1061(g,h,source){
- if((source==='H001-002'||source==='H015-002')&&wearWeapon(g,h,'EQ011'))
+ if(['H001-002','H015-002','H015-006','H008-002'].includes(source)&&wearWeapon(g,h,'EQ011'))
   return 'Greatsword of the Vanguard — Heavy Swing prevents this free Move linked to the Attack.';
  return null;
 }

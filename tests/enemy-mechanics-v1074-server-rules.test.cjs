@@ -28546,3 +28546,57 @@ for(const prevented of [false,true])test(`EQ049 paid Quick Shot keeps the exact 
  assert.deepEqual(S.body(saved,hero).discard,unit.discard);
  assert.deepEqual(saved.enemyRules1074.receipts.stormBowStatic1061,receipts.stormBowStatic1061);
 });
+
+for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']])
+ test(`EQ011 ${title} settles the paid Attack before its authenticated Move choice`,async()=>{
+  const R=require('../public/healing-summons-rules-33627.js');
+  for(const [weapon,engaged] of [['EQ011',false],['EQ003',false],['EQ003',true]]){
+   const held={id:cardId,uid:'physical-post-attack-move-card',name:title,cost:1,speed:'Action',category:'Attack'};
+   const {a,b,canonical,restored}=await starterAttackRoom(`${cardId}-${weapon}-${Number(engaged)}`,(g,enemy)=>{
+    g.equipped[hero]={Weapon:weapon,Accessory:[]};
+    g.inventory[hero]=[{id:weapon,kind:'equipment',key:`equipment:${weapon}`,qty:1}];
+    g.heroRuntimeStates[hero].hand=[held];
+    g.heroRuntimeStates[hero].actions=1;
+    g.roomAuthority3300.actions[hero]=1;
+    Object.assign(enemy,{hp:1,max:1,armor:0});
+    if(engaged)g.tiles['0,0'].enemies.push({...enemy,enemyUid1074:'another-foe',hp:25,max:25});
+   },hero);
+   const before=await canonical(),target=before.tiles['0,0'].enemies[0],enemyId=target.roomEnemyId3301;
+   const damage={enemyId,incoming:1,afterDamage:1,beforeState:target.enemyState1074??{},
+    attack:{attackerId:hero,attackerKind:'hero',equipmentCard1061:cardId,isAttack:true,melee:true,eventId:'physical-strike-1',
+     attackMoveCard1061:{cardUid:held.uid,selectedEnemyId:enemyId}}};
+   const packet={id:'paid-post-attack-move',changes:[{enemyId,hpDelta:-1}],enemyEvents1074:[damage]};
+   const forged=copy(packet);forged.id='wrong-physical-uid';forged.enemyEvents1074[0].attack.attackMoveCard1061.cardUid='other-copy';
+   assert.equal((await a.rpc('COMBAT_COMMAND','',forged)).type,'COMBAT_COMMAND_REJECTED');
+   assert.deepEqual(await canonical(),before);
+   const hit=await a.rpc('COMBAT_COMMAND','',packet);
+   assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   const played=await canonical(),unit=S.body(played,hero);
+   assert.equal(W.find(played,enemyId),null);
+   assert.deepEqual(unit.hand,[]);
+   assert.deepEqual(unit.discard,[held]);
+   assert.equal(unit.actions,0);
+   assert.equal(unit.x,0);
+   const moveOffer=R.passiveChoices(played,hero)[0];
+   if(weapon==='EQ011'||engaged){
+    assert.equal(moveOffer,undefined);
+    const rejoined=await restored();
+    assert.equal(R.passiveChoices(rejoined,hero).length,0);
+    assert.deepEqual(S.body(rejoined,hero).discard,[held]);
+    continue;
+   }
+   assert.equal(moveOffer.cardUid,held.uid);
+   const pick={choiceId:moveOffer.id,tileKey:'1,0'};
+   assert.equal((await b.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',pick)).type,'MECHANICS_COMMAND_REJECTED');
+   assert.equal((await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{...pick,tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
+   const moved=await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',pick);
+   assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+   for(const state of [await canonical(),await restored()]){
+    assert.equal(R.passiveChoices(state,hero).length,0);
+    const body=S.body(state,hero);
+    assert.equal(body.actions,0);
+    assert.equal(body.x,1);
+    assert.deepEqual(body.discard,[held]);
+   }
+  }
+ });

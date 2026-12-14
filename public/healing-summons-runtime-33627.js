@@ -8,7 +8,8 @@ const entryInFlight=new Set();
 const passiveInFlight=new Set();
 const done=Symbol('Done');
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
-const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit'||R.isLyraStrikeMove1061(choice));
+const attackMoveChoice=choice=>choice?.type==='attackMoveCard1061'||R.isLyraStrikeMove1061(choice);
+const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit'||attackMoveChoice(choice));
 const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
 function permitted(h){
  if(!g||h!==controlledHero()||!R.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pSearch||pEnc||!mpCanControl(h))return false;
@@ -287,7 +288,7 @@ async function resolveOwnedPassives(h){
  for(let count=0;count<100;count++){
   const q=R.passiveChoices(g,h)[0];if(!q)return true;const args={choiceId:q.id};
   const {id,type}=q;
-  const movementChoice=q.type==='moveCardBenefit'||R.isLyraStrikeMove1061(q);
+  const movementChoice=q.type==='moveCardBenefit'||attackMoveChoice(q);
   const movementReady=()=>!g.healingEntries33627?.[h]&&permitted(h);
   if((movementChoice||q.type==='repeatingShot1061')&&!movementReady())return false;
   const choices=actionChoices(h,()=>{
@@ -305,8 +306,9 @@ async function resolveOwnedPassives(h){
     const {benefit,drawAtTotem}=R.CARDS[q.card.id];
     args.mode=drawAtTotem?'draw':await choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
     if(!args.mode)return false;
-   }else if(R.isLyraStrikeMove1061(q)){
-    const move=await choose(R.lyraStrikeMoves1061(g),`${q.label}: choose a connected revealed Location`,
+   }else if(attackMoveChoice(q)){
+    const destinations=type==='attackMoveCard1061'?R.attackMoveCardDestinations1061(g,h,q.cardId):R.lyraStrikeMoves1061(g);
+    const move=await choose(destinations,`${q.label}: choose a connected revealed Location`,
      row=>row.t.name+(row.cost?` · ${row.cost} extra Action${row.cost===1?'':'s'}`:''),true,'Stay here');
     args.tileKey=move?.key??null;
     if(move){args.entryChoices=await cardMoveEntryChoices(h,move.key,choices);if(!args.entryChoices)return false}
@@ -332,7 +334,7 @@ async function resolveOwnedPassives(h){
    out=await choices.send('RESOLVE_HEAL_PASSIVE',args);
    if(out?.error||out?.cancelled)return false;
   }finally{choices.close()}
-  if(R.isLyraStrikeMove1061(q)&&out?.moved?.includes(h)&&!remote()){
+  if(attackMoveChoice(q)&&out?.moved?.includes(h)&&!remote()){
    const {fromKey,toKey}=out.enemyEntries1074[0];
    const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
@@ -1124,6 +1126,11 @@ function install(){
   if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);
   if(!pending&&!pLoc&&!pSearch&&!pEnc&&R.passiveChoices(g,'Mira')[0]?.type==='repeatingShot1061'&&permitted('Mira'))
    setTimeout(()=>resolvePassives('Mira'),0);
+  const owner=controlledHero(),choice=R.passiveChoices(g,owner)[0];
+  if(choice?.type==='attackMoveCard1061'&&!pending&&!entry&&permitted(owner))setTimeout(()=>{
+   if(!pending&&!g.healingEntries33627?.[owner]&&R.passiveChoices(g,owner)[0]?.id===choice.id&&permitted(owner))
+    void resolvePassives(owner);
+  },0);
   return out};
  globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,defersArcaneIntellectMaestro1061,playEagleEye1061,playAnimalSpeech1061,
   defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
