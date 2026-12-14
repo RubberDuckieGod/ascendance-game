@@ -266,10 +266,10 @@ function validate(g,p,choice,outcome,{authorizedBystander}={}){
    const prior=expected.equipmentAutoHit33613||{lastRound:Number(g.round||1),encounterUsed:{},roundUsed:{},movedRound:{},lastEmber:{}},state=out.equipmentAutoHit33613;
    if(!state||!bounded(state)||Object.keys(state).some(k=>!['lastRound','encounterUsed','roundUsed','movedRound','lastEmber'].includes(k))||state.lastRound!==Number(g.round||1)||!same(prior.roundUsed,state.roundUsed)||!same(prior.movedRound,state.movedRound))return {error:'Invalid Blight Equipment trigger state.'};
    const expectedState=clone(prior);
+   const triggerState={...g,equipmentAutoHit33613:expectedState};
    for(const h of party){const key=h+':EQ119:LastEmber';if(!same(prior.encounterUsed?.[key],state.encounterUsed?.[key])||!same(prior.lastEmber?.[h],state.lastEmber?.[h])){
-    const hp=Number(body(out,h)?.hp||0),max=Number(body(g,h)?.maxHp||({Aldric:14,Lyra:8,Seraphine:11}[h])||99);
-    if(!targets.has(h)||!equip(g,h,'EQ119')||hp<=0||hp>max/2||hp>=Number(body(g,h)?.hp||0)||state.encounterUsed?.[key]!==true||!same(state.lastEmber?.[h],{expiresRound:Number(g.round||0)+1}))return {error:'Invalid Last Ember damage trigger.'};
-    expectedState.encounterUsed[key]=true;expectedState.lastEmber[h]=clone(state.lastEmber[h]);
+    const before=Number(body(g,h)?.hp),after=Number(body(out,h)?.hp);
+    if(!targets.has(h)||!Status.recordLastEmber1061(triggerState,h,before,after))return {error:'Invalid Last Ember damage trigger.'};
    }}
    if(!same(expectedState,state))return {error:'Blight cannot change unrelated Equipment triggers.'};accepted.equipmentAutoHit33613=clone(state);
   }

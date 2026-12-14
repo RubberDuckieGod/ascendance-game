@@ -41,8 +41,6 @@
   function has(h,id){try{return typeof heroHasEquipped==='function'&&heroHasEquipped(h,id)}catch(_){return false}}
   function roundUsed(key){const s=S();return !!s&&s.roundUsed[key]===Number(g.round||0)}
   function useRound(key){const s=S();if(s)s.roundUsed[key]=Number(g.round||0)}
-  function encounterUsed(key){const s=S();return !!s&&!!s.encounterUsed[key]}
-  function useEncounter(key){const s=S();if(s)s.encounterUsed[key]=true}
   function movedThisTurn(h){const s=S();return !!s&&s.movedRound[h]===Number(g.round||0)}
   function markMoved(h){const s=S();if(s)s.movedRound[h]=Number(g.round||0)}
   function pos(h){try{return heroPos(h)}catch(_){return null}}
@@ -66,10 +64,8 @@
     if(!checkedChannel&&has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
       const b=arcaneHere(h)?2:1;c.bonus+=b;c.notes.push(`Channel +${b}${b===2?' (Arcane Location)':''}`);useRound(h+':EQ116:Channel');
     }
-    const s=S(),le=s?.lastEmber?.[h];
-    if(has(h,'EQ119')&&le&&Number(g.round||0)<=Number(le.expiresRound||0)){
-      c.bonus+=3;c.notes.push('Last Ember +3');delete s.lastEmber[h];
-    }
+    const ember=window.ascStatusRules33627?.takeLastEmber1061(g,h)||0;
+    if(ember){c.bonus+=ember;c.notes.push('Last Ember +3')}
     if(has(h,'EQ119')){c.ignore+=1;c.notes.push('Cinder Edge: ignore 1 Armor')}
     return c;
   }
@@ -116,15 +112,21 @@
   function wrapLegacyAttack(name,h,bonusIndex){const old=window[name];if(typeof old!=='function')return;window[name]=function(en){if(!en)return old.apply(this,arguments);const flag=window.__eqHeroCard33613,card=flag?.hero===h?flag.card:null,before=en.hp,ctx=prepare(h,en,{isHeroCard:!!card,card,legacy:true});const args=[...arguments];if(typeof bonusIndex==='number')args[bonusIndex]=Number(args[bonusIndex]||0)+ctx.bonus;const oe=window.effArmor;if(typeof oe==='function')window.effArmor=function(x){return Math.max(0,oe.apply(this,arguments)-(x===en?ctx.ignore:0))};let r;try{if(bonusIndex==null){const baseName=h==='Aldric'?'aldricBaseAttackValue':h==='Lyra'?'lyraBaseAttackValue':'seraphineBaseAttackValue';const ob=window[baseName];if(typeof ob==='function')window[baseName]=function(){return ob.apply(this,arguments)+ctx.bonus};try{r=old.apply(this,args)}finally{window[baseName]=ob}}else r=old.apply(this,args)}finally{window.effArmor=oe}post(h,en,before,ctx,card?.name||args[1]||'Attack');return r};}
   wrapLegacyAttack('aldricCardAttack','Aldric',null);wrapLegacyAttack('lyraAttackEnemy','Lyra',2);wrapLegacyAttack('seraphineAttackEnemy','Seraphine',2);
 
-  // Ashen Wardblade — arm Last Ember when real damage leaves the wielder at half Health or less.
-  if(typeof window.damageHeroBy==='function'){
-    const old=window.damageHeroBy;window.damageHeroBy=function(h,n,label){const before=typeof heroCurrentHp==='function'?heroCurrentHp(h):null;const r=old.apply(this,arguments);const finish=()=>{try{const after=heroCurrentHp(h),max=heroMaxHp(h),s=S();if(has(h,'EQ119')&&Number(n)>0&&before>after&&after>0&&after<=max/2&&!encounterUsed(h+':EQ119:LastEmber')){useEncounter(h+':EQ119:LastEmber');s.lastEmber[h]={expiresRound:Number(g.round||0)+1};log(`Ashen Wardblade — Last Ember: ${heroDisplayName(h)}'s next Attack before the end of the next turn gains +3 Attack.`)}}catch(e){console.warn('Last Ember trigger',e)}};const status=window.ascStatusRules33627;if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();return r};
+  // Legacy damage callers may not enter shared Status.damage at all.
+  function wrapWardbladeDamage(name,owner){
+    const old=window[name];if(typeof old!=='function')return;
+    window[name]=function(target,amount){
+      const h=owner(target),game=g,status=window.ascStatusRules33627;
+      const before=h&&has(h,'EQ119')?Number(heroCurrentHp(h)):null;
+      const result=old.apply(this,arguments);
+      if(before!==null&&status&&Number(amount)>0)status.afterHeroDamage(status.body(game,h),()=>{
+        if(g===game)status.recordLastEmber1061(game,h,before,Number(heroCurrentHp(h)),log);
+      });
+      return result;
+    };
   }
-
-  // Legacy enemy damage enters through damageHero(q,d); arm Last Ember there too because some paths do not call damageHeroBy.
-  if(typeof window.damageHero==='function'){
-    const old=window.damageHero;window.damageHero=function(q,d){const h=q?.id,before=h&&typeof heroCurrentHp==='function'?heroCurrentHp(h):null;const r=old.apply(this,arguments);const finish=()=>{try{if(h&&has(h,'EQ119')){const after=heroCurrentHp(h),max=heroMaxHp(h),s=S();if(Number(d)>0&&before>after&&after>0&&after<=max/2&&!encounterUsed(h+':EQ119:LastEmber')){useEncounter(h+':EQ119:LastEmber');s.lastEmber[h]={expiresRound:Number(g.round||0)+1};log(`Ashen Wardblade — Last Ember: ${heroDisplayName(h)}'s next Attack before the end of the next turn gains +3 Attack.`)}}}catch(e){console.warn('Last Ember legacy trigger',e)}};const status=window.ascStatusRules33627;if(status&&h)status.afterHeroDamage(status.body(g,h),finish);else finish();return r};
-  }
+  wrapWardbladeDamage('damageHeroBy',hero=>hero);
+  wrapWardbladeDamage('damageHero',target=>target?.id);
 
   window.ascendanceEquipmentAutoHitAudit33613=function(){const s=S();return {version:V,corrected:Object.keys(corrected),round:g?.round,state:s,printed:Object.fromEntries(Object.keys(corrected).map(id=>{const e=typeof EQUIPMENT_CARDS!=='undefined'?EQUIPMENT_CARDS.find(x=>x.id===id):null;return [id,e?{ability1:e.ability1,ability2:e.ability2}:null]}))}};
   try{console.info('Ascendance 3.36.13 automatic-hit equipment alignment loaded.')}catch(_){}

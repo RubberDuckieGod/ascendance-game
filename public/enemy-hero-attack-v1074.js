@@ -380,7 +380,7 @@
   values.weapon+=S.takeOpeningCut(g,h);
   values.weapon+=S.takeRootedStance(g,h,!ranged);
   values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
-  if(eq('EQ119')){const ember=g.equipmentAutoHit33613?.lastEmber?.[h];if(ember&&R<=num(ember.expiresRound)){values.weapon+=3;delete g.equipmentAutoHit33613.lastEmber[h]}}
+  if(eq('EQ119'))values.weapon+=S.takeLastEmber1061(g,h);
   if(eq('EQ044')){const m=M.hero(g,h),encounter=M.encounter(g);if(m.nightFirstEncounter!==encounter){values.weapon+=2;m.nightFirstEncounter=encounter}}
   const rt=runtime(g),k=name=>h+'::'+name,turn=String(R)+':'+h+':'+num(rt.counters['turn:'+h]);
   values.progression+=num(rt.buffs[k('tempAttack')]);
