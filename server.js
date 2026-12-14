@@ -12702,9 +12702,13 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(g.encDeck[index]?.id==='EN064'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed River, Grove, or Spirit Location before drawing Healing Spring.'};
- if(g.encDeck[index]?.id==='EN054'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
-    encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
-  return {error:'Enter the revealed Deep Road, Mine, or Forge Location before drawing Compact Roadblock.'};
+ const materialVictoryCard=g.encDeck[index];
+ if(encounterEffects1070.materialVictoryReward(materialVictoryCard?.id)&&
+    (!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||
+     encounterLocation.unrevealed||encounterLocation.faceDown)){
+  const terrain=materialVictoryCard.id==='EN047'?'Mine or Cavern':'Deep Road, Mine, or Forge';
+  return {error:`Enter the revealed ${terrain} Location before drawing ${materialVictoryCard.name}.`};
+ }
  if(g.encDeck[index]?.id==='EN065'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Spirit, Grove, or Ancient Forest Location before drawing Bound Spirit.'};
@@ -12721,12 +12725,14 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
- const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||sewerStalker||crossbows||quietCell||saboteursCache||fleeingRefugees||card.id==='EN002')&&!searchPending?undefined:cmd.fixedSeverity);
+ const ordinaryDeepNest=card.id==='EN047'&&!searchPending;
+ const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||sewerStalker||crossbows||quietCell||saboteursCache||fleeingRefugees||card.id==='EN002')&&!searchPending||ordinaryDeepNest?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
  const event=g.campaign?.activeEvent||'WE001';
  let worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
+ if(ordinaryDeepNest)worldModifier=merchantTerrain33627.terrainTravelWorldModifier(g,encounterLocation);
  if(arrows||flooded||sewerStalker||crossbows||quietCell){
   const eventModifier=merchantTerrain33627.terrainTravelWorldModifier(g,encounterLocation);
   if(!searchPending)worldModifier=eventModifier;
@@ -13953,8 +13959,8 @@ wss.on('connection',ws=>{
    const shadowStepMove=cmd.op==='SHADOW_STEP_1061';
    const beastLore1061=cmd.op==='BEAST_LORE_1061';
    const beastRewardClaim=cmd.op==='CLAIM_BEAST_ENCOUNTER_1061';
-   const roadblockReward=g?.[encounterEffects1070.beastRewardKey]?.[cmd.receipt];
-   const partyEncounterClaim=beastRewardClaim&&(roadblockReward?.cardId==='EN054'?roadblockReward:
+   const pendingBeastReward=g?.[encounterEffects1070.beastRewardKey]?.[cmd.receipt];
+   const partyEncounterClaim=beastRewardClaim&&(encounterEffects1070.materialVictoryReward(pendingBeastReward?.cardId)?pendingBeastReward:
     encounterEffects1070.sewerLootReward(g,cmd.receipt));
    const clearBeastWebs=cmd.op==='CLEAR_BEAST_WEBS_1061';
    const clearEncounterHazard=cmd.op==='CLEAR_ENCOUNTER_HAZARD';
@@ -17266,7 +17272,9 @@ wss.on('connection',ws=>{
    if(roadblockResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Goblin Roadblock Enemies.');return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
-   if((sewerStalkerResolve||op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id))&&cmd.spawnedEnemies?.length){
+   if((sewerStalkerResolve||op==='ENCOUNTER_RESOLVE'&&
+      (['EN032','EN035','EN065','EN085'].includes(pending?.card?.id)||
+       encounterEffects1070.materialVictoryReward(pending?.card?.id)))&&cmd.spawnedEnemies?.length){
     reject('Resolve the current '+pending.card.name+' and its printed opponents.');return;
    }
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';

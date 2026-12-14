@@ -9859,3 +9859,158 @@ test('EN050 authentic Heartbeat Travel binds Lore to the actual Runic Sentry',{t
   }
  });
 });
+
+test('EN047 authenticated Ironspine draw preserves its roster and one durable victory choice',{timeout:60000},async t=>{
+ const rows=[
+  {room:'NEST-MATERIAL',severity:1,firstVisit:true,instability:6,expected:[['E051',11]],reward:'loot',ironCap:true},
+  {room:'NEST-GOLD',severity:2,instability:5,expected:[['E051',10]],reward:'gold',stock:['LT001','LT041','LT117']},
+  {room:'NEST-CAVERN',severity:4,site:'L099',instability:5,expected:[['E051',10],['E051',10]]},
+  {room:'NEST-BRUTE',severity:6,instability:6,expected:[['E052',19],['E051',10]]},
+  {room:'NEST-HIGH',severity:7,instability:8,expected:[['E052',19],['E051',10],['E051',10]]},
+  {room:'NEST-FORGE',severity:2,site:'L111',instability:6,invalid:/No eligible Travel Encounter/},
+  {room:'NEST-HIDDEN',severity:2,instability:6,faceDown:true,invalid:/Enter the revealed Mine or Cavern/},
+ ];
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const weapon=equipment.find(card=>card.id==='EQ008');
+ const basic=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-deep-nest-')),port=await freePort(),clients=[];
+ const read=async client=>(await client.canonical()).data.game;
+ const battle=game=>Object.values(game[regionalEncounterEffects.beastRewardKey]||{}).find(row=>row.cardId==='EN047');
+ let host;
+ async function join(room,hero,rejoinToken3321){
+  const client=await connect(port,room,hero);clients.push(client);
+  await client.wait(client.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return client;
+ }
+ async function hit(actor,id,strike){
+  const spend=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+  assert.equal(spend.type,'TURN_COMMAND_ACK',spend.data.reason);
+  const game=await read(actor),target=roadblockWorld.find(game,id).en;
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',
+   eventId:`deep-nest-paid-${strike}`};
+  assert.equal(roadblockWorld.dragonsteelLongsword(game,'Aldric'),true);
+  const incoming=Math.max(1,basic+weapon.attack+Number(game.inspired)-Math.max(0,target.armor-2));
+  const beforeState=structuredClone(target.enemyState1074||{}),damage=roadblockWorld.damageEnemy(game,target,incoming,attack);
+  const packet=await actor.rpc('COMBAT_COMMAND',null,{sourceHash1074:roadblockWorld.C.source.sha256,
+   changes:[{enemyId:id,hpDelta:-damage.damage,remove:damage.defeated===true}],
+   enemyEvents1074:[{enemyId:id,incoming,afterDamage:damage.damage,beforeState,attack}]});
+  assert.equal(packet.type,'COMBAT_COMMAND_ACK',packet.data.reason);
+  return damage.defeated;
+ }
+ try{
+  for(const row of rows){
+   const game=roadblockGame(row);
+   game.campaign.c3Instability=row.instability;
+   const card=regionalEncounterCards.catalog(game).find(copy=>copy.id==='EN047');
+   assert.ok(card);
+   game.encDeck=[{...card,uid:'deep-nest-physical',fixedSeverity:row.severity}];
+   fs.writeFileSync(path.join(dir,row.room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const row of rows)await t.test(row.room,async sub=>{
+   let actor=await join(row.room,'Aldric'),peer=await join(row.room,'Lyra');
+   const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   const before=await read(peer);
+   const drawAt=(origin={x:0,y:0})=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:row.firstVisit?'First Visit':'Travel',origin,fixedSeverity:9,worldModifier:9,
+   });
+   const drawn=await drawAt();
+   if(row.invalid){
+    assert.equal(drawn.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(drawn.data.reason,row.invalid);
+    const remote=await drawAt({x:1,y:0});
+    assert.match(remote.data.reason,row.faceDown?/No eligible Travel Encounter/:/Enter the revealed Mine or Cavern/);
+    assert.deepEqual((await read(peer)).encDeck,before.encDeck);
+    return;
+   }
+   assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+   const p=drawn.data.result.pending;
+   assert.equal(p.card.uid,'deep-nest-physical');
+   assert.equal(p.severity,row.severity);
+   if(row.firstVisit)assert.equal(p.firstVisitTileKey,'0,0');
+   const finish={id:row.room+'-resolve',encounterSerial33621:p.encounterSerial33621};
+   const finishAs=(client,delta={})=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,...delta});
+   assert.match((await finishAs(actor,{encounterSerial33621:0})).data.reason,/current Deep Nest/);
+   assert.match((await finishAs(actor,{spawnedEnemies:[{id:'E052'}]})).data.reason,/printed opponents/);
+   assert.equal((await finishAs(peer)).type,'EXPLORATION_COMMAND_REJECTED');
+   const spawned=await finishAs(actor);
+   assert.equal(spawned.type,'EXPLORATION_COMMAND_ACK',spawned.data.reason);
+   assert.equal((await finishAs(actor)).data.duplicate,true);
+   const opened=await read(peer),fight=battle(opened),roster=opened.tiles['0,0'].enemies;
+   assert.deepEqual(roster.map(unit=>[unit.workbookId,unit.hp]),row.expected);
+   assert.deepEqual(roster.map(unit=>unit.max),row.expected.map(([,hp])=>hp));
+   assert.deepEqual(fight.enemyIds,roster.map(unit=>unit.roomEnemyId3301));
+   assert.equal(fight.stage,'combat');
+   assert.equal(fight.card.uid,'deep-nest-physical');
+   assert.deepEqual(opened.encDiscard,[]);
+   assert.equal(opened.gold,before.gold);
+   assert.deepEqual(opened.lootDeck,before.lootDeck);
+   const receipt={id:row.room+'-reward',receipt:fight.id,choice:row.reward||'gold',
+    ...(row.reward==='loot'?{recipient:'Lyra'}:{})};
+   const award=(client,request=receipt)=>client.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',request);
+   assert.match((await award(actor)).data.reason,/No Encounter reward is ready/);
+   if(!row.reward){
+    sub.diagnostic(JSON.stringify({location:opened.tiles['0,0'].id,instability:row.instability,severity:row.severity,roster:row.expected}));
+    return;
+   }
+   let defeated=false;
+   for(let strike=1;strike<=3&&!defeated;strike++)defeated=await hit(actor,fight.enemyIds[0],strike);
+   assert.equal(defeated,true);
+   let ready=await read(peer);
+   assert.equal(battle(ready).stage,'ready');
+   assert.deepEqual(battle(ready).defeatedIds,fight.enemyIds);
+   assert.equal(battle(ready).card.uid,'deep-nest-physical');
+   assert.equal(ready.gold,before.gold);
+   assert.deepEqual(ready.encDiscard,[]);
+   const [offer]=regionalEncounterEffects.beastRewardOffers(ready,'Aldric');
+   assert.equal(offer.gold,25);
+   assert.deepEqual(offer.recipients,row.reward==='loot'?['Lyra']:[]);
+   assert.match((await award(peer)).data.reason,/No Encounter reward is ready/);
+   assert.match((await award(actor,{...receipt,choice:'loot',recipient:'Aldric'})).data.reason,/source-matched Crafting Material/);
+   const save=path.join(dir,row.room+'.json');
+   if(row.reward==='loot'){
+    fs.mkdirSync(save+'.tmp');
+    try{
+     assert.match((await award(actor)).data.reason,/Deep Nest reward could not be saved/);
+     const rollback=await read(peer);
+     assert.deepEqual(battle(rollback),battle(ready));
+     assert.deepEqual(rollback.lootDeck,ready.lootDeck);
+     assert.deepEqual(rollback.inventory,ready.inventory);
+    }finally{fs.rmdirSync(save+'.tmp');}
+    const [actorToken,peerToken]=await Promise.all([actor,peer].map(async client=>
+     (await client.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token));
+    actor.close();peer.close();await stop(host);
+    host=await start(dir,port,{confirmListeningChild:true});
+    actor=await join(row.room,'Aldric',actorToken);peer=await join(row.room,'Lyra',peerToken);
+    const restored=await read(peer);
+    assert.deepEqual(battle(restored),battle(ready));
+    ready=restored;
+   }
+   const claimed=await award(actor);
+   assert.equal(claimed.type,'MECHANICS_COMMAND_ACK',claimed.data.reason);
+   assert.equal((await award(actor)).data.duplicate,true);
+   assert.match((await award(actor,{...receipt,choice:row.reward==='loot'?'gold':'loot'})).data.reason,/different Encounter reward choice/);
+   const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+   for(const complete of [await read(actor),await read(peer),saved]){
+    const loot=row.reward==='loot';
+    assert.equal(battle(complete).stage,'resolved');
+    assert.deepEqual(battle(complete).reward,{choice:row.reward,gold:loot?0:25,lootIds:loot?['LT031']:[],
+     ...(loot?{recipient:'Lyra'}:{})});
+    assert.equal(complete.gold,ready.gold+(loot?0:25));
+    assert.deepEqual(complete.encDiscard.map(card=>card.uid),['deep-nest-physical']);
+    assert.equal(complete.actions,ready.actions);
+    if(loot){
+     assert.deepEqual(complete.inventory.Lyra,[{key:'loot:LT031',kind:'loot',id:'LT031',qty:1}]);
+     assert.equal(roadblockStock(complete,'LT031'),roadblockStock(ready,'LT031')-1);
+     for(const id of ['LT001','LT041','LT117'])assert.equal(roadblockStock(complete,id),roadblockStock(ready,id));
+    }else{
+     assert.deepEqual(complete.lootDeck,ready.lootDeck);
+     assert.deepEqual(complete.inventory,ready.inventory);
+    }
+   }
+   sub.diagnostic(JSON.stringify({location:opened.tiles['0,0'].id,severity:row.severity,roster:row.expected,reward:battle(saved).reward}));
+  });
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
