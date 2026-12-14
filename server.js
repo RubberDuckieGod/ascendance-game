@@ -3158,7 +3158,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
  const igniteZeal=new Set();
- const concussiveZeal=new Set();
+ const concussiveZeal=new Set(),stormBowStaticZeal=new Set();
  const deepWoundsZeal=new Set();
  for(const c of changes){
   const id=String(c?.enemyId||''),q=map.get(id);
@@ -3171,6 +3171,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    if(!enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)continue;
    if(name==='Burning'&&events.some(event=>event.enemyId===id&&event.attack?.flamingLongswordRolls1061?.zeal)){
     igniteZeal.add(id);continue;
+   }
+   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.stormBowBasic1061&&event.attack.stormBowStaticRolls1061?.zeal)){
+    stormBowStaticZeal.add(id);continue;
    }
    if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.concussiveRolls1061?.zeal)){
     concussiveZeal.add(id);continue;
@@ -3928,6 +3931,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   const stormcleaverOptions={stormcleaverRolls1061:stormcleaverRolls,
    recordStormcleaverRoll1061:(enemyId,kind,roll)=>{(usedStormcleaverRolls[enemyId]??={})[kind]=roll}};
   const bloodletterDamage=(attack.attackerKind==null||attack.attackerKind==='hero')&&enemyWorld1074.bloodletterAxe(trial,attack.attackerId);
+  const stormBowStaticRolls=attack.stormBowStaticRolls1061,usedStormBowStaticRolls={};
+  if(stormBowStaticRolls!==undefined&&(!attack.stormBowBasic1061||!stormBowStaticRolls||typeof stormBowStaticRolls!=='object'||
+     Array.isArray(stormBowStaticRolls)||Object.entries(stormBowStaticRolls).some(([kind,value])=>
+      !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
+   return {error:'Static Charge needs its current harmful-Condition roll.'};
   const usedConcussiveRolls={},usedDeepWoundsRolls={};
   let missingIgniteRoll=false;
   let consecratingCard;
@@ -4024,6 +4032,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
       rotCloudChoice(trial,effect,context):null}:{}),
     concussiveStrike:attack.attackerId===hero||!!attack.grant,sunderingBlow:attack.attackerId===hero||!!attack.grant,concussiveRolls1061:concussiveRolls,
     deepWounds:bloodletterDamage,deepWoundsRolls1061:deepWoundsRolls,
+    stormBowStaticAttack1061:attack.stormBowBasic1061?attack:null,
+    stormBowStaticRolls1061:stormBowStaticRolls,recordStormBowStaticRoll1061:(kind,value)=>{usedStormBowStaticRolls[kind]=value},
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
@@ -4055,6 +4065,17 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
   if(attack.attackerId&&attack.attackerKind!=='enemy'&&attack.attackerKind!=='environment')
    tridentOfTheTides1061.record(trial,attack.attackerId,q.enemy,{eventId,hpBefore:hp});
+  if(!isDeepStrictEqual(stormBowStaticRolls??{},usedStormBowStaticRolls))
+   return {error:'Static Charge needs its current harmful-Condition roll.'};
+  if(result.stormBowStaticCharge1061){
+   const {applied}=result.stormBowStaticCharge1061;
+   if(applied)stormBowStaticZeal.delete(id);
+   if(!handledStatuses.has(id))handledStatuses.set(id,new Set());
+   handledStatuses.get(id).add('Staggered');
+   if(!applied&&changes.some(change=>String(change.enemyId)===id&&
+      (change.addConditions||[]).some(value=>statusRules33627.name(value)==='Staggered')))
+    return {error:'Static Charge did not apply Staggered.'};
+  }
   if(result.concussiveStrike){
    if(result.concussiveStrike.applied)concussiveZeal.delete(id);
    if(!handledStatuses.has(id))handledStatuses.set(id,new Set());
@@ -4314,6 +4335,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   return {error:'Pinning Arrow can only Root the Enemy damaged by its opening Attack.'};
  if(igniteZeal.size)return {error:'Zeal needs an Ignite that actually applied Burning.'};
  if(concussiveZeal.size)return {error:'Zeal needs a Concussive Strike that actually applied Staggered.'};
+ if(stormBowStaticZeal.size)return {error:'Zeal needs a Static Charge that actually applied Staggered.'};
  if(deepWoundsZeal.size)return {error:'Zeal needs a Deep Wounds hit that actually applied Bleeding.'};
  if(overloadedReactor&&nextOverloadedReactorTarget1061(trial,overloadedReactor))return {error:overloadedReactorError1061};
  const predicted=enemyMap3301(trial);
@@ -4646,6 +4668,9 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  const stormBowChain=prior.receipts?.stormBowChain1061;
  if(prior.scope===store.scope&&stormBowChain)(store.receipts??={}).stormBowChain1061=clone3301(stormBowChain);
  else if(store.receipts)delete store.receipts.stormBowChain1061;
+ const stormBowStatic=prior.receipts?.stormBowStatic1061;
+ if(prior.scope===store.scope&&stormBowStatic)(store.receipts??={}).stormBowStatic1061=clone3301(stormBowStatic);
+ else if(store.receipts)delete store.receipts.stormBowStatic1061;
  const stormcleaverCrash=prior.receipts?.stormcleaverCrash1061;
  if(prior.scope===store.scope&&stormcleaverCrash)(store.receipts??={}).stormcleaverCrash1061=clone3301(stormcleaverCrash);
  else if(store.receipts)delete store.receipts.stormcleaverCrash1061;

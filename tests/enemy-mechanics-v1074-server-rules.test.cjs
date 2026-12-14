@@ -28053,6 +28053,64 @@ for(const accept of [true,false])test(`EQ035 room Lucien Riposte ${accept?'appli
  check((await restored.canonical()).data.game);
 });
 
+for(const unetched of [false,true])test(`EQ049 Static Charge preserves paid zero-damage hits across rejoin and removes Ward before Staggered${unetched?' with the ordinary crafted-copy shape':''}`,async()=>{
+ const hero='Lyra',copyId=unetched?'EQ049':'storm-bow-hosted',itemKey='loot:LT150';
+ const {a,b,name}=await room('E011',{enemy:{hp:25,max:25,armor:20,conditions:['Barrier','Ward']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:'EQ049',Accessory:[]};
+  if(!unetched)g.equippedInstances1061={[hero]:{Weapon:{id:'EQ049',instanceId:copyId}}};
+  g.inventory[hero]=[{id:'LT150',key:itemKey,kind:'loot',qty:1}];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const condition=(game,name)=>S.has(one(game),name);
+ const start=await read(),targetId=one(start).roomEnemyId3301;
+ assert.equal(W.stormBowBasicCopy1061(start,hero),copyId);
+ const history=g=>g.enemyRules1074.receipts.stormBowStatic1061?.[hero];
+ async function attack(client,serial,wantDamage){
+  const attackId='10614956-a0a8-4faf-8e49-00000000000'+serial;
+  const pay=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'storm-bow-chain-shot-attack-payment:'+attackId});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  const actual=damagePacket(await read(),1,{attackerKind:'hero',weaponAttack:true,weaponId:'EQ049',
+   equipmentCard1061:'BASIC',damageType:'Piercing',stormBowBasic1061:{attackId,copyId}},targetId);
+  assert.equal(actual.event.afterDamage,wantDamage);
+  const ack=await client.rpc('COMBAT_COMMAND','',{changes:actual.changes,enemyEvents1074:[actual.event]});
+  assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+  return read();
+ }
+ const first=await attack(a,1,0);
+ assert.equal(one(first).hp,25);
+ assert.equal(condition(first,'Ward'),true);
+ assert.deepEqual(history(first).hits,[{copyId,enemyId:targetId}]);
+ assert.deepEqual(history(first).previous,[]);
+ const second=await attack(a,2,0);
+ assert.equal(one(second).hp,25);
+ assert.equal(condition(second,'Ward'),true);
+ assert.equal(condition(second,'Staggered'),false);
+ assert.deepEqual(history(second),history(first));
+ const ended=once(a.ws,'close'),token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ a.ws.close();await ended;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ assert.deepEqual(history(await read(owner)),history(second));
+ const extra=await owner.rpc('MECHANICS_COMMAND','EXTRA_TURN');
+ assert.equal(extra.type,'MECHANICS_COMMAND_ACK',extra.data.reason);
+ const renewed=await read();
+ assert.equal(renewed.round,first.round);
+ assert.notEqual(history(renewed).turn,history(first).turn);
+ assert.deepEqual(history(renewed).previous,[{copyId,enemyId:targetId}]);
+ const warded=await attack(owner,3,1);
+ assert.equal(condition(warded,'Ward'),false);
+ assert.equal(condition(warded,'Staggered'),false);
+ const staggered=await attack(owner,4,1);
+ assert.equal(condition(staggered,'Staggered'),true);
+ assert.equal(one(staggered).hp,23);
+ assert.equal(staggered.lyra.actions,1);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(condition(saved,'Staggered'),true);
+ assert.deepEqual(history(saved),history(staggered));
+});
 test('EQ049 Chain Shot requires its own paid physical Bow hit, saves the named target and survives rejoin',async()=>{
  const hero='Lyra',tile='0,0',copyId='hosted-physical-storm-bow';
  const {a,b,name}=await room('E001',{enemy:{hp:25,max:25},setup(g,en){

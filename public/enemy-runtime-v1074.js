@@ -535,7 +535,7 @@ function namedBasicWandFollowUpType1061(hero,card){
 async function namedBasicWandFollowUp1061(hero,resolve,followUp){
  const game=G(),bow=followUp.kind==='storm-bow-chain-shot';
  const lightningWeapon=bow?'EQ049':W.secondaryLightningWeapon(game,hero);
- const copyId=window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ const copyId=bow?W.stormBowBasicCopy1061(game,hero):window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
  const cards=window.ascHealingSummonsRules33627;
  const paidCard=followUp.kind==='shock-cartridge-lightning'?cards?.grandReceipt(game,hero):null;
  const capture={game,hero,followUp,lightningWeapon,copyId,paidCard,
@@ -583,8 +583,9 @@ async function settleNamedLightning1061(capture,finish){
  const available=()=>W.arcLightningTargets(game,tileKey,enemy,event,damage).filter(target=>candidates.includes(target));
  const targets=available(),hp=num(enemy.hp),primaryKey=W.find(game,enemy,true)?.key;
  const current=followUp.isCurrent;
- followUp.isCurrent=()=>current()&&S.wearWeapon(game,hero,lightningWeapon)&&
-  window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId===copyId&&num(enemy.hp)===hp&&
+ const equippedCopy=()=>lightningWeapon==='EQ049'?W.stormBowBasicCopy1061(game,hero):
+  window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ followUp.isCurrent=()=>current()&&S.wearWeapon(game,hero,lightningWeapon)&&equippedCopy()===copyId&&num(enemy.hp)===hp&&
   (!paidCard||window.ascHealingSummonsRules33627.grandReceipt(game,hero)===paidCard)&&
   W.find(game,enemy,true)?.key===primaryKey&&available().length>0;
  followUp.waiting=true;
@@ -1043,7 +1044,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const roomRotCloud=roomBound&&online()&&gg.phase==='Hero Phase'&&!immediateWorker&&event.isAttack===true&&
   event.attackerKind==='hero'&&event.attackerId===controlledHero()&&W.enemyId(en)==='E069'&&!!en.roomEnemyId3301;
  const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls=phaseBloodletterRolls??{};
- const stormcleaverRolls={};
+ const stormcleaverRolls={},stormBowStaticRolls={};
  const recordStormcleaverRoll1061=(enemyId,kind,roll)=>{(stormcleaverRolls[enemyId]??={})[kind]=roll};
  const vampiricStrike=counter?.vampiric?counter:phaseStrike;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
@@ -1062,6 +1063,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   deepWounds:committedHeroDamage||paidBloodletterCounter||!!phaseBloodletterRolls,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
   recordStormcleaverRoll1061,stormcleaverCounter1061,
+  recordStormBowStaticRoll1061:(kind,roll)=>{stormBowStaticRolls[kind]=roll},
   recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  const frost=soloFrostNovaCast1061;
@@ -1250,6 +1252,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   else if(!captureNamedLightning1061(capture,effect))settleSecondaryLightning(effect);
  }
  if(Object.keys(stormcleaverRolls).length)event.stormcleaverRolls1061=stormcleaverRolls;
+ if(Object.keys(stormBowStaticRolls).length)event.stormBowStaticRolls1061=stormBowStaticRolls;
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(rawAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  // The Health change can flush Combat while the card is still finishing its local play.
  if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{
