@@ -241,6 +241,7 @@ function attackMods(h,en,c){let L=lvl(h),r=root(),bonus=0,ignore=0;
  }
  if(h==='Kael'){
   let s=St(h);if(s?.nextAttackBonus){bonus+=s.nextAttackBonus;s.nextAttackBonus=0}
+  bonus+=globalThis.ascStatusRules33627?.takeWallRunAttack1061(G(),h)||0;
   if(L>=7&&s?.movedTurn)ignore=Math.max(ignore,1);if(L>=9&&s?.movedTurn){bonus++;ignore=Math.max(ignore,1)};if(L>=11&&Number(r.counters[k(h,'movesTurn')]||0)>=2){bonus+=2;ignore=Math.max(ignore,2)}
  }
  if(h==='Malachar'&&r.buffs[k(h,'Elemental Apotheosis')])bonus+=2;

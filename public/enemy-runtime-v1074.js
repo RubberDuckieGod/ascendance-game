@@ -2778,11 +2778,17 @@ function abilityHeroDamage1061(hero,amount,label,opts={}){
  }:undefined;
  return S.heroDamage(game,hero,amount,{...opts,log,deferDefeat},value=>window.damageHeroBy(hero,value,label,opts));
 }
-function waitForOrbFireStasis1061(game,hero){
- const hit=pending.find(entry=>entry.type==='temporalStasisDefeat1061'&&entry.game===game&&entry.current.target===hero&&
-  entry.effect.ability==='E014.FireBomb');
+let resolvingAbilityStasis1061=null;
+function waitForAbilityStasis1061(game,matches){
+ const hit=[resolvingAbilityStasis1061,...pending].find(entry=>entry?.type==='temporalStasisDefeat1061'&&entry.game===game&&matches(entry));
  if(!hit)return null;
- return new Promise(resolve=>{hit.orbStartSettled=resolve;});
+ return hit.completion??=new Promise(resolve=>{hit.finish=resolve;});
+}
+function waitForOrbFireStasis1061(game,hero){
+ return waitForAbilityStasis1061(game,entry=>entry.current.target===hero&&entry.effect.ability==='E014.FireBomb');
+}
+function waitForNightstalkerRotCloud1061(game,enemy){
+ return waitForAbilityStasis1061(game,entry=>entry.current.en===enemy&&entry.effect.ability==='E069.RotCloud');
 }
 async function settleAbilityStasis1061({current,loss,settle,effect}){
  const {game,en,target}=current;
@@ -3833,8 +3839,9 @@ async function drainPendingEnemyEffects1061(elaraGroups){
  let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();
   if(e.type==='temporalStasisDefeat1061'){
    let settled=false;
+   resolvingAbilityStasis1061=e;
    try{if(gg&&e.game===gg){await settleAbilityStasis1061(e);settled=true;}}
-   finally{e.orbStartSettled?.(settled);}
+   finally{resolvingAbilityStasis1061=null;e.finish?.(settled);}
    continue;
   }
   if(!gg)continue;
@@ -7645,6 +7652,7 @@ Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrost
  playRoomInfernoOverload1061,holdingInferno1061,holdingInfernoOverload1061,withInfernoArea1061,withFlameWaveArea1061,flameWaveAreaResolving1061,
  playRoomLightningLanceOverload1061,holdingLightningLanceOverload1061});
 window.ascEnemyRuntime1074.waitForOrbFireStasis1061=waitForOrbFireStasis1061;
+window.ascEnemyRuntime1074.waitForNightstalkerRotCloud1061=waitForNightstalkerRotCloud1061;
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;

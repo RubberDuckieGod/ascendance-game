@@ -92,6 +92,11 @@ function fixture(options={}){
  if(options.questState)Object.assign(g.campaign,structuredClone(options.questState));
  if(options.q030History)ascEnemyWorld1074.state(g).q030=structuredClone(options.q030History);
  if(options.partyQuestItems)g.partyQuestItems=structuredClone(options.partyQuestItems);
+ if(options.craftedNightWhisper){
+  if(Object.values(g.equipmentDecks).some(deck=>deck.includes('EQ044')))
+   throw Error('Night’s Whisper has no ordinary stock copy.');
+  g.craftedSpecials=[{recipeId:'CR118',resultId:'EQ044',name:'Night’s Whisper',owner:actor,at:'native-crafted-EQ044'}];
+ }
  for(const hero of party){
   const body=ascStatusRules33627.body(g,hero),placement=options.heroes?.[hero]||{},point=(placement.key||'0,0').split(',').map(Number);
   // High Health is fixture isolation for repeated boss attacks, not an override
@@ -16491,6 +16496,64 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])for(const accept of [true,false])test(
+ `EQ044 ${hosted?'hosted':'solo'} native Q038 waits for ${accept?'accepted':'declined'} Temporal Stasis before Death’s Dance`,async({browser},info)=>{
+ const encounter='native-en066-rot-cloud-deaths-dance';
+ const room=await setup(browser,{quest:'Q038',party:['Lyra','Aldric','Vaelis'],actor:'Lyra',threeClients:true,
+  turnActions:{Lyra:3,Aldric:0,Vaelis:2},heroes:{Lyra:{hp:8,maxHp:8},Aldric:{hp:1,maxHp:12},Vaelis:{key:'1,0',hp:7,maxHp:7}},
+  equipped:{Lyra:{Weapon:'EQ044'}},craftedNightWhisper:true,cards:{Vaelis:['H004-011']},deckCards:{Lyra:['H002-001','H002-004']},
+  questState:{activeEvent:'WE013',questStatus:{Q036:'Completed',Q038:'Available'},c3CampaignVictory:true,c3MountainHeartChoice:'Harmonize',
+   history:[{quest:'Q036',event:'WE012',day:4,outcome:'Completed'}]},
+  tiles:{'0,0':{id:'L137',name:'Fungal Hollow',terrain:'Forest',traits:['Forest','Fungal'],revealed:true},
+   '1,0':{id:'L136',name:'Rootway Crossing',terrain:'Forest',traits:['Forest'],revealed:true}},
+  activeEncounterToken:encounter,activeEncounterCard:'EN066',enemies:[{id:'E069'},{id:'E069'}]},hosted);
+ const [attacker,,chooser=attacker]=room.pages;
+ const view=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,vaelis=S.body(g,'Vaelis');
+  return {round:g.round,actions:g.lyra.actions,hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),
+   hp:g.hp,at:W.key(S.position(g,'Aldric')),stasis:g.temporalStasis33611??null,
+   ownerActions:vaelis.actions,ownerHeld:vaelis.hand.map(card=>card.uid),ownerDiscard:vaelis.discard.map(card=>card.uid),
+   alive:W.all(g).map(({en})=>({id:W.enemyId(en),hp:en.hp})),used:Object.keys(g.extraTurns33621?.used||{}),
+   extra:g.extraTurns33621?.active?.Lyra??null,weapon:g.equipped.Lyra.Weapon,
+   itemCopies:g.inventory.Lyra.filter(item=>item.id==='EQ044').length};
+ });
+ const attack=async hp=>{
+  await attacker.locator('#attack').click();
+  const dialog=attacker.getByRole('dialog',{name:'Choose attack target',exact:true});
+  await dialog.getByRole('button',{name:'Blightling',exact:true}).filter({hasText:`${hp} Health`}).first().click();
+ };
+ try{
+  const before=await view(attacker),[{hp:firstHealth}]=before.alive;
+  expect(before).toMatchObject({round:3,actions:3,hand:[],hp:1,at:'0,0',stasis:null,ownerActions:2,
+   alive:[{id:'E069',hp:9},{id:'E069',hp:9}],used:[],extra:null,weapon:'EQ044',itemCopies:0});
+  expect(before.deck).toHaveLength(2);expect(before.ownerHeld).toHaveLength(1);
+  await attack(firstHealth);
+  const dialog=hosted?chooser.locator('#reactionOverlay'):chooser.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+  await expect(dialog).toContainText(/Aldric would be defeated|Rot Cloud would defeat Aldric/);
+  if(hosted)await expect(attacker.locator('#reactionOverlay')).toBeHidden();
+  const held={...before,actions:2,alive:[{id:'E069',hp:9}]};
+  await expect.poll(()=>view(chooser)).toEqual(held);
+  await dialog.getByRole('button',{name:accept?'Play Temporal Stasis (2 Actions)':hosted?'Decline':'Decline Reaction',exact:true}).click();
+  const settled={...held,actions:3,hand:before.deck,deck:[],hp:accept?1:0,at:accept?'9999,9999':'0,0',
+   ownerActions:accept?0:2,ownerHeld:accept?[]:before.ownerHeld,ownerDiscard:accept?before.ownerHeld:[],extra:'EQ044'};
+  for(const page of room.pages)await expect.poll(async()=>{
+   const data=await view(page);return {...data,used:data.used.length,stasis:!!data.stasis};
+  }).toEqual({...settled,used:1,stasis:accept});
+  const after=await view(chooser);
+  expect(after.used[0]).toMatch(/^Lyra:EQ044:/);
+  if(accept)expect(after.stasis).toMatchObject({from:'0,0',cardUid:before.ownerHeld[0]});
+  await attacker.locator('#attack').click();
+  await expect.poll(()=>view(attacker)).toMatchObject({actions:2,alive:[{id:'E069',hp:1}],used:after.used,hand:after.hand});
+  await attacker.locator('#attack').click();
+  await expect.poll(()=>view(attacker)).toMatchObject({actions:1,alive:[],used:after.used,hand:after.hand});
+  const later=await view(attacker);
+  await reload(room,hosted?2:0,{claimTurn:false});
+  await expect.poll(()=>view(chooser)).toEqual(later);
+  await info.attach('eq044-rot-cloud-deaths-dance',{body:JSON.stringify({hosted,accept,before,held,settled:after,later,restored:await view(chooser)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`LT142 ${multi?'Room':'Solo'} native Q010 chooses a Ballista or the Gate and pays an actual Banner Attack`,async({browser})=>{
  const room=await setup(browser,{quest:'Q010',party:['Lyra','Aldric'],bannerOwner:'Aldric',
   tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true,revealResolved:true}},
@@ -23477,6 +23540,111 @@ for(const hosted of [false,true])test(`H015-009 ${hosted?'hosted':'solo'} native
  }finally{await room.close()}
 });
 
+for(const mode of ['solo-stop','hosted-continue','solo-occupied'])test(
+ `H002-017 ${mode.startsWith('hosted')?'hosted':'solo'} native Wall Runner ${mode==='solo-occupied'?'ends Engaged without Stealth':mode==='solo-stop'?'grants Stealth after stopping at the first Location':'waives both Difficult Terrain departures and grants Stealth after rejoin'}`,
+ async({browser},info)=>{
+ const hosted=mode==='hosted-continue',occupied=mode==='solo-occupied',hero='Lyra',cardId='H002-017';
+ const room=await setup(browser,{quest:'Q017',actor:hero,party:[hero,'Aldric'],turnActions:{Lyra:2,Aldric:3},
+  heroes:{Aldric:{key:'-2,0'}},cards:{Lyra:[cardId]},questState:{activeEvent:'WE006',questStatus:{Q017:'Available'}},
+  tiles:{'0,0':{id:'L076',name:'Sewer Junction',terrain:'Underground',traits:['Underground','Sewer','Difficult Terrain'],edges:{N:true,E:true,S:true,W:true}},
+   '1,0':{id:'L077',name:'Flooded Cistern',terrain:'Underground',traits:['Underground','Water','Difficult Terrain'],edges:{N:true,E:true,W:true}},
+   '2,0':{id:'L078',name:'Smuggler Tunnel',terrain:'Underground',traits:['Underground','Tunnel'],edges:{N:true,E:true,W:true}}},
+  enemies:occupied?[{id:'E039',key:'1,0',patch:{hp:5,max:5,conditions:['Hidden']}}]:[]},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,cardId})=>{
+  const choice=ascHealingSummonsRules33627.passiveChoices(g,hero)[0];
+  return {x:g.lyra.x,actions:heroActionCount(hero),hand:g.lyraHand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:g.lyraDiscard.filter(card=>card.id===cardId).map(card=>card.uid),stealth:ascStatusRules33627.has(g.lyra,'Stealth'),
+   terrain:['0,0','1,0'].map(k=>g.tiles[k].traits.includes('Difficult Terrain')),siteHp:g.tiles['1,0'].enemies[0]?.hp??null,
+   choice:choice?{id:choice.id,type:choice.type,cardUid:choice.cardUid,tileKey:choice.tileKey}:null};
+ },{hero,cardId});
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ const card=owner.locator('#lyraHand').getByRole('button',{name:/^Wall Runner\b/});
+ const title='Wall Runner: choose a connected revealed Location';
+ const first=owner.getByRole('dialog',{name:title+' (Cancel keeps the card)',exact:true});
+ const second=owner.getByRole('dialog',{name:title,exact:true});
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toEqual({x:0,actions:2,hand:[expect.any(String)],discard:[],stealth:false,terrain:[true,true],siteHp:occupied?5:null,choice:null});
+  await card.click();
+  await expect(first.getByRole('button',{name:'Flooded Cistern',exact:true})).toBeVisible();
+  await expect(first.getByRole('button',{name:/^Smuggler Tunnel/})).toHaveCount(0);
+  await first.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await card.click();
+  await first.getByRole('button',{name:'Flooded Cistern',exact:true}).click();
+  let moved=null;
+  if(!occupied){
+   await expect(second.getByRole('button',{name:'Smuggler Tunnel',exact:true})).toBeVisible();
+   if(peer)await expect(peer.getByRole('dialog',{name:title,exact:true})).toHaveCount(0);
+   const waiting=await read(owner);
+   expect(waiting.choice).toEqual({id:expect.any(String),type:'wallRunnerSecond1061',cardUid:uid,tileKey:'1,0'});
+   moved={...before,x:1,actions:0,hand:[],discard:[uid],choice:waiting.choice};
+   await check(moved);
+   if(hosted){
+    await reload(room,0,{claimTurn:false});
+    await check(moved);
+    await owner.getByRole('button',{name:'Resolve Wall Runner',exact:true}).click();
+   }
+   await second.getByRole('button',{name:hosted?'Smuggler Tunnel':'Stay here',exact:true}).click();
+  }
+  const finished={...before,x:hosted?2:1,actions:0,hand:[],discard:[uid],stealth:!occupied};
+  await check(finished);
+  await expect(second).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  await check(finished);
+  expect(dialogs).toEqual([]);
+  await info.attach('h002-017-wall-runner',{contentType:'application/json',
+   body:JSON.stringify({mode,before,moved,finished,restored:await read(owner)})});
+ }finally{await room.close()}
+});
+
+test('H002-017 solo native Wall Runner can pay for Marsh Crossing while keeping its terrain waiver',async({browser},info)=>{
+ const hero='Lyra',cardId='H002-017';
+ // Load the authored Marsh tile from a prepared local save, independently of current Quest pool selection.
+ const room=await setup(browser,{quest:'Q002',actor:hero,party:[hero],turnActions:{Lyra:4},
+  searchLocation:'L038',heroes:{Lyra:{conditions:['Surefooted']}},cards:{Lyra:[cardId]}});
+ const [owner]=room.pages;
+ const read=()=>owner.evaluate(({hero,cardId})=>{
+  const unit=ascStatusRules33627.body(g,hero);
+  return {tile:g.tiles[`${unit.x},${unit.y}`]?.id,actions:heroActionCount(hero),
+   hand:g.lyraHand.filter(row=>row.id===cardId).map(row=>row.uid),
+   discard:g.lyraDiscard.filter(row=>row.id===cardId).map(row=>row.uid),
+   waiverStamp:unit.firstVisitTerrainIgnore1063??null,stealth:ascStatusRules33627.has(unit,'Stealth'),
+   waiverAvailable:ascMerchantTerrainRules33627.terrainFree(g,hero,g.tiles['0,0'],false)};
+ },{hero,cardId});
+ try{
+  await owner.evaluate(()=>{
+   const river=structuredClone(LOCS.find(row=>row.id==='L004'));
+   // Rotate the authored north/south River Crossing around its centre for reciprocal east/west edges.
+   Object.assign(g.tiles['1,0'],river,{edges:{N:0,E:1,S:0,W:1},revealed:true,visited:true,
+    revealResolved:true,firstVisitUsed:true,firstVisitTriggered:true,enemies:[]});
+   delete g.tiles['-1,0'];
+   render();
+  });
+  const before=await read();
+  expect(before).toEqual({tile:'L038',actions:4,hand:[expect.any(String)],discard:[],waiverStamp:null,stealth:false,waiverAvailable:true});
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Wall Runner\b/}).click();
+  const first=owner.getByRole('dialog',{name:'Wall Runner: choose a connected revealed Location (Cancel keeps the card)',exact:true});
+  await expect(first.getByRole('button',{name:'River Crossing · Ignore Difficult Terrain',exact:true})).toBeVisible();
+  await first.getByRole('button',{name:'River Crossing · Pay for Difficult Terrain · 1 extra Action',exact:true}).click();
+  const second=owner.getByRole('dialog',{name:'Wall Runner: choose a connected revealed Location',exact:true});
+  await expect(second.getByRole('button',{name:'Marsh Crossing',exact:true})).toBeVisible();
+  const [uid]=before.hand;
+  const moved={...before,tile:'L004',actions:1,hand:[],discard:[uid]};
+  await expect.poll(read).toEqual(moved);
+  await second.getByRole('button',{name:'Marsh Crossing',exact:true}).click();
+  const finished={...moved,tile:'L038',stealth:true};
+  await expect.poll(read).toEqual(finished);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(read).toEqual(finished);
+  await info.attach('h002-017-wall-runner-marsh-option',{contentType:'application/json',
+   body:JSON.stringify({before,moved,finished,restored:await read(),source:'authored-tile-save-compatibility'})});
+ }finally{await room.close()}
+});
+
 test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before its named Arrival',async({browser},info)=>{
  const hero='Lyra',site='1,0',gland='LT083',unrelated='LT031';
  const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,cards:{[hero]:[]},lootStock:[unrelated,gland],
@@ -24086,7 +24254,8 @@ for(const hosted of [false,true])for(const scope of ['Attack','Perfect Form','Wi
   state??=g;const S=ascStatusRules33627,W=ascEnemyWorld1074,hero='Kael',unit=S.body(state,hero);
   const zone=rows=>rows.map(({id,uid})=>({id,uid}));
   return {actions:unit.actions,key:W.key(S.position(state,hero)),form:S.perfectForm(state,hero),
-   receipt:S.innerFocus1061(state,hero),count:unit.cardsPlayedTurn??0,bonus:unit.nextAttackBonus??0,
+   receipt:S.innerFocus1061(state,hero),count:unit.cardsPlayedTurn??0,
+   bonus:(unit.nextAttackBonus??0)+S.wallRunAttackBonus1061(state,hero),
    hand:zone(unit.hand),deck:zone(unit.deck),discard:zone(unit.discard),
    hp:W.all(state).find(({en})=>en.name==='Focus Raider')?.en.hp??null,
    otherHp:W.all(state).find(({en})=>en.name==='Other Raider')?.en.hp??null,
@@ -25912,5 +26081,95 @@ for(const hosted of [true,false])test(`H004-011 ${hosted?'hosted':'solo'} named 
   await expect.poll(()=>read(owner)).toMatchObject(returnShape);
   expect(errors).toEqual([]);
   await info.attach('temporal-stasis-orb-fire-activation',{body:JSON.stringify({hosted,initial,before,held,waitMs,settled,returned:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const counter of [false,true])test(
+ `H009-016 ${hosted?'hosted':'solo'} native Wall Run ${counter?'expires before Counter Strike':'adds one to the next Basic once'}`,async({browser},info)=>{
+ const hero='Kael',start='0,0',clearing='0,1',road='0,2';
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{[hero]:3},cards:{[hero]:counter?['H009-016','H009-018']:['H009-016']},
+  deckCards:{[hero]:['H009-001','H009-002','H009-003']},
+  equipped:{[hero]:{Weapon:null,Armor:counter?'EQ093':null,Accessory:[]}},
+  heroes:{[hero]:{key:start,hp:9,maxHp:9,conditions:counter?['Guarded',{name:'Barrier',remaining:2}]:[]},Aldric:{key:'1,1'}},
+  tiles:{[start]:{id:'L002',name:'Dense Woods',terrain:'Forest',traits:['Outdoor','Forest','Difficult Terrain'],edges:{N:1,S:1}},
+   [clearing]:{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{N:1,E:1,S:1,W:1}},
+   [road]:{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],edges:{N:1,E:1,W:1}},
+   '1,1':{id:'L036',name:'Hunter’s Lodge',terrain:'Forest',traits:['Outdoor','Structure'],edges:{N:1,E:1,W:1}}},
+  enemies:[{id:'E001',key:counter?road:clearing},...(counter?[]:[{id:'E004',key:clearing}])],
+  questState:{activeEvent:'WE001'}},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  if(counter)await page.evaluate(()=>{Math.random=()=>0;});
+ }
+ const read=(page,state=null)=>page.evaluate(state=>{
+  state??=g;
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,unit=S.body(state,'Kael'),target=W.all(state).find(({en})=>W.enemyId(en)==='E001');
+  return {round:state.round,key:W.key(S.position(state,'Kael')),actions:unit.actions,hp:unit.hp,
+   hand:unit.hand.map(({id,uid})=>({id,uid})),discard:unit.discard.map(({id,uid})=>({id,uid})),
+   receipt:unit.wallRunAttack1061??null,bonus:S.wallRunAttackBonus1061(state,'Kael'),
+   equippedArmor:state.equipped.Kael.Armor,
+   otherHp:W.all(state).find(({en})=>W.enemyId(en)==='E004')?.en.hp??null,
+   target:target?{key:target.key,id:target.en.roomEnemyId3301||target.en.enemyUid1074,hp:target.en.hp,armor:target.en.armor}:null};
+ },state);
+ try{
+  const before=await read(owner),[wall,reaction]=before.hand;
+  expect(before).toMatchObject({key:start,actions:3,receipt:null,bonus:0,target:{hp:6,armor:1}});
+  expect(wall.id).toBe('H009-016');
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Wall Run · 1',exact:true});
+  const choice=owner.getByRole('dialog',{name:'Wall Run: choose a connected revealed Location (Cancel keeps the card)',exact:true});
+  await card.click();
+  await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect.poll(()=>read(owner)).toEqual(before);
+  await card.click();
+  await choice.getByRole('button',{name:'Woodland Clearing',exact:true}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({key:clearing,actions:2,hand:before.hand.slice(1),discard:[wall],
+   receipt:{cardUids:[wall.uid]},bonus:1});
+  const moved=await read(owner);
+  if(peer)await expect.poll(async()=>read(peer,await canonical(peer))).toEqual(moved);
+  let first=null,after,restored,phaseAttack=null;
+  if(counter){
+   const prompt=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Counter Strike',exact:true});
+   await Promise.all([finishRound(room),prompt.getByRole('button',{name:'Use Counter Strike (0 Actions)',exact:true}).click({timeout:22000})]);
+   const attacks=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.attacks)))).flat()
+    .filter(hit=>hit.enemy==='E001'&&hit.hero==='Kael'&&hit.round===before.round);
+   expect(attacks).toHaveLength(1);
+   phaseAttack=attacks[0];
+   expect(phaseAttack).toMatchObject({key:clearing,uid:before.target.id});
+   const reactionReceipts=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.reactions)))).flat()
+    .filter(receipt=>receipt.id==='H009-018'&&receipt.accepted);
+   expect(reactionReceipts).toHaveLength(1);
+   expect(reactionReceipts[0]).toMatchObject({before:2,after:2,inHand:false,inDiscard:true});
+   after=await read(owner);
+   expect(after).toMatchObject({round:before.round+1,key:clearing,hp:before.hp,receipt:null,bonus:0,discard:[wall,reaction],
+    target:{key:clearing,id:before.target.id,hp:5}});
+  }else{
+   await owner.locator('#attack').click();
+   await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
+   await expect.poll(()=>read(owner)).toMatchObject({actions:1,receipt:null,bonus:0,target:{id:before.target.id,hp:4}});
+   first=await read(owner);
+   if(peer)await expect.poll(async()=>read(peer,await canonical(peer))).toEqual(first);
+   else{
+    await reload(room,0,{claimTurn:false});
+    restored=await read(owner);
+    expect(restored).toEqual(first);
+   }
+   await owner.locator('#attack').click();
+   await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
+   await expect.poll(async()=>{
+    after=await read(owner);
+    return after;
+   }).toMatchObject({actions:0,receipt:null,bonus:0,target:{id:before.target.id,hp:3}});
+  }
+  expect(after.otherHp).toBe(before.otherHp);
+  if(peer)await expect.poll(async()=>read(peer,await canonical(peer))).toEqual(after);
+  if(!restored){
+   await reload(room,0,{claimTurn:false});
+   restored=await read(owner);
+   expect(restored).toEqual(after);
+  }
+  expect(dialogs).toEqual([]);
+  await info.attach('h009-016-wall-run-turn-attack',{body:JSON.stringify({hosted,counter,before,moved,first,after,restored,phaseAttack}),contentType:'application/json'});
  }finally{await room.close()}
 });

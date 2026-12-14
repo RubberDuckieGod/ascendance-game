@@ -595,3 +595,58 @@ test('A paid Steel Battle Axe Basic sunders the actual Bodyguard and rejects the
  assert.match(Counter.settle(game,approved,{...basic,sourceEnemyId:'physical-guard'}).error,/original attacker and current defenses/);
  assert.equal(chief.hp,8);
 });
+
+function playWallRun(){
+ const hero='Kael',game=state(hero,false),H=require('../public/healing-summons-rules-33627.js');
+ const card={id:'H009-016',uid:'paid-wall-run',cost:1,speed:'Action',name:'Wall Run'};
+ const unit=World.S.body(game,hero);
+ game.activeHero=hero;
+ game.tiles['2,0']=tile({W:1},game.tiles['0,0'].enemies.splice(0));
+ game.tiles['1,0'].edges.E=1;
+ game.tiles['0,0'].traits=['Difficult Terrain'];
+ unit.hand.unshift(card);
+ unit.actions=3;
+ const move=H.playCard(game,hero,{cardId:card.id,cardUid:card.uid,tileKey:'1,0'},{commandId:'wall-run-paid-move'});
+ assert.equal(move.error,undefined,move.error);
+ assert.deepEqual([move.cost,unit.actions,unit.x,unit.discard],[1,2,1,[card]]);
+ assert.equal(H.completeEntry(game,hero,{tileKey:'1,0',entryId:move.entryReceipt.id}).completed,true);
+ return {game,unit};
+}
+
+test('H009-016 direct Wall Run cannot boost the true zero-damage Counter Strike after Kael ends his turn',()=>{
+ const hero='Kael',A=require('../public/enemy-hero-attack-v1074.js'),S=World.S,{game,unit}=playWallRun();
+ assert.equal(A.preview(game,hero,{key:'1,0'}).attackValue,3);
+ S.heroEnd(game,hero,{token:'wall-run-kael-end'});
+ World.heroEnd(game,hero,{token:'wall-run-kael-end'});
+ game.phase='World Phase';
+ game.passedHeroes32521={[hero]:true};
+ const phaseBefore=structuredClone(game),enemy=game.tiles['2,0'].enemies[0];
+ World.activationStart(game,enemy);
+ assert.equal(World.moveUnit(game,{type:'moveEnemy',targetUid:'raider',toKey:'1,0'}),true);
+ unit.conditions=[{name:'Barrier',remaining:2}];
+ assert.equal(S.heroDamage(game,hero,2,{damageType:'Physical',isAttack:true,meleeAttack:true,enemyRules1074:true}),0);
+ const approved=Counter.offer(phaseBefore,{...request(phaseBefore,hero),hitId:enemy.enemyState1074.activationToken+'/1',
+  hit:{heroKey:'1,0',enemyKey:'1,0',heroHpBefore:8,heroHpAfter:unit.hp,attackResolved:true,enemyRoute:['2,0','1,0']}});
+ assert.equal(approved.error,undefined,approved.error);
+ const attack=A.resolve(game,hero,{key:'1,0'}).attackValue;
+ const result=Counter.settle(phaseBefore,approved,{...strike(hero),incoming:attack,afterDamage:attack,enemyHpAfter:6-attack,
+  beforeState:enemy.enemyState1074,heroConditions:unit.conditions});
+ assert.deepEqual([game.round,attack,result.damage,result.afterHp,unit.actions],[2,2,2,4,2]);
+ assert.deepEqual(unit.discard.map(card=>card.uid),['paid-wall-run']);
+});
+
+test('H009-016 direct Wall Run adds one only to the next Attack and preserves independent pending bonuses',()=>{
+ const hero='Kael',A=require('../public/enemy-hero-attack-v1074.js'),S=World.S,{game,unit}=playWallRun();
+ unit.nextAttackBonus=2;
+ const restored=JSON.parse(JSON.stringify(game)),target={key:'1,0'};
+ assert.equal(A.preview(restored,hero,target).attackValue,5);
+ assert.equal(A.resolve(restored,hero,target).attackValue,5);
+ assert.equal(A.resolve(restored,hero,target).attackValue,2);
+ unit.nextAttackBonus=2;
+ S.heroEnd(game,hero,{token:'wall-run-kael-end'});
+ World.heroEnd(game,hero,{token:'wall-run-kael-end'});
+ game.passedHeroes32521={[hero]:true};
+ game.phase='World Phase';
+ assert.equal(unit.nextAttackBonus,2);
+ assert.equal(A.resolve(game,hero,target).attackValue,4);
+});

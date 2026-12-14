@@ -349,7 +349,7 @@
   values.conditions+=num(status.bonus)-Number(wasStaggered);if(wasStaggered)S.remove(b,'Staggered');
   // Generic next-Attack bonuses are consumed exactly once, before a later stat read.
   if(h==='Malachar')S.normalizeVolatileMagic1061(b);
-  values.pending+=num(b.nextAttackBonus);b.nextAttackBonus=0;
+  values.pending+=num(b.nextAttackBonus)+S.takeWallRunAttack1061(g,h);b.nextAttackBonus=0;
   const sacrifice=M.sacrificialPower?.(g,h);
   if(sacrifice&&M.consumeSacrificialPower(g,h,sacrifice.cardUid))values.pending+=4;
   if(num(b.cassianAttackBuffUntilRound,-1)>=R)values.pending++;

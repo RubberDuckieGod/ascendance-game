@@ -1111,11 +1111,6 @@ function lyraAttackEnemy(e,label,bonus=0,source){
  return {dmg,dead,wasExposed:exposed,rapidShot,sweepingArc};
 }
 function lyraEnemyHere(label){return chooseEnemyAtTile(g.tiles[key(g.lyra.x,g.lyra.y)],label)}
-function lyraMoveChoice(label,maxSteps=1,freeMoveAction=false){
- if(freeMoveAction&&window.heroMayMoveFree33621?.('Lyra')===false)return;
- let pos={x:g.lyra.x,y:g.lyra.y};
- for(let step=0;step<maxSteps;step++){let ns=neighbors(pos.x,pos.y);if(!ns.length)break;let raw=prompt(`${label}: choose connected Location${maxSteps>1?` (step ${step+1}/${maxSteps})`:''}. Cancel to stop.\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));if(raw===null)break;let n=parseInt(raw,10)-1;if(!ns[n])break;pos=ns[n];enterHeroLocation('Lyra',pos.x,pos.y,label,{freeMoveAction})}
-}
 function renderLyraHand(){
  if(!g.lyraHand)return;$('#lyraDeckSummary').textContent=`Deck ${g.lyraDeck.length} · Hand ${g.lyraHand.length} · Discard ${g.lyraDiscard.length}`;
  let b=$('#lyraHand');b.innerHTML='';g.lyraHand.forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';let ok=mpCanControl('Lyra')&&c.speed==='Action'&&controlledHero()==='Lyra'&&g.phase==='Hero Phase'&&g.lyra.actions>=c.cost&&!busy();if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())ok=false;x.disabled=!ok;x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Lyra');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(ok)x.onclick=()=>playLegacyHandButton1061('Lyra',c,playLyraCard);b.appendChild(x)})
@@ -1375,7 +1370,7 @@ async function playScoutAhead1061(card){
 
 function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
- if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
+ if(c.id==='H002-013'||c.id==='H002-015'||c.id==='H002-017')return window.ascHealingSummons33627.play(c);
  if(c.id==='H002-012')return playScoutAhead1061(c);
  const followUp=window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(c.id);
  const twinfang=window.ascTwinfangFlurry1061;
@@ -1461,7 +1456,6 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    });
    if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
- }else if(c.name==='Wall Runner'){g.lyra.actions-=c.cost;lyraMoveChoice('Wall Runner',2);if(!livingEnemies(g.tiles[key(g.lyra.x,g.lyra.y)]).length)g.lyra.stealth=true;
  }else if(c.id==='H002-018'){
    return thievesToolsResolve(c);
  }else if(c.id==='H002-019'){
@@ -6317,7 +6311,7 @@ function chooseExtraEnemy(h,c){
  const raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));
  return opts[parseInt(raw,10)-1]||null;
 }
-function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);if(!window.ascEnemyRuntime1074?.hasNamedLightningDefeat1061(h,q.en)&&!window.ascBasicWeaponFollowUp1061?.holdsPaidCleaveDefeat1061(h,c,q))q001AfterEnemyDefeat();return true}return false}
+function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus+(globalThis.ascStatusRules33627?.takeWallRunAttack1061(g,h)||0),arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);if(!window.ascEnemyRuntime1074?.hasNamedLightningDefeat1061(h,q.en)&&!window.ascBasicWeaponFollowUp1061?.holdsPaidCleaveDefeat1061(h,c,q))q001AfterEnemyDefeat();return true}return false}
 function heroesAt(h,includeSelf=true){let p=heroPos(h);return partyHeroes().filter(x=>includeSelf||x!==h).filter(x=>!heroDefeated(x)).filter(x=>{let q=heroPos(x);return q.x===p.x&&q.y===p.y})}
 function choosePartyHero(list,label){if(!list.length)return null;if(list.length===1)return list[0];let raw=prompt(label+'\n'+list.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\n'));return list[parseInt(raw,10)-1]||null}
 function genericExtraSupport(h,c){
@@ -13863,6 +13857,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!data?.heroes||!g)return false;const incoming=Number(data.seq||0);if(incoming<heroSeq){diag('HERO_STATE_OLD_IGNORED_3303',{incoming,current:heroSeq,reason});return false}heroSeq=Math.max(heroSeq,incoming);
    try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;if(s.noHealUntilTurnEnd===true)root.noHealUntilTurnEnd=true;else if(s.noHealUntilTurnEnd===false)delete root.noHealUntilTurnEnd;
      if(h==='Kael'&&typeof s.craneStance1061==='boolean')root.connectedAttackThisTurn=s.craneStance1061;
+     if(h==='Kael'&&Object.hasOwn(s,'wallRunAttack1061')){
+       if(s.wallRunAttack1061)root.wallRunAttack1061=clone(s.wallRunAttack1061);
+       else delete root.wallRunAttack1061;
+     }
      for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
      if(data.arrowsMoveState1070)window.ascEncounterEffects1070?.applyArrowsMoveState(g,data.arrowsMoveState1070);
      if(Object.hasOwn(data,'holdFast1061')){

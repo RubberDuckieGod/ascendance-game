@@ -33341,3 +33341,158 @@ for(const {id:cardId,name,bonus,damageType} of [
  assert.equal((await cast()).data.duplicate,true);
  for(const next of [await canonical(b),await restored()])assert.deepEqual(view(next),expected);
 });
+
+function wallRunFixture1061(g,enemy,{reaction=false}={}){
+ const hero='Kael',wallRun={id:'H009-016',uid:'earned-wall-run',name:'Wall Run',category:'Movement',cost:1,speed:'Action'};
+ const counter={id:'H009-018',uid:'earned-wall-run-counter',name:'Counter Strike',category:'Attack',cost:0,speed:'Reaction'};
+ const dense='0,0',clearing='0,1',path='0,2',lodge='1,1';
+ Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+ g.activeHero=hero;g.partyHeroes=[hero,'Aldric'];
+ g.hero={x:1,y:1};
+ const location=(id,name,traits,edges,enemies=[])=>({id,name,terrain:'Forest',traits,edges,visited:true,
+  revealed:true,revealResolved:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false,enemies});
+ g.tiles={
+  [dense]:location('L002','Dense Woods',['Outdoor','Forest','Difficult Terrain'],{N:1,S:1}),
+  [clearing]:location('L003','Woodland Clearing',['Outdoor','Forest'],{N:1,E:1,S:1,W:1},reaction?[]:[enemy]),
+  [path]:location('L001','Forest Path',['Outdoor','Forest'],{N:1,E:1,W:1},reaction?[enemy]:[]),
+  [lodge]:location('L036','Hunter’s Lodge',['Outdoor','Structure'],{N:1,E:1,W:1}),
+ };
+ g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:reaction?[{name:'Barrier',remaining:2}]:[],
+  deck:[],hand:reaction?[wallRun,counter]:[wallRun],discard:[]}};
+ g.equipped[hero]=reaction?{Armor:'EQ093',Accessory:[]}:{Accessory:[]};g.inventory[hero]=[];g.levels[hero]=1;g.xp[hero]=0;
+ return {hero,wallRun,counter,clearing,path};
+}
+
+async function payWallRun1061(owner,peer,cardId='H009-016',cardUid='earned-wall-run'){
+ const read=async client=>(await client.canonical()).data.game;
+ const movement={cardId,cardUid,tileKey:'0,1'};
+ const before=S.body(await read(peer),'Kael').actions;
+ const wrong=await owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...movement,cardUid:'wall-run-wrong-physical'});
+ assert.match(wrong.data.reason,/actual Wall Run/);
+ const played=await owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',movement);
+ assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+ assert.equal(played.data.result.cost,1);
+ const entry=played.data.result.entryReceipt;
+ if(entry){
+  const done=await owner.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{tileKey:'0,1',entryId:entry.id});
+  assert.equal(done.type,'MECHANICS_COMMAND_ACK',done.data.reason);
+ }
+ const current=await read(peer),unit=S.body(current,'Kael');
+ assert.deepEqual([unit.x,unit.y,unit.actions,unit.discard.map(row=>row.uid)],[0,1,before-1,[cardUid]]);
+ return current;
+}
+
+test('H009-016 hosted paid Wall Run applies the exact next Basic once and preserves it through a failed save',async(t)=>{
+ const A=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Kael',{a:owner,b:peer,name}=await room('E001',{owner:hero,setup:wallRunFixture1061});
+ const file=path.join(dir,name+'.json'),read=async client=>(await client.canonical()).data.game;
+ const moved=await payWallRun1061(owner,peer),unit=S.body(moved,hero);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(S.body(saved,hero).wallRunAttack1061,unit.wallRunAttack1061);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const afterJoin=await read(resumed);
+ assert.deepEqual(S.body(afterJoin,hero).wallRunAttack1061,unit.wallRunAttack1061);
+ const claimed=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ const attack=async(actionId)=>{
+  const paid=await resumed.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const state=await read(resumed),enemy=one(state),enemyId=enemy.roomEnemyId3301;
+  const damage=Math.max(1,A.preview(state,hero,{key:'0,1'}).attackValue-enemy.armor);
+  const cmd={id:actionId,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{enemyId,incoming:damage,afterDamage:damage,
+   beforeState:enemy.enemyState1074,attack:{isAttack:true,attackerKind:'hero',attackerId:hero,damageType:'Physical',
+    melee:true,ranged:false,weaponAttack:false,eventId:actionId,equipmentCard1061:'BASIC'}}]};
+  return {state,damage,commit:()=>resumed.rpc('COMBAT_COMMAND','',cmd)};
+ };
+ const first=await attack('wall-run-boosted-basic');
+ const original=one(first.state).hp,basis=first.damage-1;
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await first.commit()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(S.body(await read(peer),hero).wallRunAttack1061,unit.wallRunAttack1061);
+ assert.equal(one(await read(peer)).hp,original);
+ const accepted=await first.commit();
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await first.commit()).data.duplicate,true);
+ const second=await attack('wall-run-following-basic');
+ assert.equal(second.damage,basis);
+ assert.equal(S.body(second.state,hero).wallRunAttack1061,undefined);
+ assert.equal(one(second.state).hp,original-first.damage);
+ const secondResult=await second.commit();
+ assert.equal(secondResult.type,'COMBAT_COMMAND_ACK',secondResult.data.reason);
+ const final=await read(peer),disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(final).hp,original-first.damage-second.damage);
+ assert.deepEqual(S.body(final,hero).discard.map(card=>card.uid),['earned-wall-run']);
+ assert.equal(S.body(final,hero).wallRunAttack1061,undefined);
+ assert.deepEqual([one(disk).hp,S.body(disk,hero).actions],[one(final).hp,S.body(final,hero).actions]);
+ assert.equal(S.body(disk,hero).wallRunAttack1061,undefined);
+ assert.deepEqual(unit.wallRunAttack1061.cardUids,['earned-wall-run']);
+ t.diagnostic(JSON.stringify({route:['L002','L003'],payment:[unit.actions+1,unit.actions],
+  cardUid:'earned-wall-run',receipt:unit.wallRunAttack1061,damage:[first.damage,second.damage],basis,
+  enemyHp:[original,one(second.state).hp,one(final).hp],failedSavePreserved:true,duplicateBlocked:true,rejoined:true}));
+});
+
+test('H009-016 hosted Wall Run expires before the same Round’s exact paid Counter Strike',async(t)=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Kael',cardUid='earned-wall-run-counter';
+ const {a:owner,b:peer,name}=await room('E001',{owner:hero,setup:(game,enemy)=>wallRunFixture1061(game,enemy,{reaction:true})});
+ const moved=await payWallRun1061(owner,peer);
+ const read=async client=>(await client.canonical()).data.game;
+ const activeAttack=A.preview(moved,hero,{key:'0,1'}).attackValue;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const watchers=[owner,peer].map(client=>({client,at:client.messages.length}));
+ assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const {worker,job}=await Promise.any(watchers.map(async({client,at})=>({worker:client,job:(await client.wait(at,m=>m.type==='ROUND_RESOLVE')).data})));
+ const state=copy((await worker.canonical()).data),next=state.game,unit=S.body(next,hero),enemy=one(next);
+ next.phase='World Phase';
+ const priorActions=unit.actions,priorHp=unit.hp,priorEnemyHp=enemy.hp;
+ const enemyId=enemy.roomEnemyId3301;
+ W.activationStart(next,enemy);
+ assert.equal(W.moveUnit(next,{type:'moveEnemy',targetUid:W.uid(next,enemy),toKey:'0,1'}),true);
+ const exactHit=enemy.enemyState1074.activationToken+'/1',card=unit.hand.find(held=>held.uid===cardUid);
+ const hit={heroHpBefore:priorHp,heroHpAfter:priorHp,heroKey:'0,1',enemyKey:'0,1',attackResolved:true,enemyRoute:['0,2','0,1']};
+ assert.equal(S.heroDamage(next,hero,2,{isAttack:true,meleeAttack:true,damageType:'Physical'}),0);
+ assert.ok(!S.has(unit,'Barrier'));
+ const request=(id,proof,client=worker)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero,postDamageCounter1061:{cardUid,hitId:exactHit,...proof}});
+ const reply=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
+ const ownerAt=owner.messages.length,choiceId='wall-run-enemy-counter';
+ request(choiceId,{stage:'offer',hit});
+ const offered=await owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId);
+ assert.equal(offered.data.responderRole,hero);
+ const decision={id:choiceId,optionId:'counter'};
+ assert.equal((await peer.wait(peer.send('ENEMY_CHOICE_RESPONSE1074',decision),reply(choiceId))).type,'ENEMY_CHOICE_REJECTED1074');
+ const at=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',decision);
+ assert.equal((await worker.wait(at,reply(choiceId))).type,'ENEMY_CHOICE_RESULT1074');
+ const counterAttack=A.preview(next,hero,{key:'0,1'}).attackValue,incoming=Math.max(0,counterAttack-enemy.armor);
+ assert.equal(counterAttack,activeAttack-1);
+ const strike={enemyId,enemyHpBefore:priorEnemyHp,enemyHpAfter:priorEnemyHp-incoming,incoming,afterDamage:incoming,
+  beforeState:enemy.enemyState1074,heroConditions:unit.conditions,enemyConditions:enemy.conditions,
+  attack:{attackerId:hero,isAttack:true,weaponAttack:false,ranged:false,damageType:'Physical',eventId:'wall-run-counter-strike'}};
+ const settled=await worker.wait(request('verify-unboosted-counter',{stage:'settle',strike}),reply('verify-unboosted-counter'));
+ assert.equal(settled.type,'ENEMY_CHOICE_RESULT1074',settled.data.reason);
+ assert.equal(settled.data.reason,undefined);
+ unit.discard.push(...unit.hand.splice(unit.hand.indexOf(card),1));
+ enemy.hp=strike.enemyHpAfter;
+ W.activationEnd(next,enemy);
+ next.round++;next.phase='Hero Phase';next.passedHeroes32521={};
+ const result=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const restored=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const final=await read(peer);
+ assert.deepEqual([final.round,one(final).hp,S.body(final,hero).hp,S.body(final,hero).wallRunAttack1061],
+  [2,priorEnemyHp-incoming,priorHp,undefined]);
+ const discards=game=>S.body(game,hero).discard.map(held=>held.uid);
+ assert.deepEqual(discards(final),['earned-wall-run',cardUid]);
+ assert.deepEqual(discards(restored),discards(final));
+ assert.equal(S.body(next,hero).actions,priorActions);
+ assert.equal(S.body(final,hero).actions,0);
+ assert.equal(one(restored).hp,one(final).hp);
+ t.diagnostic(JSON.stringify({route:['L002','L003'],enemyRoute:hit.enemyRoute,enemyId,cardUid,
+  activeAttack,counterAttack,damage:incoming,enemyHp:[priorEnemyHp,one(final).hp],
+  counterActions:[priorActions,S.body(next,hero).actions],nextRoundActions:S.body(final,hero).actions,health:[priorHp,S.body(final,hero).hp],discards:discards(final)}));
+});

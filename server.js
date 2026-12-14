@@ -4882,6 +4882,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    return {error:'Wand of Curses requires the exact first damaged Enemy and its chosen Hex.'};
   }
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
+  if(attack.isAttack===true&&attack.attackerId===hero&&!attack.equipmentRider1061)
+   statusRules33627.takeWallRunAttack1061(trial,hero);
   if(!precisionSecond&&!wardbladeHit&&result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
   if(wardbladeHit){
    verifiedAttackers.add(hero);
@@ -6038,6 +6040,37 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
 }
 function namedDamageChoicePending1061(g){
  return (g?.enemyRules1074?.pending||[]).some(e=>knightsLongsword1061.isDamageChoice(e)||temporalStasisRoom1061.isRotCloudChoice(e));
+}
+function holdNightstalkerForRotCloud1061(game,turn,hero,key,command,proof){
+ const [event]=command.enemyEvents1074||[],attack=event?.attack;
+ if(command.enemyEvents1074?.length!==1||command.weaponAttack33621?.enemyId!==event.enemyId||
+    attack?.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.grant||attack.equipmentRider1061||
+    attack.equipmentCard1061&&!['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061)||
+    !proof.verifiedAttackDamage?.some(hit=>hit.hero===hero&&hit.enemyId===event.enemyId&&hit.hp===0))return false;
+ const store=enemyStore1074(game);
+ const cloud=store.pending.some(choice=>{
+  if(temporalStasisRoom1061.isRotCloudChoice(choice))return choice.id===JSON.stringify([
+   temporalStasis1061.ability,choice.sourceUid,attack.eventId,choice.rotCloudStasis1061.effect.targetId]);
+  return knightsLongsword1061.isDamageChoice(choice)&&choice.holdTheLineDamage1061?.ability===temporalStasis1061.rotCloud&&
+   choice.rotCloudStasisContext1061?.eventId===attack.eventId;
+ });
+ if(!cloud)return false;
+ store.nightstalkerRotCloud1061={hero,key,activation:turn.activationSeq,round:turn.round};
+ return true;
+}
+function resumeNightstalkerAfterRotCloud1061(r,game,turn){
+ const store=enemyStore1074(game),pending=store.nightstalkerRotCloud1061;
+ if(!pending||namedDamageChoicePending1061(game))return null;
+ delete store.nightstalkerRotCloud1061;
+ const {hero,key,activation,round}=pending;
+ if(activation!==turn.activationSeq||round!==turn.round||!mechanics33621.equipped(game,hero,'EQ044')||
+    eligibleExtraTurn33621(game,turn,hero,'EQ044',key).error)return null;
+ const offer=probeGarrukExtraTurn1061(game,turn,hero,'EQ044',key,crypto.randomUUID());
+ if(offer){
+  game[garrukStatusReaction1061.field]={...offer,fingerprint:extraTurnStatusFingerprint1061(game,turn)};
+  return {offer};
+ }
+ return {extra:beginExtraTurn33621(r,hero,'EQ044',{earnedKey:key})};
 }
 const finalObjectivePaymentOp1074=op=>['Q051_FINAL_BELL_LOCK_1074','Q063_FINAL_SOLAR_SEAL_1074','Q066_FINAL_MIRROR_WARD_1074'].includes(op);
 function replayFinalObjectivePayment1074(r,rn,ws,cmd){
@@ -10257,9 +10290,22 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    const resolved=withEnemyRules1074(trial,()=>enemyWorld1074.q054ResolveChoice(trial,effect,option.id,{discardIndex,cardUid}));
    if(resolved.error){reject(resolved.error);return}
   }else{for(const e of selection.effects||[])withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,e,{discardIndex}));store.pending=store.pending.filter(e=>e!==effect)}for(const receiptId of new Set([id,result.id]))(store.choiceReceipts??={})[receiptId]={sourceKey:c.sourceKey,resolverRole:c.resolverRole,result};
-  r.latestState.game=trial;ensureEnemyIds3301(trial,r);const t=ensureTurnAuthority3300(r);for(const h of party3300(trial)){t.actions[h]=heroHpRead3303(trial,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(trial,h));if(heroHpRead3303(trial,h)<=0)statusRules33627.markHeroDefeated(trial,h)}t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.heroSeq3303++;r.resourceSeq3310++;r.combatSeq3301++;r.revision++;
+  r.latestState.game=trial;
+  ensureEnemyIds3301(trial,r);
+  const t=ensureTurnAuthority3300(r);
+  for(const h of party3300(trial)){
+   t.actions[h]=heroHpRead3303(trial,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(trial,h));
+   if(heroHpRead3303(trial,h)<=0)statusRules33627.markHeroDefeated(trial,h);
+  }
+  t.seq++;
+  normalizeTurnHero3300(r);
+  const nightstalker=holdDamage||stasisDamage?resumeNightstalkerAfterRotCloud1061(r,trial,t):null;
+  if(nightstalker?.extra)result.nightstalkerExtraTurn1061=nightstalker.extra;
+  applyTurnAuthorityToGame3300(r);
+  r.heroSeq3303++;r.resourceSeq3310++;r.combatSeq3301++;r.revision++;
   if(!saveRoomState(rn,r.latestState)&&baseline){Object.assign(r,baseline);reject(`${grantRules?grantName:stasisDamage?'Temporal Stasis':'Hold the Line'} could not be saved. Retry the same choice.`);return}
   c.result=result;
+  if(nightstalker?.offer)for(const peer of r.clients)offerGarrukStatus1061(r,rn,peer,nightstalker.offer);
   for(const pending of resolvedRotClouds)for(const choice of r.enemyChoices1074.values()){
    if(choice.canonical&&!choice.result&&choice.sourceKey===enemyChoiceKey1074(pending))choice.cancelled=true;
   }
@@ -10587,7 +10633,8 @@ function heroSnapshot3303(g,h){
  const p=heroPosRead3303(g,h);
  return {hero:h,hp:heroHpRead3303(g,h),x:p.x,y:p.y,conditions:heroConditionsRead3303(g,h),flags:heroFlagsRead3303(g,h),
   noHealUntilTurnEnd:!!heroObj3303(g,h)?.noHealUntilTurnEnd,
-  ...(h==='Kael'?{craneStance1061:!!heroObj3303(g,h)?.connectedAttackThisTurn}:{})};
+  ...(h==='Kael'?{craneStance1061:!!heroObj3303(g,h)?.connectedAttackThisTurn,
+   wallRunAttack1061:clone3301(statusRules33627.wallRunAttackBonus1061(g,h)>0?heroObj3303(g,h).wallRunAttack1061:null)}:{})};
 }
 function heroPublic3303(r){
  const g=gameFromRoom3300(r);if(!g)return null;ensureHeroStore3303(r);
@@ -10980,6 +11027,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  worldEventChain33627.preserveWE001OpeningInspiration(current,next,{phaseResult,questOpening});
  statusRules33627.preserveHollowPressure(current,next,{phaseResult,freshAttempt});
  statusRules33627.preserveInnerFocus1061(current,next);
+ statusRules33627.preserveWallRunAttack1061(current,next);
  statusRules33627.preservePerfectForm(current,next);
  worldTreeBow1061.preserve(current,next);
  preserveScoutAheadDraw1061(current,next);
@@ -16775,6 +16823,8 @@ wss.on('connection',ws=>{
    const skirmishShot=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.skirmishShot1061!==undefined);
    const vanguardCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.vanguard1061!==undefined);
    const warpathCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.warpath1061!==undefined);
+   const wallRunCombat=statusRules33627.wallRunAttackBonus1061(g,hero)>0&&Array.isArray(cmd.enemyEvents1074)&&
+    cmd.enemyEvents1074.some(event=>event.attack?.attackerId===hero&&event.attack.isAttack===true&&!event.attack.equipmentRider1061);
    const battleRoarCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.battleRoar1061!==undefined);
    const twinfangCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack?.twinfangStrike1061!==undefined);
    const craneStanceBefore=hero==='Kael'&&!!heroObj3303(g,hero)?.connectedAttackThisTurn;
@@ -16836,7 +16886,7 @@ wss.on('connection',ws=>{
    const spiritMarkCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack&&
     (event.attack.spiritMark1061||enemyWorld1074.spiritMarkTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)||
      enemyWorld1074.maleficHexTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
-   const perfectFormBaseline=wardbladeBasic||fightingSpearCombat||repeatingShotCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||rowanHeldAreaClaim||infernoOverloadClaim||lightningLanceClaim||cmd.weaponAttack33621?.flameWave1061!==undefined||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||warpathCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||mirageCityCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=wardbladeBasic||fightingSpearCombat||repeatingShotCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||rowanHeldAreaClaim||infernoOverloadClaim||lightningLanceClaim||cmd.weaponAttack33621?.flameWave1061!==undefined||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||warpathCombat||wallRunCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||mirageCityCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -17159,7 +17209,7 @@ wss.on('connection',ws=>{
     if(!eligible.error&&enemyProof1074.furyResult?.offer)enemyProof1074.furyResult.offer.nightstalkerKey=eligible.key;
     else if(!eligible.error&&enemyProof1074.titanOffer)enemyProof1074.titanOffer.nightstalkerKey=eligible.key;
     else if(!eligible.error&&momentumPending)momentumPending.nightstalkerKey=eligible.key;
-    else if(!eligible.error){
+    else if(!eligible.error&&!holdNightstalkerForRotCloud1061(g,t,hero,eligible.key,cmd,enemyProof1074)){
      nightstalkerOffer=probeGarrukExtraTurn1061(g,t,hero,'EQ044',eligible.key,crypto.randomUUID());
      if(!nightstalkerOffer){
       const extra=beginExtraTurn33621(r,hero,'EQ044');
@@ -18770,7 +18820,8 @@ wss.on('connection',ws=>{
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
    const heldTemporal=currentTemporalClaim1061(r);
-   const settlingTemporal=(heldTemporal?.kind==='move'||heldTemporal?.kind==='orb')&&heldTemporal.plan.target===ws.role;
+   const settlingTemporal=(heldTemporal?.kind==='move'||heldTemporal?.kind==='orb')&&heldTemporal.plan.target===ws.role||
+    game?.enemyRules1074?.nightstalkerRotCloud1061?.hero===ws.role&&namedDamageChoicePending1061(game);
    if(turn33618?.turnHero===ws.role&&!settlingMoveCard&&!settlingTemporal&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
