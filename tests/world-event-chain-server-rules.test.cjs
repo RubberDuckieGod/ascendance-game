@@ -10,6 +10,107 @@ async function server(dir,port){
 }
 async function stop(proc){if(proc&&proc.exitCode===null){const ended=once(proc,'exit');proc.kill('SIGTERM');await ended}}
 async function client(port,room,role){const socket=new WebSocket(`ws://127.0.0.1:${port}/ws`),messages=[];socket.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(socket,'open');return {socket,messages,send(type,data){const at=messages.length;socket.send(JSON.stringify({room,from:role,type,data}));return at},async wait(at,predicate){for(let i=0;i<200;i++){const message=messages.slice(at).find(predicate);if(message)return message;await new Promise(resolve=>setTimeout(resolve,15))}throw Error('Missing isolated World Event reply: '+messages.slice(at).map(message=>message.type).join(','))},close(){socket.close()}}}
+
+for(const branch of ['cult','suspicion'])test(`WE005 authenticated Q016 first scripted ${branch} combat adds one saved Acolyte`,{timeout:19000},async t=>{
+ const R=require('../public/party-resources-v1058.js');
+ const W=require('../public/world-event-chain-rules-33627.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we005-q016-')),port=await freePort(),room='CURFEW-Q016-'+branch.toUpperCase(),clients=[];
+ const file=path.join(dir,room+'.json');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const snapshot=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const join=async(hero,credential)=>{
+  const socket=await client(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',credential?{rejoinToken3321:credential}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const request=(socket,type,cmd)=>{
+  const prefix=type==='TURN_COMMAND'?'TURN_COMMAND':'PARTY_LORE';
+  return socket.wait(socket.send(type,cmd),m=>[prefix+'_ACK',prefix+'_REJECTED'].includes(m.type)&&m.data.id===cmd.id);
+ };
+ const turn=(socket,hero,op)=>request(socket,'TURN_COMMAND',{id:hero+'-'+op,hero,op,round:10,questEpoch33626:0});
+ const view=game=>{
+  const progress=game.campaign.genericQuest;
+  return {actions:game.roomAuthority3300?.actions,suspicion:progress.counters.suspicion,evidence:game.partyEvidence1058||0,
+   flags:progress.flags,roster:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>
+    [key,tile.enemies.map(enemy=>({id:enemy.workbookId,uid:enemy.roomEnemyId3301}))]))};
+ };
+ const cult=branch==='cult';
+ let proc;
+ try{
+  const game=fixture(),event=W.event('WE005');
+  game.reputation=3;
+  game.tiles={
+   '0,0':{id:'L062',name:'Noble Estate',terrain:'Urban',edges:{E:1},revealed:true,enemies:[]},
+   '1,0':{id:'L066',name:'Gilded Ward',terrain:'Urban',edges:{W:1,E:1},revealed:true,enemies:[]},
+   '2,0':{id:'L067',name:'Temple Square',terrain:'Urban',edges:{W:1},revealed:true,enemies:[]}
+  };
+  const matching=cult?'Cult':'Innocent',opposite=cult?'Innocent':'Cult';
+  const suspects=Object.fromEntries(Object.entries({L066:matching,L062:matching,L067:'Cult',L068:opposite,L074:opposite,L075:'Innocent'})
+   .map(([id,type])=>[id,{type,revealed:false}]));
+  Object.assign(game.campaign,{activeEvent:'WE006',currentQuest:'Q016',day:1,downtime:false,
+   effects:['WE005 penalty: '+event.penalty],questStatus:{Q013:'Completed',Q014:'Failed',Q015:'Unavailable',Q016:'Available'},
+   genericQuest:{id:'Q016',counters:{evidence:0,suspicion:1},flags:{suspects}}});
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  proc=await server(dir,port);
+  const rowan=await join('Rowan'),lyra=await join('Lyra');
+  const first=await turn(rowan.socket,'Rowan','CLAIM_TURN');
+  assert.equal(first.type,'TURN_COMMAND_ACK',first.data.reason);
+  const initial=(await snapshot(rowan.socket)).data.game,initialView=view(initial);
+  assert.equal(initialView.suspicion,1);
+  const command=(hero,state,id)=>({id,hero,op:'COMMIT',use:'QUESTION_SUSPECT',round:state.round,scope:R.scope(state)});
+  if(!cult){
+   const innocent=await request(rowan.socket,'PARTY_LORE_COMMAND',command('Rowan',initial,'QUESTION-INNOCENT-FIRST'));
+   assert.equal(innocent.type,'PARTY_LORE_ACK',innocent.data.reason);
+   assert.equal(innocent.data.actionsSpent,1);
+   assert.equal(innocent.data.suspicion,2);
+   assert.equal(innocent.data.spawned,0);
+   assert.equal(view(read()).flags.we005FirstScriptedCombat1058,undefined);
+   const passed=await turn(rowan.socket,'Rowan','PASS');
+   assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+   const claimed=await turn(lyra.socket,'Lyra','CLAIM_TURN');
+   assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+  }
+  const hero=cult?'Rowan':'Lyra',owner=cult?rowan:lyra,peer=cult?lyra:rowan;
+  const state=(await snapshot(owner.socket)).data.game,before=view(state);
+  const cmd=command(hero,state,'QUESTION-FIRST-SCRIPTED-COMBAT');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await request(owner.socket,'PARTY_LORE_COMMAND',cmd);
+   assert.equal(rejected.type,'PARTY_LORE_REJECTED');
+   assert.match(rejected.data.reason,/Question Suspect could not be saved/);
+   assert.deepEqual(view(read()),before);
+   assert.deepEqual(view((await snapshot(peer.socket)).data.game),before);
+   assert.equal(read().partyResourceCommands1058?.[cmd.id],undefined);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const accepted=await request(owner.socket,'PARTY_LORE_COMMAND',cmd);
+  assert.equal(accepted.type,'PARTY_LORE_ACK',accepted.data.reason);
+  assert.equal(accepted.data.actionsSpent,1);
+  assert.equal(accepted.data.spawned,2);
+  assert.equal(accepted.data.granted,cult?1:0);
+  const settled=view(read());
+  assert.equal(settled.actions[hero],before.actions[hero]-1);
+  assert.equal(settled.suspicion,cult?2:3);
+  assert.equal(settled.evidence,cult?1:0);
+  assert.equal(settled.flags.we005FirstScriptedCombat1058,true);
+  assert.equal(settled.flags.suspicion3Spawned,cult?undefined:true);
+  const roster=Object.values(settled.roster).find(enemies=>enemies.length);
+  assert.equal(Object.values(settled.roster).flat().length,2);
+  assert.deepEqual(roster.map(enemy=>enemy.id),cult?['E035','E035']:['E036','E035']);
+  assert.ok(roster.every(enemy=>enemy.uid));
+  assert.notEqual(roster[0].uid,roster[1].uid);
+  if(cult)assert.deepEqual(settled.roster['1,0'],roster);
+  assert.deepEqual(view((await snapshot(peer.socket)).data.game),settled);
+  for(const c of clients)c.close();await stop(proc);proc=await server(dir,port);
+  const restored=await join(hero,owner.credential);
+  assert.deepEqual(view((await snapshot(restored.socket)).data.game),settled);
+  const duplicate=await request(restored.socket,'PARTY_LORE_COMMAND',cmd);
+  assert.equal(duplicate.type,'PARTY_LORE_ACK',duplicate.data.reason);
+  assert.equal(duplicate.data.duplicate,true);
+  assert.deepEqual(view(read()),settled);
+  t.diagnostic(JSON.stringify({branch,before,settled,roster,duplicate:true,failedSaveRetried:true}));
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('native server atomically confirms/persists World Event advance, rejects forged/stale work and preserves settlement through the separate Q004 setup',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-world-event-')),port=await freePort(),room='WORLD-EVENT-TEST',clients=[];let proc;
  try{

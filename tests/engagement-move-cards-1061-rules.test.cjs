@@ -170,3 +170,79 @@ test('H015-012 direct Vault keeps its exact card and Rubble when the first cross
  assert.equal(continueVault(game,choice.id,null).declined,true);
  assert.deepEqual(custody(game),[0,1,0,[],[vaultUid]]);
 });
+
+const danceHero='Cassian',danceId='H008-016',danceUid='actual-dancing-footwork';
+function dancingFixture(caveCrossing,actions=2){
+ const g=fixture(danceHero,'H011-013',{actions});
+ const unit=g.heroRuntimeStates[danceHero],mineKey=caveCrossing==='first'?'0,0':'1,0';
+ unit.hand=[{id:danceId,name:'Dancing Footwork',uid:danceUid,cost:1,category:'Movement',speed:'Action'}];
+ Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004'});
+ Object.assign(g.tiles['0,0'],{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine']});
+ Object.assign(g.tiles['1,0'],{id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],
+  enemies:[{id:'E001',hp:5}]});
+ Object.assign(g.tiles['2,0'],{id:'L012',name:'Cave Entrance',terrain:'Cave'});
+ Object.assign(g.tiles[mineKey],{id:'L018',name:'Abandoned Mine',terrain:'Mine',rubbleSearch:true,rubble1058:true,
+  rubbleIntroducedDifficultTerrain1058:true,traits:['Underground','Mine','Difficult Terrain']});
+ return {g,unit,mineKey};
+}
+const dance=(g,args={})=>rules.playCard(g,danceHero,
+ {cardId:danceId,cardUid:danceUid,tileKey:'1,0',...args},{commandId:'paid-dancing-footwork'});
+const finishDanceEntry=(g,result)=>rules.completeEntry(g,danceHero,{tileKey:result.tileKey,entryId:result.entryReceipt.id});
+const danceNext=(g,q,tileKey)=>rules.resolveChoice(g,danceHero,{choiceId:q.id,tileKey},{commandId:'dancing-footwork-next'});
+for(const crossing of ['first','second'])test(`H008-016 direct Dancing Footwork ignores Engagement twice and pays Cave-In on its ${crossing} departure`,()=>{
+ const {g,mineKey}=dancingFixture(crossing),firstTax=Number(crossing==='first'),mine=g.tiles[mineKey];
+ assert.deepEqual(rules.ordinaryFreeMoves1061(g,danceHero),[]);
+ assert.deepEqual(rules.moveCardDestinations(g,danceHero,danceId,danceUid).map(m=>[m.key,m.cost]),[['1,0',firstTax]]);
+ const first=dance(g);
+ assert.equal(first.error,undefined,first.error);
+ assert.deepEqual([first.cardUid,first.cost,first.tileKey],[danceUid,1+firstTax,'1,0']);
+ assert.equal(first.entryReceipt,null);
+ assert.equal(!!mine.rubbleSearch,crossing==='second');
+ assert.equal(rules.secondMoveCardSettlementPending1061(g,danceHero),true);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(custody(saved),[1-firstTax,1,0,[],[danceUid]]);
+ const [q]=rules.passiveChoices(saved,danceHero);
+ assert.equal(q.type,'dancingFootworkSecond1061');
+ assert.equal(rules.secondMoveCardSettlementPending1061(saved,danceHero),true);
+ assert.deepEqual(rules.ordinaryFreeMoves1061(saved,danceHero),[]);
+ const moves=rules.secondMoveCardDestinations1061(saved,danceHero,q);
+ assert.deepEqual(moves.map(m=>[m.key,m.cost]),[['0,0',1-firstTax],['2,0',1-firstTax]]);
+ const declined=structuredClone(saved);
+ assert.equal(danceNext(declined,q,null).declined,true);
+ assert.deepEqual(custody(declined),[1-firstTax,1,0,[],[danceUid]]);
+ assert.equal(!!declined.tiles[mineKey].rubbleSearch,crossing==='second');
+ const returned=structuredClone(saved);
+ assert.equal(danceNext(returned,q,'0,0').cost,1-firstTax);
+ assert.deepEqual(custody(returned),[0,0,0,[],[danceUid]]);
+ const second=danceNext(saved,q,'2,0');
+ assert.deepEqual([second.cost,second.tileKey],[1-firstTax,'2,0']);
+ assert.equal(second.entryReceipt.dancingFootworkCardUid1061,danceUid);
+ assert.equal(rules.secondMoveCardSettlementPending1061(saved,danceHero),true);
+ assert.deepEqual(custody(saved),[0,2,0,[],[danceUid]]);
+ assert.equal(saved.tiles[mineKey].rubbleSearch,undefined);
+ assert.equal(saved.tiles[mineKey].rubble1058,undefined);
+ assert.deepEqual(saved.tiles[mineKey].traits,['Underground','Mine']);
+ assert.deepEqual(['0,0','1,0'].map(k=>saved.tiles[k].enemies[0].hp),[5,5]);
+ assert.equal(finishDanceEntry(saved,second).completed,true);
+ assert.equal(rules.secondMoveCardSettlementPending1061(saved,danceHero),false);
+ assert.match(danceNext(saved,q,'0,0').error,/current/);
+});
+
+test('H008-016 direct Dancing Footwork still requires paid open revealed general movement',()=>{
+ const {g,unit}=dancingFixture('first',1),before=custody(g),origin=g.tiles['0,0'],destination=g.tiles['1,0'];
+ assert.match(dance(g).error,/full movement costs/);
+ assert.deepEqual(custody(g),before);
+ unit.actions=2;
+ assert.match(dance(g,{tileKey:'2,0'}).error,/legal connected revealed/);
+ assert.match(dance(g,{cardUid:'wrong-dancing-footwork'}).error,/actual Dancing Footwork/);
+ const card=unit.hand[0];card.cost=0;
+ assert.match(dance(g).error,/actual Dancing Footwork/);
+ card.cost=1;unit.conditions=['Rooted'];
+ assert.match(dance(g).error,/legal connected revealed/);
+ unit.conditions=[];origin.edges.E={open:true,blocked:true};
+ assert.match(dance(g).error,/legal connected revealed/);
+ origin.edges.E=true;destination.faceDown=true;
+ assert.match(dance(g).error,/legal connected revealed/);
+ assert.deepEqual(custody(g),[2,0,0,[danceUid],[]]);
+ assert.equal(origin.rubbleSearch,true);
+});

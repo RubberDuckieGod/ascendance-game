@@ -23194,6 +23194,74 @@ for(const hosted of [false,true])test('SD058 '+(hosted?'hosted':'solo')+
 });
 
 
+for(const [hosted,crossing,decline] of [
+ [false,'first',true],[false,'second',false],[true,'first',false],[true,'second',false],
+])test(`H008-016 ${hosted?'hosted':'solo'} native Dancing Footwork pays the ${crossing} Cave-In departure${decline?' and stays':''}`,
+ async({browser},info)=>{
+ const hero='Cassian',cardId='H008-016',firstTax=Number(crossing==='first'),mineKey=firstTax?'0,0':'1,0';
+ const mine={id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  edges:{N:true,W:true,E:true},rubbleSearch:true,rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,
+  searchCount:1,searchLimit:1};
+ const tunnels={id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],edges:{N:true,W:true,E:true}};
+ const entrance={id:'L012',name:'Cave Entrance',terrain:'Cave',traits:['Outdoor','Cave Entrance'],edges:{N:true,W:true}};
+ const room=await setup(browser,{quest:'Q010',actor:hero,party:[hero,'Mira'],turnActions:{[hero]:2,Mira:3},
+  cards:{[hero]:[cardId]},heroes:{Mira:{key:'-2,0'}},spentSearchCard:'SD058',
+  questState:{activeEvent:'WE004',questStatus:{Q010:'Available'}},
+  tiles:{'0,0':firstTax?mine:tunnels,'1,0':firstTax?tunnels:mine,'2,0':entrance},
+  enemies:['0,0','1,0'].map(key=>({id:'E001',key,patch:{hp:5,maxHp:5}}))},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,cardId,mineKey})=>{
+  const rules=ascHealingSummonsRules33627,unit=runtimeHeroState(hero),mine=g.tiles[mineKey];
+  return {x:unit.x,actions:heroActionCount(hero),hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),engaged:!!rules.moveError(g,hero)?.includes('Engaged'),
+   rubble:!!mine.rubbleSearch,weak:!!mine.rubble1058,traits:mine.traits,
+   search:[g.searchDeck,g.partySearchDiscard1058].map(rows=>(rows||[]).filter(row=>row.id==='SD058').length),
+   enemyHp:['0,0','1,0'].map(key=>g.tiles[key].enemies[0].hp),choice:rules.passiveChoices(g,hero)[0]?.type??null};
+ },{hero,cardId,mineKey});
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ const play=()=>owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Dancing Footwork\b/}).click();
+ const title='Dancing Footwork: choose a connected revealed Location';
+ const first=owner.getByRole('dialog',{name:title+' (Cancel keeps the card)',exact:true});
+ const second=owner.getByRole('dialog',{name:title,exact:true});
+ const firstLabel=firstTax?'Goblin Mines · 1 extra Action':'Abandoned Mine';
+ const secondLabel=firstTax?'Cave Entrance':'Cave Entrance · 1 extra Action';
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toEqual({x:0,actions:2,hand:[expect.any(String)],discard:[],engaged:true,rubble:true,weak:true,
+   traits:['Underground','Mine','Difficult Terrain'],search:[0,1],enemyHp:[5,5],choice:null});
+  await play();
+  await expect(first.getByRole('button',{name:firstLabel,exact:true})).toBeVisible();
+  await expect(first.getByRole('button',{name:/^Cave Entrance/})).toHaveCount(0);
+  await first.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await play();
+  await first.getByRole('button',{name:firstLabel,exact:true}).click();
+  await expect(second.getByRole('button',{name:secondLabel,exact:true})).toBeVisible();
+  await expect(second.getByRole('button',{name:firstTax?'Abandoned Mine':'Goblin Mines · 1 extra Action',exact:true})).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:/^Dancing Footwork:/})).toHaveCount(0);
+  const cleared=['Underground','Mine'];
+  const moved={...before,x:1,actions:1-firstTax,hand:[],discard:[uid],rubble:!firstTax,weak:!firstTax,
+   traits:firstTax?cleared:before.traits,choice:'dancingFootworkSecond1061'};
+  await check(moved);
+  if(hosted){
+   await reload(room,0,{claimTurn:false});
+   await check(moved);
+   await owner.getByRole('button',{name:'Resolve Dancing Footwork',exact:true}).click();
+   await expect(second.getByRole('button',{name:secondLabel,exact:true})).toBeVisible();
+  }
+  await second.getByRole('button',{name:decline?'Stay here':secondLabel,exact:true}).click();
+  const finished={...moved,x:decline?1:2,engaged:decline,actions:0,rubble:false,weak:false,traits:cleared,choice:null};
+  await check(finished);
+  await reload(room,0,{claimTurn:false});
+  await check(finished);
+  expect(dialogs).toEqual([]);
+  await info.attach('h008-016-dancing-footwork',{contentType:'application/json',
+   body:JSON.stringify({hosted,crossing,decline,before,moved,finished,restored:await read(owner)})});
+ }finally{await room.close()}
+});
+
 test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before its named Arrival',async({browser},info)=>{
  const hero='Lyra',site='1,0',gland='LT083',unrelated='LT031';
  const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,cards:{[hero]:[]},lootStock:[unrelated,gland],

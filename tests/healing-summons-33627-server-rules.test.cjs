@@ -317,7 +317,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.miraShot)miraShotFixture(game);if(options.mechanicalTrap)mechanicalTrapFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.dancingFootwork)setupDancingFootwork1061(game,options.dancingFootwork);if(options.miraShot)miraShotFixture(game);if(options.mechanicalTrap)mechanicalTrapFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -3621,4 +3621,97 @@ test('H015-012 hosted Q010 Vault pays its physical Cave-In departure and resumes
    before,searched,first:open,rejoined:waiting,finished:expected,firstCost:first.data.result.cost,
    nextCost:continued.data.result.cost,activationSeq:restoredTurn.activationSeq,rollbacks:2}));
  }finally{resumed?.close();await r.close()}
+});
+
+function setupDancingFootwork1061(game,crossing){
+ const actor='Cassian',mineKey=crossing==='first'?'0,0':'1,0',empty=game.tiles['1,0'];
+ const raider=()=>({id:'E001',name:'Goblin Raider',hp:5,maxHp:5,armor:1,conditions:[]});
+ Object.assign(game.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'}});
+ game.partyHeroes=[actor,'Aldric'];game.activeHero=actor;game.hero={x:2,y:0};
+ game.equipped[actor]={Accessory:[]};game.inventory[actor]=[];game.levels[actor]=1;
+ game.heroRuntimeStates[actor]={x:0,y:0,hp:8,maxHp:9,actions:3,conditions:[],discard:[],
+  hand:[{id:'H008-016',uid:'exact-dancing-footwork',name:'Dancing Footwork',cost:1,speed:'Action',category:'Movement'}],
+  deck:[{id:'H008-001',uid:'opening-piercing-note',name:'Piercing Note',cost:1,speed:'Action',category:'Attack'}]};
+ const mine={...clone(empty),id:'L018',name:'Abandoned Mine',terrain:'Mine',visited:true,
+  traits:['Underground','Mine','Difficult Terrain'],edges:{N:true,E:true,W:true},enemies:[raider()],
+  rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,rubbleSearch:true,searchCount:1};
+ const tunnels={...clone(empty),id:'L031',name:'Goblin Mines',terrain:'Mine',visited:true,
+  traits:['Underground','Goblin Mine'],edges:{N:true,E:true,W:true},enemies:[raider()]};
+ const entrance={...clone(empty),id:'L012',name:'Cave Entrance',terrain:'Cave',visited:false,
+  traits:['Outdoor','Cave Entrance'],edges:{N:true,W:true},enemies:[]};
+ game.tiles={'0,0':crossing==='first'?mine:tunnels,'1,0':crossing==='first'?tunnels:mine,'2,0':entrance};
+ assert.equal(game.tiles[mineKey],mine);
+ // The canonical Search has already resolved at L018 before the Raiders arrived.
+ game.partySearchDiscard1058=[{id:'SD058',uid:'prior-paid-cave-in',name:'Cave-In',elig:['Cave','Mine']}];
+}
+
+for(const crossing of ['first','second'])test(
+ `H008-016 hosted Q010 Dancing Footwork preserves its paid ${crossing} Cave-In crossing through owner rejoin`,
+ {timeout:30000},async()=>{
+ const actor='Cassian',cardId='H008-016',cardUid='exact-dancing-footwork',firstTax=Number(crossing==='first');
+ const r=await room({dancingFootwork:crossing}),file=path.join(r.dir,r.name+'.json');
+ const mineKey=firstTax?'0,0':'1,0';
+ let joined;
+ function view(g){
+  const unit=g.heroRuntimeStates[actor],mine=g.tiles[mineKey];
+  return {x:unit.x,actions:unit.actions,hand:uids(unit.hand),discard:uids(unit.discard),
+   rubble:!!mine.rubbleSearch,weak:!!mine.rubble1058,traits:mine.traits,search:uids(g.partySearchDiscard1058),
+   enemyHp:['0,0','1,0'].map(k=>g.tiles[k].enemies[0].hp),choice:g.healingPassiveChoices33627?.[actor]?.[0]??null,
+   entry:g.healingEntries33627?.[actor]??null};
+ }
+ const live=async peer=>view((await peer.canonical()).data.game),disk=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const play=(peer,id,extra={})=>peer.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid,tileKey:'1,0',...extra});
+ try{
+  const before=await live(r.a);
+  assert.deepEqual([before.actions,before.x,before.hand,before.discard,before.enemyHp,before.search],
+   [3,0,[cardUid,'opening-piercing-note'],[],[5,5],['prior-paid-cave-in']]);
+  assert.equal((await play(r.b,'dance-wrong-owner')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await play(r.a,'dance-wrong-copy',{cardUid:'wrong-footwork'})).data.reason,/actual Dancing Footwork/);
+  assert.match((await play(r.a,'dance-too-far',{tileKey:'2,0'})).data.reason,/legal connected/);
+  assert.deepEqual(await live(r.b),before);
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await play(r.a,'dance-first')).data.reason,/movement card could not be saved/)}
+  finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(await live(r.b),before);
+  assert.deepEqual(disk(),before);
+  const paid=await play(r.a,'dance-first');
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal((await play(r.a,'dance-first')).data.duplicate,true);
+  assert.deepEqual([paid.data.result.cardUid,paid.data.result.cost,paid.data.result.entryReceipt],[cardUid,1+firstTax,null]);
+  const first=await live(r.b),choice=first.choice;
+  assert.equal(choice.type,'dancingFootworkSecond1061');
+  const traits=before.traits.filter(trait=>trait!=='Difficult Terrain');
+  assert.deepEqual(first,{...before,x:1,actions:2-firstTax,hand:['opening-piercing-note'],discard:[cardUid],
+   rubble:!firstTax,weak:!firstTax,traits:firstTax?traits:before.traits,choice});
+  assert.deepEqual(disk(),first);
+  const turn=await r.a.turn(),token=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  assert.equal(turn.pendingByHero[actor],true);
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  joined=await client(r.p,r.name,actor);
+  await joined.wait(joined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(await live(joined),first);
+  const rejoined=await joined.turn();
+  assert.deepEqual([rejoined.turnHero,rejoined.activationSeq,rejoined.pendingByHero[actor]],[actor,turn.activationSeq,true]);
+  const step=(peer,id,tileKey='2,0')=>peer.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{id,choiceId:choice.id,tileKey});
+  assert.equal((await step(r.b,'dance-peer-steal')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await step(joined,'dance-unrevealed','3,0')).data.reason,/legal connected/);
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await step(joined,'dance-next')).data.reason,/movement card could not be saved/)}
+  finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(await live(r.b),first);
+  assert.deepEqual(disk(),first);
+  const second=await step(joined,'dance-next');
+  assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+  assert.equal(second.data.result.cost,1-firstTax);
+  assert.equal(second.data.result.entryReceipt.dancingFootworkCardUid1061,cardUid);
+  assert.equal((await step(joined,'dance-next')).data.duplicate,true);
+  const entry=await joined.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',
+   {id:'dance-enter',tileKey:'2,0',entryId:second.data.result.entryReceipt.id});
+  assert.equal(entry.type,'MECHANICS_COMMAND_ACK',entry.data.reason);
+  const final={...first,x:2,actions:1,rubble:false,weak:false,traits,choice:null};
+  for(const peer of [joined,r.b])assert.deepEqual(await live(peer),final);
+  assert.deepEqual(disk(),final);
+  console.log(JSON.stringify({cardId,cardUid,crossing,before,first,final,firstCost:paid.data.result.cost,
+   secondCost:second.data.result.cost,activation:rejoined.activationSeq,linkedTurnOnRejoin:true,rollbacks:2}));
+ }finally{joined?.close();await r.close()}
 });

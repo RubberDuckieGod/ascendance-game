@@ -91,3 +91,78 @@ test('L069 Back Alleys hides only the first actual Q015 reinforcement and clears
  assert.equal(S.witnessResolve(retry,'Aldric').spawned,1);
  assert.deepEqual(retry.tiles['0,0'].enemies[0].conditions,[marked]);
 });
+
+function q016CurfewFixture(penalized){
+ const g=fresh('Q016'),progress=g.campaign.genericQuest;
+ Object.entries(g.tiles).forEach(([key,tile],i)=>{
+  tile.id=['L066','L062','L067'][i];tile.revealed=true;
+ });
+ progress.counters.suspicion=penalized?1:0;
+ g.campaign.effects=penalized?['WE005 penalty: begin WE006 with Suspicion 1 and add E035 to the first scripted combat.']:[];
+ return g;
+}
+const q016Roster=tile=>tile.enemies.map(enemy=>enemy.workbookId);
+
+test('WE005 adds one Q016 Acolyte to the first scripted Cult combat and leaves ordinary spawns and later Cults alone',()=>{
+ for(const penalized of [true,false]){
+  const g=q016CurfewFixture(penalized),flags=g.campaign.genericQuest.flags;
+  flags.suspects={L066:{type:'Cult'},L062:{type:'Cult'}};
+  S.spawn(g.tiles['2,0'],'E035');
+  const ordinary=g.tiles['2,0'].enemies[0];
+  assert.equal(S.question(g,'Aldric').spawned,penalized?2:1);
+  assert.deepEqual(q016Roster(g.tiles['0,0']),penalized?['E035','E035']:['E035']);
+  assert.equal(g.tiles['2,0'].enemies[0],ordinary);
+  assert.equal(flags.we005FirstScriptedCombat1058,penalized?true:undefined);
+  const restored=JSON.parse(JSON.stringify(g));
+  assert.ok(S.question(restored,'Aldric').error);
+  restored.hero.x=1;
+  assert.equal(S.question(restored,'Aldric').spawned,1);
+  assert.deepEqual(q016Roster(restored.tiles['1,0']),['E035']);
+ }
+});
+
+test('WE005 joins the first Q016 Suspicion-three Agent combat before any Cult and preserves its receipt against stale state',()=>{
+ const g=q016CurfewFixture(true),flags=g.campaign.genericQuest.flags;
+ flags.suspects={L066:{type:'Innocent'},L062:{type:'Innocent'},L067:{type:'Cult'}};
+ assert.deepEqual(S.question(g,'Aldric'),{spawned:0,granted:0,exposed:0,suspicion:2});
+ assert.equal(flags.we005FirstScriptedCombat1058,undefined);
+ const before=structuredClone(g);
+ before.campaign.genericQuest.flags.we005FirstScriptedCombat1058=true;
+ S.preserve(g,before);
+ assert.equal(before.campaign.genericQuest.flags.we005FirstScriptedCombat1058,undefined);
+ before.hero.x=1;
+ const escalation=S.question(before,'Aldric');
+ assert.deepEqual(escalation,{spawned:2,granted:0,exposed:0,suspicion:3});
+ const target=Object.values(before.tiles).find(tile=>tile.enemies.some(enemy=>enemy.workbookId==='E036'));
+ assert.deepEqual(q016Roster(target),['E036','E035']);
+ const after=structuredClone(before);
+ delete after.campaign.genericQuest.flags.we005FirstScriptedCombat1058;
+ S.preserve(before,after);
+ assert.equal(after.campaign.genericQuest.flags.we005FirstScriptedCombat1058,true);
+ after.hero.x=2;
+ const cult=S.question(after,'Aldric');
+ assert.deepEqual(cult,{spawned:1,granted:1,exposed:1,suspicion:4});
+ assert.equal(Object.values(after.tiles).flatMap(q016Roster).filter(id=>id==='E035').length,2);
+});
+
+test('WE005 never adds a second Q016 reinforcement in a legacy mid-Quest save and waits for actual delayed placement',()=>{
+ for(const flags of [
+  {suspects:{L066:{type:'Cult',revealed:true},L062:{type:'Cult'}}},
+  {suspects:{L062:{type:'Cult'}},suspicion3Spawned:true}
+ ]){
+  const g=q016CurfewFixture(true);
+  g.campaign.genericQuest.flags=flags;
+  g.hero.x=1;
+  assert.equal(S.question(g,'Aldric').spawned,1);
+  assert.deepEqual(q016Roster(g.tiles['1,0']),['E035']);
+ }
+ const g=q016CurfewFixture(true),flags=g.campaign.genericQuest.flags;
+ flags.suspects={L075:{type:'Cult',revealed:true,spawnPending1058:true},L067:{type:'Cult'}};
+ const deferred={id:'L075',terrain:'Urban',enemies:[]};
+ assert.equal(S.onRevealQuest(g,g.tiles['0,0']),0);
+ assert.equal(S.onRevealQuest(g,deferred),2);
+ assert.deepEqual(q016Roster(deferred),['E035','E035']);
+ assert.equal(S.onRevealQuest(g,deferred),0);
+ g.hero.x=2;
+ assert.equal(S.question(g,'Aldric').spawned,1);
+});

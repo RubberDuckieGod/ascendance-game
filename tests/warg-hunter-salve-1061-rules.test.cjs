@@ -39,6 +39,16 @@ test('Warg-Hunter Salve uses the owned crafted-only copy immediately without an 
  assert.deepEqual(closed.lootDiscard,['LT194']);
 });
 
+test('CR177 direct rejects Salve use from a record-only legacy save',()=>{
+ const g=fixture();
+ g.inventory.Aldric=[];
+ g.lootDiscard=['LT087','LT055','LT085'];
+ g.craftedSpecials=[{recipeId:'CR177',resultId:'Consumable',name:'Warg-Hunter Salve',owner:'Aldric',at:'2026-01-01T00:00:00.000Z'}];
+ const restored=JSON.parse(JSON.stringify(g));
+ assert.match(use(restored).error,/no longer in your Inventory/);
+ assert.deepEqual(restored,g);
+});
+
 test('Salve uses one actual damaging Warg Attack after prevention and leaves other sources and allies alone',()=>{
  const g=fixture(),[warg,wolf]=g.tiles['0,0'].enemies;
  assert.equal(use(g).error,undefined);
