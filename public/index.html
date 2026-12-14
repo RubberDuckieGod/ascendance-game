@@ -14101,8 +14101,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const searchId=cardKey(pSearch?.card);
    const arrowsInBarkHandoff=searchId==='SD062'&&pSearch?.roomAuthority3305&&
     p?.source==='Search Card'&&pSearch.hero===p.hero;
+   const campfireTollHandoff=searchId==='SD065'&&pSearch?.roomAuthority3305&&
+    p?.source==='Search Card'&&p?.card?.id==='EN015'&&p.searchTravelGold1061?.searchId===searchId&&pSearch.hero===p.hero;
    if(p?.kind==='encounter'&&(p.goblinSignalSearch1061&&searchId==='SD069'||
-     p.searchTravelGold1061?.searchId==='SD082'&&pSearch?.roomAuthority3305&&searchId==='SD082'||arrowsInBarkHandoff)){
+     p.searchTravelGold1061?.searchId==='SD082'&&pSearch?.roomAuthority3305&&searchId==='SD082'||arrowsInBarkHandoff||campfireTollHandoff)){
      pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden');
    }
    if(p?.kind==='explore'&&p.hiddenPrisonRoute1061&&cardKey(pSearch?.card)==='SD096'){

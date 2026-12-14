@@ -1647,6 +1647,11 @@ rolledCampfireTollTest('SD065 hosted paid Q007 Merchant Caravan Search applies t
    expect(before).toEqual({quest:'Q007',event:'WE003',site:'L047',actions:3,gold:100,searches:0,
     searchStock:[searchUid],stock:[encounterUid],spent:[],foes:0,goldEntries:[]});
    await drawSearch(page,'SD065','Goblin Campfire Smoke');
+   const searchPanel=page.locator('#searchDraw');
+   const encounterPanel=page.locator('#encPanel');
+   const resolveSearch=page.locator('#resolveSearch');
+   await expect(searchPanel).toBeVisible();
+   const searchVisibleWhileHeld=await searchPanel.isVisible();
    expect(await page.evaluate(()=>pSearch.card.uid)).toBe(searchUid);
    const search=readSave().explorationAuthority3305.pendingByHero.Garruk;
    expect(search.card).toMatchObject({id:'SD065',uid:searchUid});
@@ -1657,6 +1662,14 @@ rolledCampfireTollTest('SD065 hosted paid Q007 Merchant Caravan Search applies t
    const pending=readSave().explorationAuthority3305.pendingByHero.Garruk;
    expect(pending).toMatchObject({card:{id:'EN015',uid:encounterUid},source:'Search Card',
     severityMode:'rolled',baseRoll:5,worldModifier:1,severity:6,searchTravelGold1061:{searchId:'SD065'}});
+   await expect(searchPanel).toBeHidden();
+   await expect(resolveSearch).toBeHidden();
+   const staleSearchPending=await page.evaluate(()=>pSearch);
+   expect(staleSearchPending).toBeNull();
+   await expect(encounterPanel).toBeVisible();
+   const ui={searchVisibleWhileHeld,searchVisibleAfterHandoff:await searchPanel.isVisible(),
+    staleSearchPending,encounterVisibleAfterHandoff:await encounterPanel.isVisible(),
+    resolveSearchVisibleAfterHandoff:await resolveSearch.isVisible()};
    await expect(page.locator('#severity')).toContainText('6 (d6 5 +1 World Event)');
    const held=await roomView();
    expect(held).toEqual({...before,actions:2,searches:1,stock:[]});
@@ -1678,7 +1691,7 @@ rolledCampfireTollTest('SD065 hosted paid Q007 Merchant Caravan Search applies t
    expect(readSave().explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
    expect(errors).toEqual([]);
    await info.attach('sd065-en015-we003-paid-linked-toll',{contentType:'application/json',
-    body:JSON.stringify({settlement:expectedSettlement,before,search,drawn,held,pending,paid,outcome,restored})});
+    body:JSON.stringify({settlement:expectedSettlement,before,search,drawn,held,pending,ui,paid,outcome,restored})});
   }finally{await peer.close()}
  });
 

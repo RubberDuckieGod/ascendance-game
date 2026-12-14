@@ -136,6 +136,45 @@ test('SD065 paid EN015 solo rolls apply saved WE003 pressure without displacing 
  assert.deepEqual(fields(roll('Search Card',search,card)),['rolled',5,1,6]);
 });
 
+test('SD065 hosted Encounter handoff clears only the owned resolved Search panel',()=>{
+ const vm=require('node:vm');
+ const page=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const beginning=page.indexOf('function clearOwnedUiIfServerCleared(){');
+ const end=page.indexOf('function restorePendingUi(){',beginning);
+ assert.ok(beginning>0&&end>beginning);
+ const source=page.slice(beginning,end)+'\nclearOwnedUiIfServerCleared()';
+ const search={card:{id:'SD065'},hero:'Garruk',roomAuthority3305:true};
+ const pending={kind:'encounter',source:'Search Card',card:{id:'EN015'},hero:'Garruk',
+  searchTravelGold1061:{searchId:'SD065'}};
+ const rows=[
+  {label:'owned linked EN015',cleared:true},
+  {label:'other locally displayed owner',search:{hero:'Lyra'}},
+  {label:'local-only Search',search:{roomAuthority3305:false}},
+  {label:'unrelated Search copy',search:{card:{id:'SD064'}}},
+  {label:'different linked Encounter',pending:{card:{id:'EN023'}}},
+  {label:'different authority source',pending:{source:'First Visit'}},
+  {label:'different linked Search',pending:{searchTravelGold1061:{searchId:'SD064'}}},
+  {label:'no linked Search receipt',pending:{searchTravelGold1061:null}},
+  {label:'owned Search still awaiting resolution',pending:{kind:'search'}},
+ ];
+ for(const row of rows){
+  const actualSearch={...search,...row.search},actualPending={...pending,...row.pending};
+  const encView=actualPending.kind==='encounter'?{roomHero3300:'Garruk'}:null;
+  const skipped=[{id:'SD060'}],hidden=[];
+  const sandbox={
+   ownPending:()=>actualPending,
+   pSearch:actualSearch,pLoc:null,pEnc:encView,skipSearch:skipped,mpRole:'Garruk',
+   window:{},hideScoutKitOffer1061:()=>{},cardKey:card=>card?.id,remote:()=>true,
+   $:selector=>({classList:{add:className=>hidden.push([selector,className])}}),
+  };
+  vm.runInNewContext(source,sandbox);
+  assert.equal(sandbox.pSearch,row.cleared?null:actualSearch,row.label);
+  assert.equal(sandbox.skipSearch.length,row.cleared?0:1,row.label);
+  assert.deepEqual(hidden,row.cleared?[['#searchDraw','hidden']]:[],row.label);
+  assert.equal(sandbox.pEnc,encView,row.label);
+ }
+});
+
 for(let n=1;n<=6;n++)test(`Campaign ${n}: every Quest uses its authored regional Encounter range`,()=>{
  const [lo,hi]=rules.ranges[n-1];
  for(let q=(n-1)*12+1;q<=n*12;q++){
