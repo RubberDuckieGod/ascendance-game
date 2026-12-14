@@ -12743,7 +12743,8 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
  }
  if(ordinaryRoadblock&&event==='WE001')worldModifier=1;
- if(['EN002','EN008','EN009','EN017','EN030'].includes(card.id)&&!searchPending)worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
+ const ordinaryToll=card.id==='EN015'&&['Travel','First Visit','Encounter'].includes(source);
+ if(!searchPending&&(ordinaryToll||['EN002','EN008','EN009','EN017','EN030'].includes(card.id)))worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
  if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);

@@ -52,6 +52,59 @@ test('EN003 accepts every printed Outdoor Location and preserves Chapter I eligi
  assert.equal(terrain.eligibleEncounterIndex(cards,cave,'First Visit'),1);
  assert.deepEqual(cards,[patrol,web]);
 });
+test('EN015 finds no Road location in any authored WE002 Quest, including optional routes',()=>{
+ const terrain=require('../public/merchant-terrain-rules-33627.js');
+ const published=authored('WORKBOOK_DATABASE','index.html');
+ const locations=new Map(published.Locations.map(row=>[row['Card ID'],row]));
+ const toll=rules.catalog(game('Q004')).find(card=>card.id==='EN015');
+ assert.equal(toll.terrain,'Road');
+ const expected={
+  Q004:['L000','L001','L002','L003','L006','L007','L010','L019','L022','L043','L045'],
+  Q005:['L000','L001','L003','L006','L007','L010','L017','L019','L036','L043'],
+  Q006:['L000','L001','L003','L006','L010','L017','L019','L020','L023','L024','L043'],
+ };
+ for(const [quest,ids] of Object.entries(expected)){
+  const row=published.Quests.find(record=>record['Card ID']===quest);
+  assert.match(row['World Event'],/^WE002/);
+  const printed=[...new Set((row['Starting Location']+' '+row['Shuffle / Include Locations']).match(/\bL\d{3}\b/g))].sort();
+  assert.deepEqual(printed,ids);
+  for(const id of printed){
+   const location=locations.get(id);
+   const site={id,terrain:location.Terrain,type:location['Location Type'],traits:location.Traits};
+   assert.notEqual(site.terrain,'Road');
+   for(const source of ['Travel','First Visit','Search Card']){
+    assert.equal(terrain.eligibleEncounterIndex([toll],site,source),-1,`${quest} ${id} ${source}`);
+   }
+  }
+ }
+ const q007=published.Quests.find(row=>row['Card ID']==='Q007');
+ assert.match(q007['Shuffle / Include Locations'],/\bL047\b/);
+ assert.equal(locations.get('L047').Terrain,'Road');
+ assert.equal(terrain.eligibleEncounterIndex([toll],{id:'L047',terrain:locations.get('L047').Terrain},'First Visit'),0);
+});
+
+test('EN015 solo rolls use saved WE003 pressure and fixed or unrelated Search paths keep their scope',()=>{
+ const vm=require('node:vm');
+ const page=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const begin=page.indexOf('function normalizeFixedEncounterSeverity('),end=page.indexOf('function questStatus(',begin);
+ assert.ok(begin>0&&end>begin);
+ const g={campaign:{instanceId32537:'toll',activeEvent:'WE003',currentQuest:'Q007'},
+  worldEventAuthority33627:{settlements:{'toll|WE002':{event:'WE002',required:false}}}};
+ const math=Object.create(Math);math.random=()=>0.9;
+ const roll=vm.runInNewContext(page.slice(begin,end)+'\nencounterSeverityResolution',{
+  g,Math:math,window:{ascEncounterDeckRules33624:rules},worldEncounterSeverityModifier:()=>Number(g.campaign.activeEvent==='WE001'),
+ });
+ const toll=rules.catalog(game('Q007')).find(card=>card.id==='EN015');
+ const fields=result=>[result.mode,result.baseRoll,result.modifier,result.severity];
+ assert.deepEqual(fields(roll('First Visit',{},toll)),['rolled',6,1,7]);
+ assert.deepEqual(fields(roll('Travel',{fixedSeverity:5},toll)),['fixed',null,0,5]);
+ assert.deepEqual(fields(roll('Search Card',{},toll)),['rolled',6,0,6]);
+ g.worldEventAuthority33627.settlements['toll|WE002'].required=true;
+ assert.deepEqual(fields(roll('Encounter',{},toll)),['rolled',6,0,6]);
+ g.campaign.activeEvent='WE001';
+ assert.deepEqual(fields(roll('First Visit',{},toll)),['rolled',6,1,7]);
+});
+
 for(let n=1;n<=6;n++)test(`Campaign ${n}: every Quest uses its authored regional Encounter range`,()=>{
  const [lo,hi]=rules.ranges[n-1];
  for(let q=(n-1)*12+1;q<=n*12;q++){
