@@ -1843,3 +1843,83 @@ for(const hosted of [false,true])test('H010-020 actual Grand Invention pays thre
   await info.attach('mira-grand-invention',{body:JSON.stringify({hosted,base,before,after}),contentType:'application/json'});
  }finally{await room?.close()}
 });
+
+function mechanicalTrapNativeFixture(){
+ const id='H010-010',actor=runtimeHeroState('Mira'),deck=buildHeroRuntimeDeck('Mira');
+ const copies=deck.filter(card=>card.id===id);
+ if(copies.length!==2)throw Error('Mechanical Trap requires the two authored physical copies.');
+ actor.hand=copies;actor.deck=deck.filter(card=>card.id!==id);actor.discard=[];
+ g.round=3;g.activeHero='Mira';
+ const origin=g.tiles['0,0'],site=g.tiles['1,0'];
+ Object.assign(origin,{id:'L001',name:'Forest Path',edges:{E:true},enemies:[]});
+ Object.assign(site,{id:'L004',name:'River Crossing',revealed:true,edges:{W:true,E:true},enemies:[]});
+ const enemy=encounterEnemy320('E001');
+ g.tiles['2,0']={...structuredClone(site),id:'L009',name:'Rocky Pass',edges:{W:true},enemies:[enemy]};
+ g.pool=g.pool.filter(tile=>!['L001','L004','L009'].includes(tile.id));
+ render();
+}
+
+function mechanicalTrapNativeView(){
+ const actor=runtimeHeroState('Mira'),W=ascEnemyWorld1074,enemy=W.all(g,false).find(row=>enemyId322(row.en)==='E001');
+ return {round:g.round,phase:g.phase,actions:heroActionCount('Mira'),position:[actor.x,actor.y],
+  hand:actor.hand.filter(card=>card.id==='H010-010').map(card=>card.uid),
+  discard:actor.discard.filter(card=>card.id==='H010-010').map(card=>card.uid),
+  marker:g.tiles['1,0'].miraTrap||0,
+  enemy:enemy?{location:enemy.key,hp:enemy.en.hp,rooted:W.S.has(enemy.en,'Rooted'),
+   duration:enemy.en.statusDurations33628?.Rooted?.duration??null}:null};
+}
+
+for(const hosted of [false,true])test(`H010-010 Mechanical Trap ${hosted?'hosted':'solo'} pays the exact copy and stops actual Goblin Raider entry`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ const room=hosted?await nativeRoom(browser,'Mira','H010-010',mechanicalTrapNativeFixture):null;
+ if(!room){await solo(page,'Mira','H010-010',['Mira']);await page.evaluate(mechanicalTrapNativeFixture)}
+ const pages=room?.pages??[page],[owner,peer]=pages,native=[];
+ for(const client of pages)client.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+ const cards=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Mechanical Trap/});
+ const chooser=owner.getByRole('dialog',{name:'Mechanical Trap: choose a connected revealed Location',exact:true});
+ const view=client=>client.evaluate(mechanicalTrapNativeView);
+ try{
+  await expect(cards).toHaveCount(2);
+  const before=await view(owner);
+  expect(before).toMatchObject({actions:3,position:[0,0],marker:0,discard:[],
+   enemy:{location:'2,0',hp:6,rooted:false,duration:null}});
+  await cards.last().click();
+  await expect(chooser.getByRole('button',{name:'Rocky Pass',exact:true})).toHaveCount(0);
+  await chooser.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await view(owner)).toEqual(before);
+
+  await cards.last().click();
+  await chooser.getByRole('button',{name:'River Crossing',exact:true}).click();
+  const paid={...before,actions:2,hand:[before.hand[0]],discard:[before.hand[1]],marker:1};
+  for(const client of pages)await expect.poll(()=>view(client)).toEqual(paid);
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpConnected()&&mpJoinReady);
+   await expect.poll(()=>view(peer)).toEqual(paid);
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await peer.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await peer.evaluate(()=>ascRoomTurn33618.end());
+  }else{
+   await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   expect(await view(owner)).toEqual(paid);
+   await owner.evaluate(()=>endTurn());
+  }
+  const after={round:before.round+1,phase:'Hero Phase',marker:0,
+   enemy:{location:'1,0',hp:4,rooted:true,duration:'Until removed.'}};
+  for(const client of pages){
+   await expect.poll(()=>view(client),{timeout:20000}).toMatchObject(after);
+   expect(client.healSummonErrors).toEqual([]);
+  }
+  if(peer){
+   const saved=await summonRoomSave(peer);
+   expect(saved.tiles['1,0'].miraTrap).toBe(0);
+   expect(saved.tiles['1,0'].enemies[0].statusDurations33628.Rooted).toMatchObject({source:'H010-010',duration:'Until removed.'});
+  }
+  expect(native).toEqual([]);
+  await info.attach('mechanical-trap-paid-entry',{
+   body:JSON.stringify({hosted,before,paid,after:await view(peer??owner)}),contentType:'application/json',
+  });
+ }finally{await room?.close()}
+});

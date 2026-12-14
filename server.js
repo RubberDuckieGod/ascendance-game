@@ -2075,7 +2075,8 @@ function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming,mastersHuntPaid=
  }
  return {...expected,cardPlayed:!!played};
 }
-const entryLootFields1061=['caltrops','traps'];
+const entryLootFields1061=['caltrops','traps','miraTrap'];
+const placedEntryCount1061=(tile,field)=>field==='miraTrap'?enemyWorld1074.mechanicalTrapCount1061(tile):Number(tile?.[field]||0);
 const divineResolveEnemyScope1061='roomDivineResolveEncounter1061';
 function divineResolveCombatEncounter1061(g,enemy){
  const token=Object.hasOwn(enemy,divineResolveEnemyScope1061)?enemy[divineResolveEnemyScope1061]:enemy.encounterToken;
@@ -3347,17 +3348,20 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     charge.moved=true;
     if(required)delete trial.shieldChargePush1061;
    }
-   const rolls=ev.trapRolls,worldrootRolls=ev.worldrootRolls;
+   const rolls=ev.trapRolls,mechanicalTrapRolls=ev.mechanicalTrapRolls,worldrootRolls=ev.worldrootRolls;
    const invalidEntryRolls=values=>values!=null&&(typeof values!=='object'||Array.isArray(values)||
     Object.entries(values).some(([key,value])=>!['zeal','sanctified'].includes(key)||!Number.isInteger(value)||value<1||value>6));
    if(invalidEntryRolls(rolls))return {error:'Use valid d6 results for the Hunting Trap protection rolls.'};
+   if(mechanicalTrapRolls!=null&&(!Array.isArray(mechanicalTrapRolls)||
+      mechanicalTrapRolls.length>enemyWorld1074.mechanicalTrapCount1061(trial.tiles[ev.toKey])||mechanicalTrapRolls.some(invalidEntryRolls)))
+    return {error:'Use valid d6 results for Mechanical Trap protection rolls.'};
    if(invalidEntryRolls(worldrootRolls))return {error:'Use valid d6 results for Worldroot Awakening.'};
    const moveOptions={forcedMove:{byHero:true,attackerId:hero}},beforeContext=enemyWorld1074.context(trial,q.enemy,moveOptions);
    const permit=enemyWorld1074.A.forcedMoveAllowed(beforeContext);if(ev.allowed!==!!permit.allowed)return {error:'The forced movement does not match this Enemy’s movement protection.'};
    enemyWorld1074.applyPlan(trial,q.enemy,permit);
    const hpBefore=Number(q.enemy.hp);
    const move={type:'moveEnemy',targetUid:beforeContext.enemy.uid,fromKey:q.tileKey,toKey:ev.toKey,forced:true};
-   const holdLine=permit.allowed&&enemyWorld1074.deferHoldLineDeparture(trial,q.enemy,move,{trapRolls:rolls,worldrootRolls});
+   const holdLine=permit.allowed&&enemyWorld1074.deferHoldLineDeparture(trial,q.enemy,move,{trapRolls:rolls,mechanicalTrapRolls,worldrootRolls});
    if(permit.allowed&&!holdLine){
     q.tile.enemies=q.tile.enemies.filter(e=>e!==q.enemy);(trial.tiles[ev.toKey].enemies??=[]).push(q.enemy);
     const enemyState=q.enemy.enemyState1074??={};
@@ -3365,9 +3369,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     q.enemy.movedThisActivation322=enemyState.movedThisActivation;
     enemyWorld1074.closeGuardEntry(trial,q.enemy,ev.toKey);
     const entry=withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,q.enemy,{
-     ...moveOptions,trapRolls:rolls,worldrootRolls,log:message=>(trial.adventureLog??=[]).unshift(message),
+     ...moveOptions,trapRolls:rolls,mechanicalTrapRolls,worldrootRolls,log:message=>(trial.adventureLog??=[]).unshift(message),
     }));
-    if(entry?.caltrops||entry?.trap){entryLootChanged1061=true;if(entry.caltrops)damaged.add(id)}
+    if(entry?.caltrops||entry?.trap||entry?.mechanicalTrap){
+     entryLootChanged1061=true;if(entry.caltrops||entry.mechanicalTrap)damaged.add(id);
+    }
     if(q.enemy.hp>0&&enemyWorld1074.find(trial,q.enemy,false)){
      enemyWorld1074.run(trial,q.enemy,'unitMoved',[enemyWorld1074.context(trial,q.enemy,moveOptions).enemy,q.tileKey,move],moveOptions);
      if(eventIndex===events.length-1){
@@ -4654,7 +4660,7 @@ function enemyPhaseSource1074(before,next,failedReset=false){
    if(!tile||!Object.hasOwn(tile,field))continue;
    const startingValue=prior?.id===tile.id?prior?.[field]:undefined;
    if(isDeepStrictEqual(startingValue,tile[field]))continue;
-   const count=Number(tile[field]),startingCount=Number(startingValue||0);
+   const count=Number(tile[field]),startingCount=prior?.id===tile.id?placedEntryCount1061(prior,field):0;
    if(!Number.isSafeInteger(count)||count<0||count>(Number.isSafeInteger(startingCount)?Math.max(0,startingCount):0))return 'The Enemy phase cannot create or move placed Loot tokens.';
   }
  }
@@ -13140,7 +13146,7 @@ wss.on('connection',ws=>{
    const reactionBaseline=deathPatienceSite||riposteDefeats.length||movementDefeat||entryDefeat||deferredCharge||finalObjective||reactionSource||chiefWitness||preparedAmbush1061.blocked(prior)||captainsOrders1061.phaseProof(prior,next)?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
-   const entryLootChanged1061=Object.entries(prior.tiles||{}).some(([key,tile])=>entryLootFields1061.some(field=>Number(tile[field]||0)!==Number(next.tiles?.[key]?.[field]||0)));
+   const entryLootChanged1061=Object.entries(prior.tiles||{}).some(([key,tile])=>entryLootFields1061.some(field=>placedEntryCount1061(tile,field)!==placedEntryCount1061(next.tiles?.[key],field)));
    const strongboxBefore1061=q002Strongbox1061.capture(prior);
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true,q004ChiefDefeat,spiritWolf}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;
    commitPhaseReactions1061(r.latestState.game,job);
@@ -13494,7 +13500,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&(healingSummons33627.isSeraphineSupport1061(cmd.cardId)||['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H012-011','H013-009'].includes(cmd.cardId));
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&(healingSummons33627.isSeraphineSupport1061(cmd.cardId)||['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H010-010','H012-011','H013-009'].includes(cmd.cardId));
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&(cmd.cardId==='H001-016'||healingSummons33627.isMoveCard(cmd.cardId));
    const caveInCardMove=(cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.caveInMovementCard(cmd.cardId)||

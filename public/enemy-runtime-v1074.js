@@ -5215,7 +5215,8 @@ function forceEnemy(en,toKey,h=controlledHero(),coordinationId,shieldChargeCardU
   W.stageSteelSpearForced1061(gg,en,arrival);
  }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(shieldChargeCardUid?{shieldChargeCardUid1061:shieldChargeCardUid}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{}),...(entry?.worldroot?.rolls?{worldrootRolls:entry.worldroot.rolls}:{})});
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(shieldChargeCardUid?{shieldChargeCardUid1061:shieldChargeCardUid}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{}),
+  ...(entry?.mechanicalTrap?.length?{mechanicalTrapRolls:entry.mechanicalTrap.map(trap=>trap.rooted?.rolls||{})}:{}),...(entry?.worldroot?.rolls?{worldrootRolls:entry.worldroot.rolls}:{})});
  if(!allowed&&!pending)log(en.name+' prevents the forced movement.');
  if(pending)render();
  scheduleDrain();return allowed;

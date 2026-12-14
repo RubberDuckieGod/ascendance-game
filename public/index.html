@@ -6513,7 +6513,6 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(id==='H010-013'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):g;q.nextAttackBonus=(q.nextAttackBonus||0)+2}return true}
  if(id==='H010-011'){let who=chooseHeroHere(h,true,c.name+': choose Hero to recover 2 Health');if(who)healHeroBy(who,2,c.name);return true}
  if(id==='H010-009'){st.turret={x:st.x,y:st.y,usedRound:0,damage:2,hp:4,maxHp:4,armor:1};log('Deploy Turret: Turret placed in Mira’s Location.');return true}
- if(id==='H010-010'){let loc=chooseExtraLocation(h,c,false);if(loc){loc.t.miraTrap=(loc.t.miraTrap||0)+1;log(`Mechanical Trap placed at ${loc.t.name}.`)}return true}
  if(id==='H008-012'){heroesAt(h,true).forEach(x=>healHeroBy(x,1,c.name));return true}
  if(id==='H008-013'){heroesAt(h,true).forEach(x=>drawCardsForHero(x,1));return true}
  if(id==='H008-014'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextCardDiscount=1}return true}
