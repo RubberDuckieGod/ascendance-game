@@ -10207,6 +10207,109 @@ for(const multi of [false,true])for(const card of armorBypassAttackCards){
  });
 }
 
+const thornePrintedAttacks=[
+ {id:'H007-002',name:'Vine Lash',cost:1,distance:2,comparisonArmor:20,
+  rules:'Make an Attack against one Enemy within 2 connections. If it deals damage, the target gains Rooted.'},
+ {id:'H007-003',name:'Stone Bark',cost:1,distance:0,comparisonArmor:20,
+  rules:'Make an Attack with +1 Attack against one Enemy in your Location. After resolving, Thorne gains Guarded.'},
+ {id:'H007-005',name:'Crushing Roots',cost:2,distance:2,comparisonArmor:1,
+  rules:'Make an Attack with +2 Attack. If the target is Rooted, gain an additional +2 Attack.'},
+];
+
+for(const multi of [false,true])for(const card of thornePrintedAttacks){
+ test(`${multi?'Room':'Solo'}: ${card.id} ${card.name} resolves its printed Thorne Attack`,async({browser},info)=>{
+  const {id,name,cost,distance,comparisonArmor,rules}=card;
+  const hero='Thorne',isVine=id==='H007-002',isBark=id==='H007-003',isCrushing=id==='H007-005';
+  const primary='Chosen Raider',comparison=isCrushing?'Rooted Raider':'Armored Raider',outside='Out-of-range Raider';
+  const priorRoot={source:'H016-003',round:2,appliedToken:'previous',duration:'Until the end of its next activation.'};
+  const target=(name,key,armor,extra={})=>({id:'E001',key,patch:{name,hp:30,max:30,armor,...extra}});
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:2*cost+1},
+   heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[id,id]},enemies:[
+    target(primary,`${distance},0`,1),
+    target(comparison,`${distance},0`,comparisonArmor,isCrushing?{conditions:['Rooted'],statusDurations33628:{Rooted:priorRoot}}:{}),
+    target(outside,`${distance+1},0`,1),
+   ]},multi);
+  const [owner,peer]=room.pages,dialogs=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  const buttons=owner.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · ${cost}`,exact:true});
+  const guess=owner.getByRole('dialog',{name:`${name}: choose an Enemy`,exact:true});
+  function inspect({game,hero}){
+   const live=game||g,body=live.heroRuntimeStates[hero],has=(unit,name)=>(unit.conditions||[])
+    .some(status=>(typeof status==='string'?status:status.name)===name);
+   const targets=Object.values(live.tiles).flatMap(tile=>tile.enemies||[]);
+   return {actions:body.actions,heroGuarded:has(body,'Guarded'),allyGuarded:has(live,'Guarded'),
+    hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,rooted:has(enemy,'Rooted'),
+     rootLifetime:enemy.statusDurations33628?.Rooted??null}]))};
+  }
+  const snapshot=page=>page.evaluate(inspect,{hero});
+  const checkAll=async state=>{
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(state);
+  };
+  try{
+   const before=await snapshot(owner);
+   expect(before).toMatchObject({actions:2*cost+1,heroGuarded:false,allyGuarded:false,discard:[]});
+   const held=await owner.evaluate(hero=>runtimeHeroState(hero).hand
+    .map(({id,uid,name,cost,rules,range,target,category,speed})=>({id,uid,name,cost,rules,range,target,category,speed})),hero);
+   expect(held).toHaveLength(2);
+   expect(held.map(card=>card.uid)).toEqual(before.hand);
+   expect(held[0].uid).not.toBe(held[1].uid);
+   for(const row of held)expect(row).toMatchObject({id,name,cost,rules,
+    range:distance?'Within 2 Connections':'Your Location',target:'One Enemy',category:'Attack',speed:'Action'});
+   if(isCrushing)expect(before.targets[comparison]).toMatchObject({rooted:true,rootLifetime:priorRoot});
+   const base=await owner.evaluate(hero=>heroAttackValueFor(hero),hero);
+   const initialArmor=await owner.evaluate(hero=>heroArmorValue(hero),hero);
+   expect(base).toBeGreaterThan(1);
+   await buttons.nth(1).click();
+   await expect(guess.getByRole('button',{name:outside,exact:true})).toHaveCount(0);
+   await expect(guess.getByRole('button',{name:primary,exact:true})).toBeVisible();
+   await guess.getByRole('button',{name:'Cancel',exact:true}).click();
+   await checkAll(before);
+
+   let expected=before;
+   const selected=[comparison,primary];
+   for(const [index,targetName] of selected.entries()){
+    const copy=held[1-index];
+    const damage=index===0?(isCrushing?base+4-comparisonArmor:0):base+(isBark?1:isCrushing?2:0)-1;
+    await buttons.nth(1-index).click();
+    await expect(guess.getByRole('button',{name:outside,exact:true})).toHaveCount(0);
+    await guess.getByRole('button',{name:targetName,exact:true}).click();
+    const targetBefore=expected.targets[targetName];
+    expected={...expected,actions:expected.actions-cost,heroGuarded:isBark,
+     hand:expected.hand.filter(uid=>uid!==copy.uid),discard:[...expected.discard,copy.uid],
+     targets:{...expected.targets,[targetName]:{...targetBefore,hp:targetBefore.hp-damage}}};
+    const targetAfter=expected.targets[targetName];
+    if(isVine&&damage>0){
+     await expect.poll(async()=>(await snapshot(owner)).targets[targetName].rootLifetime?.duration).toBe('Until removed.');
+     const {rootLifetime}= (await snapshot(owner)).targets[targetName];
+     expect(rootLifetime).toMatchObject({source:id,sources:[{source:id,duration:'Until removed.'}]});
+     Object.assign(targetAfter,{rooted:true,rootLifetime});
+    }
+    await checkAll(expected);
+    if(isBark)for(const page of room.pages)
+     expect(await page.evaluate(hero=>heroArmorValue(hero),hero)).toBe(initialArmor+1);
+   }
+
+   expect(dialogs).toEqual([]);
+   if(peer){
+    const combat=await owner.evaluate(id=>enemyAudit1074.commands
+     .map(({message})=>message).filter(message=>message.type==='COMBAT_COMMAND'&&
+      message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061===id))
+     .map(({data})=>({id:data.id,attacks:data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===id)})),id);
+    expect(combat.flatMap(command=>command.attacks)).toHaveLength(2);
+    for(const command of combat)await owner.waitForFunction(id=>enemyAudit1074.packets.some(message=>
+     message.type==='COMBAT_COMMAND_ACK'&&message.data?.id===id),command.id);
+    expect(inspect({game:await canonical(peer),hero})).toEqual(expected);
+   }
+   await reload(room,multi?1:0,{claimTurn:false});
+   await checkAll(expected);
+   if(peer)expect(inspect({game:await canonical(peer),hero})).toEqual(expected);
+   await info.attach('printed-thorne-attack',{body:JSON.stringify({card,held,before,base,selected,expected}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 const damageStatusAttackCards=[
  {hero:'Rowan',range:3,cards:[
   {id:'H005-003',name:'Pinning Arrow',status:'Rooted',rules:'Make an Attack against one Enemy within 3 connections. If the attack deals damage, the target gains Rooted until the end of its next activation.'},

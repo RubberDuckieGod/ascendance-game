@@ -92,3 +92,22 @@ test('WE015 first newly gained beneficial Status uses one party roll and physica
  H.grant(safe,'Lyra','Guarded',{random:()=>0});
  assert.equal(safe.hollowPressure1061,undefined);
 });
+
+test('Vine Lash grants persistent Rooted without overriding another source’s lifetime',()=>{
+ const enemy={hp:10,conditions:['Rooted']};
+ R.recordTemporaryApplication(enemy,'Rooted',{source:'H005-003',wasPresent:false,round:2,duration:'Until the end of its next activation.'});
+ assert.equal(R.printedAttackStatus('H007-002'),'Rooted');
+ assert.equal(R.printedAttackStatus('H007-005'),null);
+ assert.equal(R.recordPrintedAttackStatus(enemy,'H007-002',{round:2,wasPresent:true}),true);
+ const resumed=JSON.parse(JSON.stringify(enemy));
+ R.start(resumed,{token:'next',round:3});
+ assert.equal(R.has(resumed,'Rooted'),true);
+ R.end(resumed,{token:'next',round:3});
+ R.expireRound({tiles:{'0,0':{enemies:[resumed]}}},3);
+ assert.equal(R.has(resumed,'Rooted'),true);
+ assert.deepEqual(resumed.statusDurations33628.Rooted.sources.map(({source,duration})=>({source,duration})),[
+  {source:'H007-002',duration:'Until removed.'},
+ ]);
+ assert.equal(R.remove(resumed,'Rooted'),true);
+ assert.equal(R.has(resumed,'Rooted'),false);
+});
