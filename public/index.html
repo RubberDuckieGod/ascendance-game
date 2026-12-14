@@ -9137,8 +9137,7 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
   if(id==='H005-007'){q=chooseExtraEnemy(h,c);if(q){addCond(q.en,'Marked');q.en.markedUntilRound=g.round}return true}
   if(id==='H005-009'){let loc=chooseExtraLocation(h,c,false);if(loc){loc.t.snare32526={owner:h};log(`Set Snare: Snare placed at ${loc.t.name}.`)}return true}
   if(id==='H005-012'){
-   if(mpMode==='remote'&&mpRoom){topDeckOrder32526(g.searchDeck,3,c.name);return true}
-   return !window.ascHealingSummonsRules33627.startEagleEye1061(g,h,c.uid).error;
+   return !(mpMode==='remote'&&mpRoom)&&!window.ascHealingSummonsRules33627.startEagleEye1061(g,h,c.uid).error;
   }
   if(id==='H005-014'){who=choosePartyHero(trailblazerHeroes1061(h),c.name+': choose Hero');if(who)freeMoveHero32526(who,c.name);return true}
   if(id==='H005-016'){moveExtraByCard(h,c,1,true);if(!livingEnemies(extraTileForHero(h)).length)drawCardsForHero(h,1);return true}
@@ -10938,8 +10937,7 @@ if(typeof addHeroCondition==='function'){
    return window.ascHealingSummons33627?.playArcaneIntellect1061(card,playExtraCard);
   if(h==='Thorne'&&card.id==='H007-011'&&card.speed==='Action')return window.ascHealingSummons33627?.playAnimalSpeech1061(card);
   if(card.id==='H005-013')return playRowanScoutAhead1061(card);
-  if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action'&&
-     (!(mpMode==='remote'&&mpRoom)||!window.ascHealingSummonsRules33627?.eagleEyeHasLegacyFollowUp1061(g)))
+  if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action')
    return window.ascHealingSummons33627?.playEagleEye1061(card,playExtraCard);
   if(card.id==='H011-020'&&card.speed==='Action')return chooseHandCataclysm(h,card);
   if(h==='Lucien'&&card.id==='H015-002'&&card.speed==='Action')return chooseHandLungingStrike(h,card);

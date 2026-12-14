@@ -644,6 +644,98 @@ test('Fortress Plate blocks the printed Push and Pull effects during direct Enem
  assert.equal(g.hero.x,1);
 });
 
+test('EQ027 Earthquake damages the revealed open connected group and spends one Encounter use',()=>{
+ const {g,enemy}=fixture('E001','Q003'),hero='Aldric',ability=W.earthquake1061;
+ g.equipped={Aldric:{Weapon:'EQ027'},Lyra:{}};
+ g.activeEncounter320={token:'earthquake-first'};
+ enemy.encounterToken='earthquake-first';
+ enemy.hp=9;
+ enemy.armor=13;
+ const add=(id,hp,conditions=[])=>({...structuredClone(enemy),roomEnemyId3301:id,hp,max:hp,conditions});
+ const adjacent=add('adjacent',8,['Ward']),fallen=add('fallen',2);
+ const distant=add('distant',12),blocked=add('blocked',13),hidden=add('unrevealed',14);
+ g.tiles['1,0'].enemies=[adjacent,fallen];
+ g.tiles['1,0'].edges.E=true;
+ g.tiles['2,0']={id:'L007',edges:{W:true},enemies:[distant]};
+ g.tiles['0,0'].edges.N={blocked:true};
+ g.tiles['0,-1']={id:'L004',edges:{S:true},enemies:[blocked]};
+ g.tiles['0,0'].edges.S=true;
+ g.tiles['0,1']={id:'L008',edges:{N:true},revealed:false,enemies:[hidden]};
+ const ready=ability.ready(g,hero),before=structuredClone(g);
+ assert.deepEqual(ready.targets,['source','adjacent','fallen']);
+ assert.match(ability.cast(g,hero,{...ready,targets:[...ready.targets,'distant']}).error,/in-range Enemies/);
+ assert.deepEqual(g,before);
+ const used=ability.cast(g,hero,ready,{commandId:'quake',d6:()=>1});
+ assert.deepEqual(used.earthquake,{tileKey:'0,0'});
+ assert.deepEqual(used.enemyDamage.map(({tileBefore,hpAfter,removed})=>[tileBefore,hpAfter,removed]),
+  [['0,0',6,false],['1,0',5,false],['1,0',0,true]]);
+ assert.equal(W.S.has(enemy,'Knocked Down'),true);
+ assert.equal(W.S.has(adjacent,'Ward'),false);
+ assert.equal(W.S.has(adjacent,'Knocked Down'),false);
+ assert.equal(W.S.has(fallen,'Knocked Down'),false);
+ assert.deepEqual([distant.hp,blocked.hp,hidden.hp],[12,13,14]);
+ assert.equal(g.actions,before.actions);
+ assert.equal(ability.ready(g,hero),null);
+ const saved=structuredClone(g);
+ delete saved.earthquake1061;
+ ability.preserve(g,saved);
+ assert.equal(ability.ready(saved,hero),null);
+ saved.equipped={Aldric:{},Lyra:{Weapon:'EQ027'}};
+ assert.equal(ability.ready(saved,'Lyra'),null);
+ saved.activeEncounter320.token='earthquake-next';
+ for(const {en} of W.all(saved))en.encounterToken='earthquake-next';
+ assert.ok(ability.ready(saved,'Lyra'));
+});
+
+test('EQ027 Unstoppable prevents actual Boar Charge and Reel In while wielded, including Knocked Down',()=>{
+ for(const [id,ability] of [['E024','BoarCharge'],['E060','ReelIn']]){
+  for(const wielded of ['equipped','disarmed','unequipped']){
+   const {g,enemy}=fixture(id,'Q003'),hero='Aldric',logs=[];
+   g.partyHeroes=[hero];
+   g.equipped={[hero]:{Weapon:wielded==='unequipped'?'EQ008':'EQ027'}};
+   if(wielded==='disarmed')g.conditions=['Disarmed'];
+   const options={log:line=>logs.push(line)};
+   const damage={type:'damage',targetId:hero,sourceUid:W.uid(g,enemy),amount:1,ability};
+   let plan;
+   if(id==='E024'){
+    enemy.enemyState1074={moved:2};
+    W.apply(g,damage,options);
+    plan=W.run(g,enemy,'afterDamage',[W.normalHero(g,hero),1],options);
+    assert.equal(g.hp,39);
+   }else{
+    g.tiles['0,0'].enemies=[];
+    g.tiles['1,0'].enemies=[enemy];
+    plan=W.activationStart(g,enemy,options);
+   }
+   assert.ok(plan.effects.some(row=>row.ability===id+'.'+ability&&row.type==='moveHero'));
+   assert.equal(g.hero.x,wielded==='equipped'?0:1);
+   assert.equal(logs.some(line=>line.includes('Unstoppable')),wielded==='equipped');
+   const status=W.apply(g,{type:'status',targetId:hero,status:'Knocked Down',sourceUid:W.uid(g,enemy),ability},options);
+   assert.equal(status,wielded!=='equipped');
+   assert.equal(W.S.has(g,'Knocked Down'),wielded!=='equipped');
+  }
+ }
+ const {g,enemy}=fixture('E125','Q003');
+ g.equipped={Aldric:{Weapon:'EQ027'}};
+ assert.equal(W.apply(g,{type:'moveHero',targetId:'Aldric',fromKey:'0,0',toKey:'1,0',forced:true,
+  sourceId:'E125',sourceUid:W.uid(g,enemy),ability:'E125.SolarGravity'}),true);
+ assert.equal(g.hero.x,1);
+});
+
+test('EQ027 leaves Savage Pounce damage intact while preventing the Dire Wolf’s Knocked Down',()=>{
+ for(const weapon of ['EQ027','EQ008']){
+  const {g,enemy}=fixture('E021','Q004'),hero='Aldric';
+  g.equipped={[hero]:{Weapon:weapon}};
+  enemy.enemyState1074={moved:2};
+  const sourceUid=W.uid(g,enemy),ability='E021.SavagePounce';
+  assert.equal(W.apply(g,{type:'damage',targetId:hero,sourceUid,amount:2,ability}),true);
+  const plan=W.run(g,enemy,'afterDamage',[W.normalHero(g,hero),2]);
+  assert.ok(plan.effects.some(effect=>effect.status==='Knocked Down'&&effect.ability===ability));
+  assert.equal(g.hp,38);
+  assert.equal(W.S.has(g,'Knocked Down'),weapon!=='EQ027');
+ }
+});
+
 test('Warg-Hunter Crossbow applies Beast Bolt only to the wearer’s Attack against a printed Beast',()=>{
  const {g,enemy}=fixture('E029','Q003');
  g.equipped={Aldric:{Weapon:'EQ114'}};

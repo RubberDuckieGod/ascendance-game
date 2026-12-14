@@ -98,7 +98,8 @@ function fixture({meditate=false,animalSpeech=false,entry=false,prayer=false,pas
   g.equipped.Elara.Accessory=['EQ109'];g.levels.Elara=1;
   g.hp=0;g.campaign.heroFates.Aldric={status:'Downed',quest:'Q002',day:1};
   g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Scout',hp:6,maxHp:6}];
-  g.encDeck.push({id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011'});
+  const roadAmbush=require('../public/encounter-deck-rules-33624.js').catalog(g).find(card=>card.id==='EN002');
+  g.encDeck.push({...roadAmbush,fixedSeverity:1});
  }
  if(consecrating){
   g.levels.Elara=1;
@@ -239,8 +240,9 @@ function eagleEyeFixture(g,variant){
  g.pool=[['L004','River Crossing'],['L005','Ancient Ruins'],['L006','Goblin Lookout'],['L007','Abandoned Campsite']]
   .map(([id,name])=>({...g.tiles['0,0'],id,name}));
  g.searchDeck=[{id:'SD001',name:'Hidden Cache'},{id:'SD002',name:'Forgotten Supplies'}];
- if(variant==='maestro'){
-  g.partyHeroes=['Rowan','Cassian'];g.levels.Cassian=5;g.xp.Cassian=1400;
+ if(variant==='maestro'||variant==='maestro-seven'){
+  const levelSeven=variant==='maestro-seven';
+  g.partyHeroes=['Rowan','Cassian'];g.levels.Cassian=levelSeven?7:5;g.xp.Cassian=levelSeven?2700:1400;
   g.heroRuntimeStates.Rowan.conditions=['Inspired'];
   g.equipped.Cassian={Accessory:[]};g.inventory.Cassian=[];
   g.heroRuntimeStates.Cassian={hp:6,maxHp:9,actions:3,x:0,y:0,conditions:[],hand:[],discard:[],
@@ -603,6 +605,87 @@ test('H005-012 hosted Eagle Eye offers the earned Maestro draw only after its or
   assert.equal(R.body(after,hero).actions,R.body(before,hero).actions);
   assert.equal(after.heroAbilityRuntime3362.round['Cassian::Maestro Draw'],after.round);
  }finally{await r.close()}
+});
+
+test('H005-012 hosted Eagle Eye privately settles its paid Exploration order with level 7 Cassian', {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({eagleEye:'maestro-seven'});
+ const read=async player=>(await player.canonical()).data.game;
+ const packet='EXPLORATION_COMMAND',cardUid='eagle-two';
+ let resumed;
+ try{
+  const before=await read(r.a),start={id:'eagle-seven-start',cardUid};
+  assert.equal(before.levels.Cassian,7);
+  assert.equal(R.body(before,'Cassian').x,R.body(before,'Rowan').x);
+  assert.equal(R.body(before,'Cassian').y,R.body(before,'Rowan').y);
+  assert.ok(R.body(before,'Rowan').conditions.some(status=>(status.name??status)==='Inspired'));
+  assert.deepEqual(uids(R.body(before,'Rowan').hand),['eagle-one','eagle-two']);
+  assert.equal((await r.b.rpc(packet,R.eagleEyeStart1061,{...start,hero:'Rowan'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const started=await r.a.rpc(packet,R.eagleEyeStart1061,start);
+  assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+  assert.equal((await r.a.rpc(packet,R.eagleEyeStart1061,start)).data.duplicate,true);
+  const paid=await read(r.a),pending=R.currentEagleEye1061(paid),order=pending[R.eagleEyePrivateKey1061];
+  assert.deepEqual(order.options.map(row=>row.id),['L004','L005','L006']);
+  assert.equal(pending.maestro,undefined);
+  assert.equal(R.currentEagleEye1061(await read(r.b))[R.eagleEyePrivateKey1061],undefined);
+  assert.deepEqual(paid.pool,before.pool);
+  assert.deepEqual(R.body(paid,'Cassian').deck,R.body(before,'Cassian').deck);
+  assert.equal(R.body(paid,'Rowan').actions,R.body(before,'Rowan').actions-1);
+  assert.deepEqual(uids(R.body(paid,'Rowan').hand),['eagle-one']);
+  assert.deepEqual(uids(R.body(paid,'Rowan').discard),[cardUid]);
+  const reply={id:'eagle-seven-order',token:order.token,order:[2,0,1]};
+  const denied=await r.b.rpc(packet,R.eagleEyeOrder1061,reply);
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+  const ordered=await r.a.rpc(packet,R.eagleEyeOrder1061,reply);
+  assert.equal(ordered.type,'EXPLORATION_COMMAND_ACK',ordered.data.reason);
+  assert.equal((await r.a.rpc(packet,R.eagleEyeOrder1061,reply)).data.duplicate,true);
+  const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
+  for(const view of [saved,await read(r.b)]){
+   assert.equal(R.currentEagleEye1061(view)?.[R.eagleEyePrivateKey1061],undefined);
+   assert.deepEqual(view.pool,[before.pool[2],before.pool[0],before.pool[1],...before.pool.slice(3)]);
+   assert.deepEqual(view.searchDeck,before.searchDeck);
+   assert.deepEqual(R.body(view,'Cassian').deck,R.body(before,'Cassian').deck);
+   assert.deepEqual(uids(R.body(view,'Rowan').discard),[cardUid]);
+   assert.deepEqual(R.eagleEyeBenefits1061(view),[{id:'maestro'},{id:'encore',recipients:['Cassian']}]);
+  }
+  const encore={id:'eagle-seven-encore',token:order.token,accept:true,benefit:'encore',recipient:'Cassian'};
+  assert.equal((await r.a.rpc(packet,R.eagleEyeMaestroOp1061,encore)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc(packet,R.eagleEyeMaestroOp1061,{...encore,recipient:'Rowan'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const file=path.join(r.dir,r.name+'.json');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await r.b.rpc(packet,R.eagleEyeMaestroOp1061,encore);
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(R.eagleEyeBenefits1061(await read(r.b)),[{id:'maestro'},{id:'encore',recipients:['Cassian']}]);
+  const inspired=await r.b.rpc(packet,R.eagleEyeMaestroOp1061,encore);
+  assert.equal(inspired.type,'EXPLORATION_COMMAND_ACK',inspired.data.reason);
+  assert.deepEqual(inspired.data.result,{recipient:'Cassian',inspired:true,awaitingMaestro:true});
+  assert.equal((await r.b.rpc(packet,R.eagleEyeMaestroOp1061,encore)).data.duplicate,true);
+  const peer=await read(r.a),unit=R.body(peer,'Cassian');
+  assert.equal(unit.statusDurations33628.Inspired.duration,'Until the end of your next turn.');
+  assert.deepEqual(unit.deck,R.body(before,'Cassian').deck);
+  assert.deepEqual(R.eagleEyeBenefits1061(peer),[{id:'maestro'}]);
+  const rejoinToken3321=r.b.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  r.b.close();await once(r.b.ws,'close');
+  resumed=await client(r.p,r.name,'Cassian');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(R.currentEagleEye1061(await read(resumed)).maestro,R.currentEagleEye1061(peer).maestro);
+  const maestro=await resumed.rpc(packet,R.eagleEyeMaestroOp1061,{id:'eagle-seven-maestro',token:order.token,accept:true});
+  assert.equal(maestro.type,'EXPLORATION_COMMAND_ACK',maestro.data.reason);
+  assert.deepEqual(maestro.data.result,{cardsDrawn:1});
+  const done=await read(r.a);
+  assert.equal(R.currentEagleEye1061(done),null);
+  assert.deepEqual(uids(R.body(done,'Cassian').hand),['maestro-draw-top']);
+  assert.equal(R.body(done,'Cassian').actions,R.body(before,'Cassian').actions);
+  assert.equal(done.eagleEyeEncoreUsed1061,done.round);
+  assert.equal(done.eagleEyeMaestroUsed1061,done.round);
+  const next=await r.a.rpc(packet,R.eagleEyeStart1061,{id:'new-eagle',cardUid:'eagle-one'});
+  assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+  const nextOrder=R.currentEagleEye1061(await read(r.a))[R.eagleEyePrivateKey1061];
+  const final=await r.a.rpc(packet,R.eagleEyeOrder1061,{id:'new-order',token:nextOrder.token,order:[0,1,2]});
+  assert.deepEqual(final.data.result,{ordered:true});
+  assert.equal(R.currentEagleEye1061(await read(r.a)),null);
+ }finally{resumed?.close();await r.close()}
 });
 
 test('H004-012 hosted Arcane Intellect binds exact payment and persists the recipient’s own exact discard', {timeout:20000},async()=>{
@@ -1476,8 +1559,8 @@ test('actual room: Rallying Presence heals nearby Heroes once per live combat ac
   assert.equal(merchant.data.result.pending.card.id,'EN029');
   assert.equal((await resolve(r.a,merchant)).type,'EXPLORATION_COMMAND_ACK');
   assert.match((await activate(r.a,'rally-after-merchant')).data.reason,/already used/);
-  const combat=await draw(r.a,'rally-combat',7);
-  assert.equal(combat.data.result.pending.card.id,'EN009');
+  const combat=await draw(r.a,'rally-combat');
+  assert.equal(combat.data.result.pending.card.id,'EN002');
   const report=await resolve(r.a,combat);
   assert.equal(report.type,'EXPLORATION_COMMAND_ACK',report.data.reason);
   const second=await activate(r.a,'rally-next');

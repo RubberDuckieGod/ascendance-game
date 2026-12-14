@@ -659,7 +659,7 @@ const animalSpeechOps1061=new Set([healingSummons33627.animalSpeechStart1061,hea
  healingSummons33627.animalSpeechMaestro1061]);
 function explorationDeckCardCommand1061(r,rn,ws,cmd){
  const rules=healingSummons33627,game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
- const {id,op,round,cardUid,token,order,accept,discardIndex}=cmd,claim=ws.rejoinToken3321&&hashRejoin3321(ws.rejoinToken3321);
+ const {id,op,round,cardUid,token,order,accept,discardIndex,benefit,recipient}=cmd,claim=ws.rejoinToken3321&&hashRejoin3321(ws.rejoinToken3321);
  const animal=animalSpeechOps1061.has(op),hero=animal?'Thorne':'Rowan',name=animal?'Animal Speech':'Eagle Eye';
  const start=op===(animal?rules.animalSpeechStart1061:rules.eagleEyeStart1061);
  const maestro=op===(animal?rules.animalSpeechMaestro1061:rules.eagleEyeMaestroOp1061),owner=maestro?'Cassian':hero;
@@ -672,7 +672,7 @@ function explorationDeckCardCommand1061(r,rn,ws,cmd){
  if(op===rules.animalSpeechReply1061&&discardIndex!==null&&!Number.isInteger(discardIndex)){
   reject('Keep the inspected Exploration cards or discard one of them.');return;
  }
- const signature=JSON.stringify(animal?[op,round,cardUid,token,discardIndex,accept]:[op,round,cardUid,token,order,accept]);
+ const signature=JSON.stringify(animal?[op,round,cardUid,token,discardIndex,accept]:[op,round,cardUid,token,order,accept,...(benefit!=null||recipient!=null?[benefit,recipient]:[])]);
  const ledger=game[receiptField]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
  if(prior){
   if(prior.signature!==signature||prior.claim!==claim){reject(`That ${name} command id belongs to a different choice.`);return}
@@ -680,9 +680,10 @@ function explorationDeckCardCommand1061(r,rn,ws,cmd){
  }
  if(!r.adventureStarted||turn?.phase!=='Hero Phase'||turn.resolving||Number(round)!==turn.round||
     turn.turnHero!==hero||turn.passed[hero]||game.campaign?.downtime){reject(`Use ${name} during ${hero}’s current turn.`);return;}
- if(start&&(turn.pendingByHero[hero]||pathfinderBlocked1061(r,game,hero)||!animal&&rules.eagleEyeHasLegacyFollowUp1061(game))){
-  reject(`Finish the current effect or other card benefit before using the ${name} deck choice.`);return;
+ if(start&&(turn.pendingByHero[hero]||pathfinderBlocked1061(r,game,hero))){
+  reject(`Finish the current effect before using the ${name} deck choice.`);return;
  }
+ if(maestro&&!animal&&rules.passiveChoices(game,hero).length){reject('Resolve the current Eagle Eye follow-up first.');return;}
  const active=animal?rules.currentAnimalSpeech1061(game)?.[rules.animalSpeechPrivate1061]:
   rules.currentEagleEye1061(game)?.[rules.eagleEyePrivateKey1061];
  if(!start&&!maestro&&active?.claim!==claim){reject(`Reconnect as the ${hero} owner who opened this ${name} choice.`);return;}
@@ -707,7 +708,7 @@ function explorationDeckCardCommand1061(r,rn,ws,cmd){
   }
  }else if(maestro){
   const answer=animal?rules.answerAnimalSpeechMaestro1061:rules.answerEagleEyeMaestro1061;
-  result=answer(trial,owner,{token,accept},{random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  result=answer(trial,owner,{token,accept,benefit,recipient},{random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
  }else if(animal)result=rules.answerAnimalSpeech1061(trial,hero,{token,discardIndex});
  else result=rules.orderEagleEye1061(trial,hero,{token,order});
  if(result.error){reject(result.error);return}
@@ -9812,6 +9813,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  arcaneWard1061.preserve(current,next,{freshAttempt});
  enemyWorld1074.starfallStaff1061.preserve(current,next,{freshAttempt});
  enemyWorld1074.earthshatter1061.preserve(current,next,{freshAttempt});
+ enemyWorld1074.earthquake1061.preserve(current,next,{freshAttempt});
  enemyWorld1074.fallingStarLongbow1061.preserve(current,next,{freshAttempt});
  if(!phaseResult||freshAttempt)temporalStasis1061.preserve(current,next,{freshAttempt});
  preserveLootStockVersions1061(current,next);
@@ -13036,9 +13038,12 @@ wss.on('connection',ws=>{
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Finish Animal Speech’s current choice first.'}});return;
   }
-  if(healingSummons33627.currentEagleEye1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
+  const eagleGame=gameFromRoom3300(r),eaglePending=healingSummons33627.currentEagleEye1061(eagleGame);
+  const eagleNested=eaglePending?.maestro&&m.type==='MECHANICS_COMMAND'&&m.data?.op==='RESOLVE_HEAL_PASSIVE'&&
+   ws.role==='Rowan'&&healingSummons33627.passiveChoices(eagleGame,'Rowan')[0]?.id===m.data?.choiceId;
+  if(eaglePending&&!eagleNested&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
-   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Rowan must finish the Eagle Eye order first.'}});return;
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Finish the current Eagle Eye choice first.'}});return;
   }
   if(m.type==='BONE_END_STATUS_CHOICE1071'){answerBoneEnd1071(r,rn,ws,m.data||{});return;}
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
@@ -13517,7 +13522,9 @@ wss.on('connection',ws=>{
    const declineArchmageEcho=cmd.op===archmageEcho1061.declineOp;
    const placeArcaneWard=cmd.op===arcaneWard1061.op,starfallCast=cmd.op===enemyWorld1074.starfallStaff1061.op;
    const earthshatterCast=cmd.op===enemyWorld1074.earthshatter1061.op;
-   const fallingStarCast=cmd.op===enemyWorld1074.fallingStarLongbow1061.op,areaEquipmentCast=starfallCast||earthshatterCast||fallingStarCast;
+   const earthquakeCast=cmd.op===enemyWorld1074.earthquake1061.op;
+   const fallingStarCast=cmd.op===enemyWorld1074.fallingStarLongbow1061.op;
+   const areaEquipmentCast=starfallCast||earthshatterCast||fallingStarCast||earthquakeCast;
    const startReality=cmd.op==='RUNIC_MASTER_REALITY_1061';
    const titanStart=cmd.op==='TITAN_UNBOUND_START_1061',titanExtra=cmd.op==='TITAN_UNBOUND_EXTRA_1061';
    const aldricDefenseStart=[legendaryBastion1061,legendaryBastion1061.lastCitadel].find(rules=>rules.op===cmd.op);
@@ -13768,17 +13775,18 @@ wss.on('connection',ws=>{
     const trial=clone3301(g);setHeroActions3300(trial,hero,t.actions[hero]);
     const typedDivineResolve=[];
     if(areaEquipmentCast){
-     const abilityName=earthshatterCast?'Earthshatter':fallingStarCast?'Falling Star':'Starfall';
+     const abilityName=earthquakeCast?'Earthquake':earthshatterCast?'Earthshatter':fallingStarCast?'Falling Star':'Starfall';
      if(!ws.joinReady||!ws.rejoinToken3321||t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||
         firstVisit1061.blocking(g,hero)||resourceRollPending1058(g)||r.enemyActivation1074||pendingEnemyActivation1074(g)){
       reject(`Finish the current effect before using ${abilityName}.`);return;
      }
-     if((earthshatterCast||fallingStarCast)&&cmd.activationSeq!==t.activationSeq){reject(`Choose ${abilityName} during the current turn.`);return;}
+     if(!starfallCast&&cmd.activationSeq!==t.activationSeq){reject(`Choose ${abilityName} during the current turn.`);return;}
      const before=encounterCompletion33627.capture(trial);
      const log=text=>(trial.adventureLog??=[]).unshift(text);
      const d6=()=>crypto.randomInt(1,7);
-     result=withEnemyRules1074(trial,()=>earthshatterCast?
-      enemyWorld1074.earthshatter1061.cast(trial,hero,cmd,{d6,commandId:id,log}):
+     const impact=earthquakeCast?enemyWorld1074.earthquake1061:enemyWorld1074.earthshatter1061;
+     result=withEnemyRules1074(trial,()=>earthshatterCast||earthquakeCast?
+      impact.cast(trial,hero,cmd,{d6,commandId:id,log}):
       fallingStarCast?enemyWorld1074.fallingStarLongbow1061.cast(trial,hero,cmd,{commandId:id,log}):
       enemyWorld1074.starfallStaff1061.cast(trial,hero,cmd,{roll:d6(),commandId:id,log}));
      if(!result.error){
@@ -14571,6 +14579,7 @@ wss.on('connection',ws=>{
     if(masterEngineerPlay){reject('Master Engineer could not be saved. Retry the same card.');return;}
     if(starfallCast){reject('Starfall Staff could not be saved. Retry the same choice.');return;}
     if(earthshatterCast){reject('Worldsplitter Earthshatter could not be saved. Retry the same choice.');return;}
+    if(earthquakeCast){reject('Titan’s Maul Earthquake could not be saved. Retry the same choice.');return;}
     if(fallingStarCast){reject('Starfall Longbow Falling Star could not be saved. Retry the same choice.');return;}
     if(disguiseMove){reject('The Goblin Disguise Kit Move could not be saved. Retry the same Move.');return;}
     if(relayApproach){reject('The Relay Vault approach action could not be saved. Try the same action again.');return}

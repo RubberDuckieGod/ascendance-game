@@ -145,7 +145,7 @@ function markers(){
    button.onclick=()=>answerArcaneIntellectMaestro1061(intellectMaestro);panel.appendChild(button);
   }else{
    const status=document.createElement('span');status.setAttribute('role','status');
-   status.textContent='Maestro: waiting for Cassian’s draw choice.';panel.appendChild(status);
+   status.textContent=maestro.encore?'Waiting for Cassian’s follow-up choice.':'Maestro: waiting for Cassian’s draw choice.';panel.appendChild(status);
   }
   if(h==='Vaelis'){
    for(const id of ['pass32521','end','attack']){
@@ -160,7 +160,9 @@ function markers(){
   panel.appendChild(button);
   }else if(h===maestroOwner){
    const button=document.createElement('button');button.type='button';button.id='eagleEyeMaestro1061';
-   button.textContent='Answer Cassian’s Maestro';button.disabled=pending;button.onclick=()=>answerExplorationCardMaestro1061(maestro);
+   button.textContent=maestro.encore?'Resolve Cassian’s follow-ups':'Answer Cassian’s Maestro';
+   button.disabled=pending||!!R.passiveChoices(g,'Rowan').length;
+   button.onclick=()=>answerExplorationCardMaestro1061(maestro);
    panel.appendChild(button);
   }else{
    const status=document.createElement('span');status.setAttribute('role','status');
@@ -530,24 +532,39 @@ async function answerEagleEye1061(offer){
  if(done&&!remote()){
   const maestro=R.currentEagleEye1061(g)?.maestro;
   if(maestro)await answerExplorationCardMaestro1061(maestro);
-  else if(R.eagleEyeHasLegacyFollowUp1061(g))window.ascHeroRuntime3362?.maestroAfter?.('Rowan');
  }
  return done;
 }
 async function answerExplorationCardMaestro1061(offer,animal=false){
  const online=remote(),owner=online?'Cassian':animal?'Thorne':'Rowan';
  const current=()=>(animal?R.currentAnimalSpeech1061(g):R.currentEagleEye1061(g))?.maestro?.token===offer.token;
- if(pending||controlledHero()!==owner||!current())return false;
+ if(pending||controlledHero()!==owner||!current()||(!animal&&R.passiveChoices(g,'Rowan').length))return false;
  const choices=actionChoices(owner,current);
  pending=true;
  try{
-  const accept=await choices.choose([true,false],'Maestro: Cassian may draw 1 card',
-   yes=>yes?'Draw 1 card':'Decline draw',true,'Choose later');
-  if(accept===null||!current())return false;
+  const benefits=animal?[{id:'maestro'}]:R.eagleEyeBenefits1061(g);
+  const selected=benefits.length>1?await choices.choose(benefits,'Eagle Eye: Choose Cassian’s next follow-up',
+   row=>row.id==='maestro'?'Maestro':'Encore',true,'Choose later'):benefits[0];
+  if(!selected||!current())return false;
+  let accept,recipient;
+  if(selected.id==='encore'){
+   const decline={decline:true};
+   const value=await choices.choose([...selected.recipients,decline],'Encore: Give Inspired to a different Hero',
+    choice=>choice===decline?'Decline Encore':heroDisplayName(choice),true,'Choose later');
+   if(value==null||!current())return false;
+   accept=value!==decline;
+   if(accept)recipient=value;
+  }else{
+   accept=await choices.choose([true,false],'Maestro: Cassian may draw 1 card',
+    yes=>yes?'Draw 1 card':'Decline draw',true,'Choose later');
+   if(accept===null||!current())return false;
+  }
+  const args={token:offer.token,accept};
+  if(selected.id==='encore')Object.assign(args,{benefit:'encore',recipient});
   if(online)return await explorationDeckCardCommand1061(animal?R.animalSpeechMaestro1061:R.eagleEyeMaestroOp1061,
-   {token:offer.token,accept},animal?'Animal Speech':'Eagle Eye');
+   args,animal?'Animal Speech':'Eagle Eye');
   const submit=animal?R.answerAnimalSpeechMaestro1061:R.answerEagleEyeMaestro1061;
-  const result=submit(g,'Cassian',{token:offer.token,accept},{log});
+  const result=submit(g,'Cassian',args,{log});
   if(result.error)log(result.error);
   return !result.error;
  }finally{choices.close();pending=false;render();mpScheduleState()}
@@ -559,8 +576,9 @@ async function playEagleEye1061(card,legacyPlay){
     Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<extraCardActionCost32611(hero,card,unit))return false;
  pending=true;
  try{
-  if(remote())await explorationDeckCardCommand1061(R.eagleEyeStart1061,{cardUid:card.uid});
-  else await legacyPlay(card);
+  if(remote()){
+   if(!await explorationDeckCardCommand1061(R.eagleEyeStart1061,{cardUid:card.uid}))return false;
+  }else await legacyPlay(card);
  }finally{pending=false;render()}
  const offer=R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061];
  if(offer)return answerEagleEye1061(offer);

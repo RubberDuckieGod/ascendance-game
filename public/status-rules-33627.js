@@ -1262,7 +1262,10 @@ function eclipseCheck(g,h,n,random=Math.random){
 }
 function equipmentImmunity(g,hero,status){
  const equipped=g?.equipped?.[hero],accessories=equipped?.Accessory;
- if(name(status)==='Knocked Down'&&equipped?.Shield==='EQ079')return 'Tower Shield — Fortress';
+ if(name(status)==='Knocked Down'){
+  if(equipped?.Shield==='EQ079')return 'Tower Shield — Fortress';
+  if(equipped&&wearWeapon(g,hero,'EQ027'))return 'Titan’s Maul — Unstoppable';
+ }
  return name(status)==='Weakened'&&Array.isArray(accessories)&&accessories.includes('EQ109')?'Crown of Resolve — Unbroken':null;
 }
 function application(unit,status,options={}){
