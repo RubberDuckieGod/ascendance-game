@@ -21167,3 +21167,122 @@ for(const hosted of [false,true])for(const route of ['Basic','Attack card','extr
   await info.attach('crane-stance-player-receipt',{body:JSON.stringify({hosted,route,before,profile,armed,settled,strikes}),contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const {hosted,mode} of [
+ {hosted:false,mode:'control'},{hosted:false,mode:'prepared'},{hosted:false,mode:'prevented'},{hosted:true,mode:'prepared'},
+])test(`SD043 ${hosted?'hosted':'solo'} Q066 Hall Ward Vizier Attack ${mode}`,async({browser},info)=>{
+ const hero='Rowan',uid='hall-mirrors-prepared-position-copy',site='0,2',prepared=mode!=='control',prevented=mode==='prevented';
+ const room=await setup(browser,{quest:'Q066',party:[hero,'Aldric'],actor:hero,
+  heroes:{Rowan:{key:site,hp:30,maxHp:30,...(prevented?{conditions:[{name:'Barrier',remaining:2}],
+   locationArmorBuff:7,locationArmorBuffExpiresRound:4}:{})},Aldric:{key:'-2,0'}},
+  keepStartingEquipment:hero,cards:{Rowan:[],Aldric:[]},searchCard:'SD043',searchCardUid:uid,
+  tiles:{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   '0,1':{id:'L223',name:'Palace of Noon',terrain:'Ruins',edges:{N:1,S:1},revealed:true},
+   [site]:{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',type:'Mirror Hall',traits:['Sunscar','Mirrors'],
+    edges:{N:1},revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1}},
+  enemies:[{id:'E120',key:'0,1'}],questState:{activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2},
+   }}}},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(({hero,site,hosted})=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074,unit=S.body(g,hero);
+  const boss=W.all(g).find(row=>enemyId322(row.en)==='E120');
+  const attacks=g.adventureLog.filter(line=>line.includes(hosted?'ENEMY ATTACK — Vizier Sahmet':'Q066 final Mirror Ward: Vizier Sahmet')&&
+   /d6 \d+| rolls \d+/.test(line));
+  return {round:g.round,hp:unit.hp,actions:heroActionCount(hero),armor:heroArmorValue(hero),position:heroPos(hero),
+   barrier:unit.conditions.find(value=>S.name(value)==='Barrier')?.remaining??null,
+   ward:g.campaign.c56Quest.objectives['L224#0'].hp,boss:{key:boss.key,hp:boss.en.hp},
+   receipt:S.preparedPositionReceipt(g,site),stock:g.searchDeck.map(card=>card.uid),
+   discard:(g.partySearchDiscard1058||[]).map(card=>card.uid),count:g.tiles[site].searchCount,attacks};
+ },{hero,site,hosted});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({ward:1,hp:30,actions:3,armor:prevented?9:2,position:{x:0,y:2},
+   barrier:prevented?2:null,boss:{key:'0,1',hp:32},receipt:null,stock:[uid],discard:[],count:0,attacks:[]});
+  if(prepared){
+   await owner.locator('#search').click();
+   await owner.waitForFunction(copy=>pSearch?.card?.uid===copy,uid);
+   await owner.locator('#resolveSearch').click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:2,hp:30,
+    receipt:{round:before.round,used:[]},stock:[],discard:[uid],count:1});
+  }
+  if(!hosted)await owner.evaluate(()=>{Math.random=()=>0.55;});
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({ward:0,actions:prepared?1:2,attacks:[expect.any(String)]});
+  const final=await read(owner),[line]=final.attacks;
+  const hit=line.match(hosted?/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/:
+   /rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage/);
+  expect(hit).toBeTruthy();
+  const [die,attack,armor,damage]=hit.slice(1).map(Number);
+  expect(attack).toBe(6);
+  expect(armor).toBe(before.armor+Number(prepared));
+  expect(damage).toBe(prevented?0:Math.max(1,die+attack-armor));
+  const expected={...before,ward:0,actions:prepared?1:2,hp:before.hp-damage,barrier:prevented?1:null,attacks:[line],
+   receipt:prepared?{scope:final.receipt.scope,round:before.round,used:damage?[hero]:[]}:null,
+   stock:prepared?[]:[uid],discard:prepared?[uid]:[],count:Number(prepared)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await info.attach('sd043-q066-vizier-native',{contentType:'application/json',
+   body:JSON.stringify({hosted,mode,before,after:await read(owner),die,attack,armor,damage})});
+ }finally{await room.close();}
+});
+
+for(const departure of ['first','second'])for(const hosted of [false,true])
+test(`SD058 ${hosted?'hosted':'solo'} Perfect Finale clears Cave-In on its ${departure} Move`,async({browser},info)=>{
+ const hero='Lucien',cardId='H015-020',mineKey=departure==='first'?'0,0':'1,0';
+ const mine={id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,searchLimit:1,searchCount:1};
+ const cavern={id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern']};
+ const resonant={id:'L034',name:'Echoing Chamber',terrain:'Cave',traits:['Underground','Natural Cavern']};
+ const tiles=departure==='first'?
+  {'0,0':{...mine,edges:{E:true}},'1,0':{...cavern,edges:{W:true}}}:
+  {'0,0':{...cavern,edges:{E:true}},'1,0':{...mine,edges:{W:true,E:true}},'2,0':{...resonant,edges:{W:true}}};
+ const target=departure==='first'?'1,0':'2,0';
+ const room=await setup(browser,{quest:'Q009',party:[hero,'Mira'],actor:hero,turnActions:{[hero]:4},
+  cards:{[hero]:[cardId]},heroes:{Mira:{key:'-2,0'}},spentSearchCard:'SD058',tiles,
+  enemies:[{id:'E001',key:target,patch:{name:'Tunnel Raider',hp:15,max:15}}]},hosted);
+ const [owner,peer]=room.pages;
+ const measure=page=>page.evaluate(({hero,cardId,mineKey})=>{
+  const unit=runtimeHeroState(hero),mine=g.tiles[mineKey],rules=ascHealingSummonsRules33627,receipt=rules.perfectFinaleReceipt(g,hero);
+  return {x:unit.x,actions:heroActionCount(hero),hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),steps:receipt?.steps??null,used:rules.perfectFinaleUsed(g),
+   rubble:[mine.rubbleSearch??null,mine.rubble1058??null,mine.rubbleIntroducedDifficultTerrain1058??null],
+   traits:mine.traits,search:[g.searchDeck,g.partySearchDiscard1058].map(rows=>(rows||[]).filter(card=>card.id==='SD058').length)};
+ },{hero,cardId,mineKey});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>measure(page)).toEqual(expected);
+ };
+ const chooser=page=>page.getByRole('dialog',{name:/^Perfect Finale: choose the first connected revealed Location/});
+ const play=()=>owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Perfect Finale/}).click();
+ try{
+  const before=await measure(owner),[uid]=before.hand;
+  expect(before).toEqual({x:0,actions:4,hand:[expect.any(String)],discard:[],steps:null,used:false,
+   rubble:[true,1,true],traits:['Underground','Mine','Difficult Terrain'],search:[0,1]});
+  await play();
+  if(peer)await expect(chooser(peer)).toHaveCount(0);
+  await chooser(owner).getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await play();
+  const firstLabel=departure==='first'?'Crystal Cavern · 1 extra Action':'Abandoned Mine';
+  await chooser(owner).getByRole('button',{name:firstLabel,exact:true}).click();
+  const first={...before,x:1,actions:departure==='first'?0:1,hand:[],discard:[uid],steps:1,used:true,
+   ...(departure==='first'?{rubble:[null,null,null],traits:['Underground','Mine']}:{})};
+  await check(first);
+  let after=first;
+  if(departure==='second'){
+   if(peer)await expect(peer.locator('[data-perfect-finale-move="2,0"]')).toHaveCount(0);
+   if(hosted){
+    await reload(room);
+    await check(first);
+   }
+   await owner.getByRole('button',{name:'Move to Echoing Chamber · 1 extra Action',exact:true}).click();
+   after={...first,x:2,actions:0,steps:2,rubble:[null,null,null],traits:['Underground','Mine']};
+   await check(after);
+  }
+  await reload(room,0,{claimTurn:false});
+  await check(after);
+  await info.attach('sd058-perfect-finale-rubble',{body:JSON.stringify({hosted,departure,before,first,after:await measure(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});

@@ -230,3 +230,59 @@ for(const [actor,cardId,name] of [['Lucien','H015-006','Passing Strike'],['Cassi
   for(const key of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(mine[key],undefined);
   assert.match(R.resolveChoice(game,actor,{choiceId:choice.id,tileKey:'1,0'}).error,/current healing passive/);
  });
+
+function addSharedRubble(game,key){
+ const mine=game.tiles[key];
+ Object.assign(mine,{id:'L018',name:'Abandoned Mine',terrain:'Mine',
+  traits:['Underground','Mine','Difficult Terrain'],rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true});
+ return mine;
+}
+
+for(const departure of ['first','second'])test(`SD058 charges and clears shared Rubble on Perfect Finale’s ${departure} paid Move`,()=>{
+ const game=setup(),unit=R.body(game,hero),mine=addSharedRubble(game,departure==='first'?'0,0':'1,0');
+ if(departure==='second')assert.equal(use(game).cost,3);
+ const move=()=>departure==='first'?use(game):step(game,'2,0');
+ assert.match(move().error,/entry cost|affordable connected/);
+ assert.equal(unit.x,departure==='first'?0:1);
+ assert.equal(unit.actions,departure==='first'?3:0);
+ assert.equal(mine.rubbleSearch,true);
+ assert.equal(mine.rubble1058,1);
+ assert.deepEqual(unit.discard,departure==='first'?[]:[card]);
+ unit.actions++;
+ const moved=move();
+ assert.equal(moved.error,undefined);
+ assert.equal(unit.x,departure==='first'?1:2);
+ assert.equal(unit.actions,0);
+ assert.equal(R.perfectFinaleReceipt(game,hero).steps,departure==='first'?1:2);
+ assert.deepEqual(unit.discard,[card]);
+ assert.equal(mine.rubbleSearch,undefined);
+ assert.equal(mine.rubble1058,undefined);
+ assert.deepEqual(mine.traits,['Underground','Mine']);
+});
+
+test('SD058 charges for earned Fancy Footwork during Perfect Finale without spending one of the card’s two Moves',()=>{
+ const game=setup(),unit=R.body(game,hero),mine=addSharedRubble(game,'1,0');
+ const target=enemy('E001','present-target');
+ game.levels={Lucien:2};
+ unit.actions=4;
+ mine.enemies.push(target);
+ assert.equal(use(game).cost,3);
+ assert.ok(R.perfectFinaleAttack(game,hero,{finaleId:'paid-finale',enemyId:'present-target'}));
+ assert.equal(W.damageEnemy(game,target,2,{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true}).damage,2);
+ R.recordPerfectFinaleAttack(game,hero,'paid-finale',['present-target','present-target'],{damage:2});
+ const {footwork}=R.perfectFinaleReceipt(game,hero);
+ assert.ok(footwork);
+ const args={finaleId:'paid-finale',footworkId:footwork.id,tileKey:'2,0'};
+ const unaffordable=structuredClone(game);
+ R.body(unaffordable,hero).actions=0;
+ const before=structuredClone(unaffordable);
+ assert.match(R.continuePerfectFinale(unaffordable,hero,args).error,/legal connected revealed Location/);
+ assert.deepEqual(unaffordable,before);
+ const result=R.continuePerfectFinale(game,hero,args);
+ assert.equal(result.error,undefined);
+ assert.equal(unit.x,2);
+ assert.equal(unit.actions,0);
+ assert.equal(R.perfectFinaleReceipt(game,hero).steps,1);
+ assert.equal(mine.rubbleSearch,undefined);
+ assert.deepEqual(mine.traits,['Underground','Mine']);
+});

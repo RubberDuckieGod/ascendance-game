@@ -124,6 +124,7 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
  const rng=Number(e.range||0);
  if(distance(p.x,p.y,target.x,target.y)>rng){log56(label+': '+e.name+' has no Hero in range and does not move during this immediate activation.');return}
  const game=g,runtime=window.ascEnemyRuntime1074;
+ const status=window.ascStatusRules33627,world=window.ascEnemyWorld1074;
  if(target.boneServant1071){
   const die=1+Math.floor(Math.random()*6),attack=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0);
   const result=window.ascBattlefieldSupport1071.damage(g,target.id,Math.max(1,die+attack));
@@ -133,7 +134,10 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
   }
   e.activatedRound=g.round;render();mpScheduleState();return;
  }
- const armorAt=hero=>heroArmorValue(hero)+(runtime?.closeGuardAttackArmor1061?.(game,hero,e)||0);
+ const preparedArmor=hero=>status?.preparedPositionArmor(game,hero,{
+  armorSuppressed:!!world?.heroEffects(game,hero,'suppressDefense').length,
+ })||0;
+ const armorAt=hero=>heroArmorValue(hero)+(runtime?.closeGuardAttackArmor1061?.(game,hero,e)||0)+preparedArmor(hero);
  if(!campaignBoundRoom()&&await runtime?.unyieldingStandRedirect1061?.(game,e,target.id))
   target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
  if(g!==game)return;
@@ -161,7 +165,10 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
    }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
     const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng,{closeGuardHandled1061:true});
     if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
-    armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
+    armor+=Number(reaction?.armor||0);
+    const raw=die+atk-armor,prepared=preparedArmor(target.id);
+    const floor=prepared&&raw+prepared>0?1:0;
+    dmg=Math.max(0,Math.max(floor,raw)-Number(reaction?.reduce||0));
    }
    if(!campaignBoundRoom()&&g.heroHand?.some(card=>card.id==='H001-009')){
     const interpose=await runtime?.aldricProtectionChoice1061?.(e,die,atk,target,{interposeOnly:true});
@@ -174,8 +181,13 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
    }
   }
   const applyDamage=amount=>{
-   runtime?.settleCloseGuardAttack1061?.(game,e,target.id);
-   return damageHeroBy(target.id,amount,label+' — '+e.name);
+   const defender=target.id,before=heroCurrentHp(defender),tileKey=world?.key(status?.position(game,defender));
+   runtime?.settleCloseGuardAttack1061?.(game,e,defender);
+   const result=damageHeroBy(defender,amount,label+' — '+e.name);
+   if(tileKey)status.afterHeroDamage(status.body(game,defender),()=>{
+    if(g===game)status.takePreparedPosition(game,defender,tileKey,before-heroCurrentHp(defender));
+   });
+   return result;
   };
   if(target.id==='Aldric'&&!campaignBoundRoom()&&runtime?.scriptedAldricDefense1061){
    const resolved=await runtime.scriptedAldricDefense1061(e,die,dmg,{armor,attack:atk,applyDamage});
@@ -186,9 +198,12 @@ async function c56ImmediateActivation(e,label='Immediate activation',paidBellLoc
     const reaction=await reactionWindow(e,die,dmg);
     if(reaction)dmg=Math.max(1,die+atk-(armor+Number(reaction.bonus||0)));
    }
-   const before=paidBellLockId&&heroCurrentHp(target.id);
+   const before=heroCurrentHp(target.id);
    await applyDamage(dmg);
-   if(paidBellLockId)runtime?.soloFinalBellRiposte1061?.(game,e,target.id,paidBellLockId,before,heroCurrentHp(target.id));
+   if(g!==game)return;
+   const after=heroCurrentHp(target.id);
+   dmg=Math.max(0,before-after);
+   if(paidBellLockId)runtime?.soloFinalBellRiposte1061?.(game,e,target.id,paidBellLockId,before,after);
   }
   log56(label+': '+e.name+' rolls '+die+' + Attack '+atk+' − Armor '+armor+' = '+dmg+' damage to '+heroDisplayName(target.id)+'.');
   e.activatedRound=g.round;
