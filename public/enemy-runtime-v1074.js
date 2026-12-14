@@ -4814,9 +4814,11 @@ function canDeferArcaneMissile1061(hero,card){
  if(!boundObjectiveRoom())return true;
  const game=G(),unit=S.body(game,hero);
  if(!online()||card.speed!=='Action'||!unit?.hand?.some(held=>held.id===card.id&&held.uid===card.uid)||
-    runicVaelisParallel1061(hero,card)||timeStopOfferFor1061(hero)||realityEchoCard1061(hero,card))return false;
+    timeStopOfferFor1061(hero)||realityEchoCard1061(hero,card))return false;
+ if(archmageEchoFreeCard1061(hero,card))return true;
+ if(runicVaelisParallel1061(hero,card))return false;
  const cost=window.extraCardActionCost32611?.(hero,card,unit);
- if(cost===0)return !archmageEchoFreeCard1061(hero,card)&&!!arcaneMissileEquipmentDiscount1061(game,hero,card,unit);
+ if(cost===0)return !!arcaneMissileEquipmentDiscount1061(game,hero,card,unit);
  // These equipment riders still use their existing synchronous carrier.
  const legacyRider=S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115');
  return cost===1&&(W.wearsArcaneLens1061(game,hero)||!legacyRider);
@@ -6656,7 +6658,7 @@ function install(){
    }
   };
   const hosted=boundObjectiveRoom();
-  const choice=(hosted?paidMissile||freeWeaponMissile&&missileDiscount&&canDeferArcaneMissile1061(hero,card):
+  const choice=(hosted?paidMissile||freeWeaponMissile&&canDeferArcaneMissile1061(hero,card):
    canDeferArcaneMissile1061(hero,card))?
    {game,hero,cardUid:card.uid,hosted,room:hosted?mpRoom:null}:null;
   if(choice)arcaneMissileChoice1061=choice;

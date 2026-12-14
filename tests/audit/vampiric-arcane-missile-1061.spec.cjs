@@ -36,7 +36,8 @@ function seed(options){
  const encounterWeapon=options?.encounterWeapon,freeMissile=archmage||!!encounterWeapon;
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
  const hero='Vaelis',lens=options?.lens===true,plain=options?.plain===true;
- const weapon=encounterWeapon??(archmage?'EQ067':lens||plain?'EQ045':'EQ007'),actions=options?.actions??3;
+ const quickWand=options?.quickWand===true;
+ const weapon=encounterWeapon??(archmage?'EQ067':quickWand?'EQ069':lens||plain?'EQ045':'EQ007'),actions=options?.actions??3;
  const id=options?.frost?'H004-003':'H004-002',cost=options?.frost?2:1;
  if(g.equipped.Vaelis.Weapon!==weapon){
   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
@@ -59,7 +60,7 @@ function seed(options){
  const held=runtimeHeroState(hero);
  const [card,spare]=[...held.hand,...held.deck,...held.discard].filter(row=>row.id===id);
  if(!card?.uid||card.cost!==cost)throw Error(`The fixture needs the exact printed ${id} card and cost.`);
- if(encounterWeapon&&(!spare?.uid||spare.uid===card.uid||spare.cost!==1))throw Error('The fixture needs both physical copies of Arcane Missile.');
+ if((encounterWeapon||quickWand)&&(!spare?.uid||spare.uid===card.uid||spare.cost!==1))throw Error('The fixture needs both physical copies of Arcane Missile.');
  const tile=(id,edges)=>{
   const source=LOCS.find(row=>row.id===id);
   if(!source)throw Error('Expected the authored Location '+id);
@@ -81,7 +82,7 @@ function seed(options){
  }
  g.tiles={'0,0':origin,'1,0':destination};
  g.pool=g.pool.filter(location=>location.id!==origin.id&&location.id!==destination.id);
- Object.assign(held,{x:0,y:0,hp:5,maxHp:10,actions,conditions:[],hand:encounter?[card,spare]:[card],discard:[],deck:[]});
+ Object.assign(held,{x:0,y:0,hp:5,maxHp:10,actions,conditions:[],hand:encounter||quickWand?[card,spare]:[card],discard:[],deck:[]});
  Object.assign(g.campaign,{instanceId32537:'native-vampiric-missile',downtime:false});
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,adventureStarted32723:true,adventureLog:[]});
  if(options?.frost){
@@ -97,7 +98,7 @@ function seed(options){
  else lobbySetMultiplayerControls('local','LOCAL-VAMPIRIC-MISSILE',hero);
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,uid:card.uid,spareUid:encounter?spare.uid:null,encounter,destination:destination.name};
+ return {state,uid:card.uid,spareUid:encounter||quickWand?spare.uid:null,encounter,destination:destination.name};
 }
 
 function snapshot(game,uid){
@@ -480,5 +481,62 @@ for(const [online,arcane] of [[false,true],[true,true],[true,false]])test(
   }else await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Arcane Lens with Apprentice’s Staff')));
   await expect.poll(()=>freeMissileState(owner,uid)).toMatchObject(expected);
   await info.attach('arcane-lens-free-staff-missile',{contentType:'application/json',body:JSON.stringify({after:await freeMissileState(owner,uid),wire})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('H004-002 hosted Apprentice’s Wand grants Quick Cast only once across rejoin',async({browser},info)=>{
+ test.setTimeout(45000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),casts=[];
+ const view=game=>{
+  const vaelis=game.heroRuntimeStates.Vaelis;
+  const quickCast=game.enemyRules1074?.apprenticeWandCasts1061?.Vaelis??null;
+  return {round:game.round,actions:vaelis.actions,quickCast,hand:vaelis.hand.map(card=>card.uid),
+   discard:vaelis.discard.map(card=>card.uid),health:game.tiles['1,0'].enemies.map(enemy=>enemy.hp)};
+ };
+ const read=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),view.toString());
+ try{
+  owner.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   let packet;try{packet=JSON.parse(String(payload))}catch{return}
+   if(packet.type==='COMBAT_COMMAND'&&packet.data?.weaponAttack33621?.arcaneMissile1061)casts.push(packet.data);
+  }));
+  await Promise.all([open(owner),open(peer)]);
+  const {state,uid,spareUid}=await owner.evaluate(seed,{online:true,plain:true,quickWand:true});
+  const room='QUICKCASTMISSILE'+Date.now(),file=path.join(server.dir,room+'.json');
+  expect(state.game.equipped.Vaelis.Weapon).toBe('EQ069');
+  expect(state.game.equipped.Vaelis.Accessory).not.toContain('EQ106');
+  await fs.writeFile(file,JSON.stringify({room,state}));
+  await join(owner,room,'Vaelis');await join(peer,room,'Aldric');
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  const hand=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Missile · 1',exact:true});
+  const base=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  const before={round:1,actions:3,quickCast:null,hand:[uid,spareUid],discard:[],health:[20,20]};
+  await expect.poll(()=>read(peer)).toEqual(before);
+  await hand.first().click();await selectTargets(owner,true);
+  const mark={cardId:'H004-002',cardUid:uid,round:1};
+  const first={...before,actions:2,quickCast:mark,hand:[spareUid],discard:[uid],health:[20-base-1,19]};
+  await expect.poll(()=>read(owner)).toEqual(first);
+  await expect.poll(()=>read(peer)).toEqual(first);
+  expect(view(JSON.parse(await fs.readFile(file,'utf8')).state.game)).toEqual(first);
+  await open(owner);await join(owner,room,'Vaelis');
+  await expect.poll(()=>read(owner)).toEqual(first);
+  await owner.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  const reopened=await read(owner);
+  expect(reopened).toMatchObject({round:1,quickCast:mark,hand:[spareUid],discard:[uid]});
+  await hand.click();await selectTargets(owner,true,false);
+  const second={...first,actions:reopened.actions-1,hand:[],discard:[uid,spareUid],health:[20-base-1-base,19]};
+  await expect.poll(()=>read(owner)).toEqual(second);
+  await expect.poll(()=>read(peer)).toEqual(second);
+  expect(view(JSON.parse(await fs.readFile(file,'utf8')).state.game)).toEqual(second);
+  expect(casts.map(({enemyEvents1074,weaponAttack33621})=>({
+   cardUid:weaponAttack33621.arcaneMissile1061.cardUid,
+   damage:enemyEvents1074.map(({incoming,afterDamage})=>({incoming,afterDamage})),
+  }))).toEqual([
+   {cardUid:uid,damage:[{incoming:base+1,afterDamage:base+1},{incoming:1,afterDamage:1}]},
+   {cardUid:spareUid,damage:[{incoming:base,afterDamage:base}]},
+  ]);
+  await info.attach('apprentice-wand-arcane-missile-quick-cast',{contentType:'application/json',
+   body:JSON.stringify({before,first,reopened,second,damage:casts.map(({enemyEvents1074})=>enemyEvents1074.map(({afterDamage})=>afterDamage))})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

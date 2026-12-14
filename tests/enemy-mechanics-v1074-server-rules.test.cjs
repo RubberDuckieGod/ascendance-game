@@ -26408,6 +26408,59 @@ for(const [scenario,freeWeapon,lens=true] of [
  assert.deepEqual(read((await resumed.canonical()).data.game),saved);
 });
 
+for(const lens of [false,true])test(
+ `H004-002 hosted Apprentice’s Wand records Quick Cast once when the first Spell is Arcane Missile ${lens?'with':'without'} Arcane Lens`,async()=>{
+ const hero='Vaelis',field='apprenticeWandCasts1061';
+ const cards=['wand-missile-first','wand-missile-second'].map(uid=>({
+  id:'H004-002',uid,name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack',
+ }));
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:12,max:12,armor:0},setup(game,enemy){
+  game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  (game.heroRuntimeStates??={})[hero]={x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:cards,deck:[],discard:[]};
+  game.equipped[hero]={Weapon:'EQ069',Accessory:lens?['EQ106']:[]};game.inventory[hero]=[];
+  game.tiles['0,0'].arcaneUntilRound=game.round;
+  game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+ }});
+ const first=(await b.canonical()).data.game;
+ const planned=({enemy,card,incoming,index})=>{
+  const enemyId=enemy.roomEnemyId3301,eventId='quick-cast-missile-'+index,amount=incoming+Number(lens);
+  return {id:eventId,changes:[{enemyId,hpDelta:-amount}],enemyEvents1074:[{enemyId,incoming,afterDamage:amount,
+   beforeState:enemy.enemyState1074||{},attack:{attackerId:hero,attackerKind:'hero',eventId,isAttack:true,weaponAttack:false,
+    equipmentCard1061:card.id,arcaneMissileCardUid1061:card.uid,ranged:true,damageType:'Physical'}}],
+   weaponAttack33621:{arcaneMissile1061:{cardUid:card.uid,primaryEventId:eventId,...(lens?{}:{paid:true})}}};
+ };
+ const file=path.join(dir,name+'.json');
+ let owner=a,initial=first;
+ for(const [index,card] of cards.entries()){
+  const incoming=index?2:3,previous=initial.tiles['1,0'].enemies[0],packet=planned({enemy:previous,card,incoming,index});
+  const ack=await owner.rpc('COMBAT_COMMAND','',packet);
+  assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+  assert.equal(ack.data.arcaneMissile1061.cardUid,card.uid);
+  const after=(await b.canonical()).data.game;
+  assert.equal(after.tiles['1,0'].enemies[0].hp,previous.hp-incoming-Number(lens));
+  assert.equal(S.body(after,hero).actions,S.body(initial,hero).actions-1);
+  assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),cards.slice(0,index+1).map(row=>row.uid));
+  const quickCast={cardId:cards[0].id,cardUid:cards[0].uid,round:first.round};
+  assert.deepEqual(after.enemyRules1074?.[field]?.[hero],quickCast);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.enemyRules1074[field][hero],quickCast);
+  assert.equal((await owner.rpc('COMBAT_COMMAND','',packet)).data.duplicate,true);
+  initial=after;
+  if(index===0){
+   const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+   const ended=once(a.ws,'close');a.ws.terminate();await ended;
+   owner=await connect(name,hero);
+   await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+   const resumed=(await owner.canonical()).data.game;
+   assert.deepEqual(resumed.enemyRules1074[field][hero],quickCast);
+   if(resumed.roomAuthority3300.turnHero!==hero)
+    assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   initial=(await owner.canonical()).data.game;
+   assert.equal(initial.round,first.round);
+  }
+ }
+});
+
 for(const scenario of ['equipped at source','carried at source','equipped at target'])test(`EQ106 paid Throwing Knife checks physical access and origin (${scenario})`,async()=>{
  const hero='Lyra',card={id:'H002-006',uid:'lens-knife-exact',name:'Throwing Knife',category:'Attack',speed:'Action',cost:1};
  const bonus=scenario==='equipped at source'?1:0;

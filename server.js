@@ -4581,6 +4581,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    log("Archmage's Staff — Spell Echo: Arcane Missile resolves for 0 Actions.");
   }
   writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
+  apprenticeWand1061.record(trial,hero,apprenticeWand1061.firstCast(trial,hero,card));
   recordRunicVaelisSpell1061(trial,hero,card);
   const caster=statusRules33627.body(trial,hero);
   if(missile.archmage)caster.archmageStaffRound32612=trial.round;
