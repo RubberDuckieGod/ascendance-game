@@ -6499,7 +6499,7 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typed
    let d=graphDistance(heroPos('Elara').x,heroPos('Elara').y,target.x,target.y);
    if(d<=1){c=extraReactionOffer('Elara','H003-008',`${heroDisplayName(h)} would suffer damage. Elara may use Guardian's Blessing.`);if(c&&spendExtraReaction('Elara',c)){out.reduce+=2;out.name=c.name}}
   }
-  if(ally==='Mira'&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===target.x&&mp.y===target.y){c=extraReactionOffer('Mira','H010-017',`${heroDisplayName(h)} would suffer damage. Mira may use Energy Shield.`);if(c&&spendExtraReaction('Mira',c)){out.reduce+=2;out.name=c.name}}}
+  if(!typedAttack&&ally==='Mira'&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===target.x&&mp.y===target.y){c=extraReactionOffer('Mira','H010-017',`${heroDisplayName(h)} would suffer damage. Mira may use Energy Shield.`);if(c&&spendExtraReaction('Mira',c)){out.reduce+=2;out.name=c.name}}}
  }
  return out}
 async function extraEnemyEntryReactionWindow(en,p,route){
@@ -15561,6 +15561,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="phase-shift-1061.js"></script>
 <script src="dodge-roll-1061.js"></script>
 <script src="soul-shield-1061.js"></script>
+<script src="energy-shield-1061.js"></script>
 <script src="automatic-countermeasure-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>

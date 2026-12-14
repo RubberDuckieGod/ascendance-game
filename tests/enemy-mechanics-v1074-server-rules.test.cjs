@@ -1965,7 +1965,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction,energyShield=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -1975,7 +1975,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
  const prompts=[],log=[],options=()=>({});
  const enemy=attackerId?W.find(game,attackerId,false)?.en:one(game);
  if(enemy&&!legacyRoute&&!objectiveEffect)W.activationStart(game,enemy);
- const box={g:game,W,S,B:W.B,Math:math,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
+ const box={g:game,W,S,B:W.B,Math:math,copy,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
   distance:(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2),G:()=>game,context:enemy=>W.context(game,enemy,options()),
   findE(enemy){const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);return {x,y,t:game.tiles[found.key],en:enemy};},
   effAttack:enemy=>enemy.attack,enemyAttackValue322:()=>box.enemyAttack.attack,enemyArmorIgnore322:()=>box.enemyAttack.ignore,
@@ -1985,10 +1985,12 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   heroTarget(hero){return {id:hero,hp:S.body(game,hero).hp,...S.position(game,hero)};},HERO_RUNTIME_DATA:heroData,
   equipmentArmor:hero=>Number(equipment.find(row=>row['Card ID']===game.equipped[hero]?.Armor)?.Armor||0),
   heroArmorValue:hero=>S.armorValue(S.body(game,hero),box.extraArmor(hero)),
+  aldricArmor:()=>S.armorValue(S.body(game,'Aldric'),box.extraArmor('Aldric')),
   ascBattlefieldSupport1071:require('../public/battlefield-support-v1071.js'),
   ascHealingSummonsRules33627:require('../public/healing-summons-rules-33627.js'),
   ascApprenticeWand1061:require('../public/apprentice-wand-1061.js'),Tower:require('../public/tower-shield-1061.js'),
   ascDodgeRoll1061:require('../public/dodge-roll-1061.js'),ascSoulShield1061:require('../public/soul-shield-1061.js'),
+  ascEnergyShield1061:energyShield?require('../public/energy-shield-1061.js'):undefined,
   ascKnightsLongsword1061:require('../public/knights-longsword-1061.js'),
   crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
@@ -2023,11 +2025,11 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(index,'function extraReactionOffer(', 'async function extraEnemyEntryReactionWindow('),
   take(runtime,'async function divineShieldChoice1061(', 'async function knightsLongswordRedirect1061('),
   take(runtime,'function confirmEnemyReaction1074(', 'async function arcaneBarrierChoice1061('),
-  take(runtime,'async function soulShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
+  take(runtime,'async function energyShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
   take(runtime,'function aldricDefenseWitness1061(', 'async function aldricProtectionChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
- if(closeGuard||cloak||lyraReaction){
+ if(closeGuard||cloak||lyraReaction||energyShield){
   Object.assign(box,{
    ascCloakVanish1061:require('../public/cloak-vanish-1061.js'),
    ascQuickStrike1061:require('../public/quick-strike-rules-1061.js'),
@@ -2040,6 +2042,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
     else unit.hp=Math.max(0,unit.hp-damage);
    },
    markEnemyHeroDamage(){},queueStormwoven(){},handles:()=>false,standFirmEnemyDamage1061:()=>false,
+   recoverShield(){},
    steelLongswordRiposte1061(){},
    enemyAfterDamage322(){},legendaryBastionRetaliation1061(){},lastCitadelReaction1061(){},
    lyraUncannyDeclared1061(){},lyraTimingCard1061(){},lyraAcrobaticEscape1061(){},
@@ -27669,6 +27672,128 @@ test('EQ030 room Brace reads the exact paid Shield Charge entry, never the old o
  assert.equal(W.steelSpearForcedPending1061(saved),null);
 });
 
+for(const push of [true,false])test(`EQ132 room Uncanny Reflexes ${push?'Pushes':'declines Push on'} the regular Q003 Raider after its verified entry`,async()=>{
+ const hero='Lyra',from='1,0',atHero='0,0',route=[from,atHero];
+ const card={id:'H002-010',name:'Uncanny Reflexes',uid:'physical-raider-reflexes',cost:1,speed:'Reaction'};
+ const Rules=require('../public/fighting-spear-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a:worker,b:owner,name}=await room('E001',{owner:'Aldric',peer:hero,
+  enemy:{hp:6,max:6,armor:1,move:1},setup(g,enemy){
+   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   Object.assign(g.equipped.Lyra,{Weapon:'EQ132'});
+   Object.assign(g.lyra,{actions:3});
+   g.hero.x=-2;g.lyraHand=[card];
+   g.tiles[atHero].enemies=[];Object.assign(g.tiles[atHero].edges,{W:1,N:1});
+   Object.assign(g.tiles[from],{name:'Eastern Approach',enemies:[enemy],edges:{W:1}});
+   g.tiles['-1,0']={name:'Western Approach',terrain:'Road',edges:{E:1,W:1},visited:true,revealed:true,enemies:[]};
+   g.tiles['-2,0']={name:'Rear Approach',terrain:'Road',edges:{E:1},visited:true,revealed:true,enemies:[]};
+   g.tiles['0,-1']={name:'Unrevealed Ground',terrain:'Road',edges:{S:1},revealed:false,enemies:[]};
+  }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,board=copy(state),game=board.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const file=path.join(dir,name+'.json');
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const context=W.context(game,enemy),target=W.B.chooseTarget(context);
+ assert.equal(target.id,hero);
+ assert.deepEqual(W.B.movePlan(context,target).path,route);
+ assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:enemyId,fromKey:from,toKey:atHero}),true);
+ const witness={hitId:enemy.enemyState1074.activationToken+'/1',heroKey:atHero,enemyKey:atHero,route};
+ const request=(client,id,details)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero,cardUid:card.uid,...details});
+ const reply=(client,index,id)=>client.wait(index,m=>m.data?.id===id&&/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(m.type));
+ const choose=(client,id,optionId)=>client.wait(client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),m=>m.data?.id===id&&
+  ['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ const declare=(client,id,entry)=>request(client,id,{lyraStage:'declare',fightingSpearEntry1061:entry});
+ let index=declare(owner,'keep-back-foreign-worker',witness);
+ assert.match((await reply(owner,index,'keep-back-foreign-worker')).data.reason,/active rules worker/);
+ index=declare(worker,'keep-back-false-entry',{...witness,route:[atHero,from]});
+ assert.match((await reply(worker,index,'keep-back-false-entry')).data.reason,/verified entry/);
+ index=declare(worker,'keep-back-declared',witness);
+ const first=await owner.wait(0,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='keep-back-declared');
+ assert.equal(first.data.hero,hero);
+ assert.equal((await choose(owner,first.data.id,'counter')).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await reply(worker,index,first.data.id)).data.optionId,'counter');
+ const before=game.lyra.actions,originHp=enemy.hp,incoming=Attack.preview(game,hero,{key:atHero}).attackValue-enemy.armor;
+ assert.equal(incoming,5);
+ assert.equal(S.heroDamage(game,hero,1,{isAttack:true,meleeAttack:true}),1);
+ const strike={sourceEnemyId:enemyId,enemyId,sourceKey:atHero,heroKey:atHero,enemyKey:atHero,
+  heroHp:game.lyra.hp,heroConditions:[],sourceConditions:[],enemyConditions:[],beforeState:copy(enemy.enemyState1074),
+  enemyHpBefore:originHp,enemyHpAfter:originHp-incoming,incoming,afterDamage:incoming,
+  payment:{cardUid:card.uid,before,after:before-1,attackOnly:0,discarded:true},
+  attack:{attackerId:hero,attackerKind:'hero',eventId:'physical-keep-back-attack',isAttack:true,weaponAttack:true,
+   weaponId:'EQ132',equipmentCard1061:'BASIC',ranged:false,damageType:'Physical'}};
+ const settle=(id,receipt)=>request(worker,id,{lyraStage:'settle-counter',priorId:first.data.id,strike:receipt});
+ index=settle('keep-back-unpaid',{...strike,payment:{...strike.payment,after:before}});
+ assert.match((await reply(worker,index,'keep-back-unpaid')).data.reason,/saved general Action/);
+ index=settle('keep-back-wrong-damage',{...strike,incoming:1,enemyHpAfter:5,afterDamage:1});
+ assert.match((await reply(worker,index,'keep-back-wrong-damage')).data.reason,/canonical Attack value/);
+ const settlement=settle('keep-back-settled',strike);
+ const offer=(await owner.wait(0,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.ability===Rules.phaseAbility)).data;
+ assert.deepEqual(offer.options.map(({id,label})=>[id,label]),[[from,'Eastern Approach'],['-1,0','Western Approach'],['decline','Decline Push']]);
+ assert.equal((await choose(worker,offer.id,from)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await choose(owner,offer.id,'0,-1')).type,'ENEMY_CHOICE_REJECTED1074');
+ let wearer=owner;
+ const reconnect=async client=>{
+  const credential=(await client.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(client.ws,'close');client.ws.terminate();await closed;
+  const next=await connect(name,hero),index=next.send('JOIN',{rejoinToken3321:credential});
+  await next.wait(index,m=>m.type==='ROOM_STATE');
+  return next;
+ };
+ if(push){
+  wearer=await reconnect(owner);
+  const reopened=await wearer.wait(0,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===offer.id);
+  assert.deepEqual(reopened.data.options,offer.options);
+ }
+ const option=push?from:'decline';
+ assert.equal((await choose(wearer,offer.id,option)).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await choose(wearer,offer.id,option)).data.duplicate,true);
+ assert.equal((await choose(wearer,offer.id,push?'decline':from)).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=(await reply(worker,settlement,'keep-back-settled')).data;
+ const receipt=accepted.fightingSpearPush1061;
+ assert.deepEqual([accepted.strike.beforeHp,accepted.strike.afterHp,receipt.destination,receipt.hp],[6,1,push?from:null,1]);
+ index=settle('keep-back-retry-choice',strike);
+ assert.deepEqual((await reply(worker,index,'keep-back-retry-choice')).data.fightingSpearPush1061,receipt);
+ const paid=game.lyraHand.shift();
+ game.lyraDiscard.push(paid);game.lyra.actions=before-1;enemy.hp=1;
+ if(push)assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:enemyId,fromKey:atHero,toKey:from,forced:true,ability:'Keep Back'}),true);
+ W.activationEnd(game,enemy);
+ Object.assign(game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{},
+  lyraTimingReceipts1061:{[first.data.id]:{cardUid:card.uid,optionId:'counter',discardUid:null,strike:accepted.strike}}});
+ game[Rules.phaseReceipt]={[receipt.offer.id]:receipt};
+ const submit=(snapshot=board)=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:snapshot}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ if(push){
+  const omitted=copy(board);
+  W.moveUnit(omitted.game,{type:'moveEnemy',targetUid:enemyId,fromKey:from,toKey:atHero,forced:true});
+  assert.match((await submit(omitted)).data.reason,/approved Fighting Spear damage and Push/);
+ }
+ const frozen=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await submit()).data.reason,/Fighting Spear Keep Back could not be saved/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game,frozen);
+  assert.equal(W.find((await wearer.canonical()).data.game,enemyId,false).en.hp,6);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const committed=await submit();
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const verify=saved=>{
+  const actual=W.find(saved,enemyId,false);
+  assert.deepEqual([saved.round,actual.key,actual.en.hp,saved.lyra.hp],[job.round+1,push?from:atHero,1,game.lyra.hp]);
+  assert.deepEqual(saved.lyraDiscard.map(entry=>entry.uid),[card.uid]);
+  assert.equal(saved.lyraHand.some(entry=>entry.uid===card.uid),false);
+  assert.equal(saved[Rules.phaseReceipt],undefined);
+ };
+ verify((await wearer.canonical()).data.game);
+ verify(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ wearer=await reconnect(wearer);
+ verify((await wearer.canonical()).data.game);
+});
+
 test('EQ132 room Keep Back saves its paid Q039 entry, exact selected Push and a reusable decline',async()=>{
  const hero='Malachar',den='1,0',approach='2,0',rootId='L139#2',route=[approach,den];
  const Attack=require('../public/enemy-hero-attack-v1074.js'),rule=require('../public/fighting-spear-1061.js');
@@ -30704,4 +30829,93 @@ for(const reaction of ['Deflect','Counter Strike'])test(`H009-013 hosted ${react
  assert.equal(S.body(saved,hero).actions,0);
  assert.deepEqual(S.body(saved,hero).discard,[focus,card]);
  assert.equal(S.innerFocus1061(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero),null);
+});
+
+const energyShieldCard={id:'H010-017',uid:'mira-energy-shield-exact',name:'Energy Shield',speed:'Reaction',category:'Protection',cost:1};
+function energyShieldFixture(g,{separate=false,barrier=false}={}){
+ Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hp=9;
+ g.equipped.Aldric={Armor:'EQ093',Shield:'EQ079',Accessory:[]};
+ g.conditions=barrier?[{name:'Barrier',remaining:2}]:[];
+ g.heroRuntimeStates={Mira:{hp:10,maxHp:10,x:Number(separate),y:0,actions:1,conditions:[],hand:[copy(energyShieldCard)],deck:[],discard:[]}};
+ g.equipped.Mira={Accessory:[]};g.inventory.Mira=[];
+}
+
+for(const mode of ['accept','decline','different Location','already blocked'])test(
+ `H010-017 Energy Shield solo ordinary Goblin Attack ${mode}`,async()=>{
+ const g=fixture('E001',{setup(board){energyShieldFixture(board,{separate:mode==='different Location',barrier:mode==='already blocked'});}});
+ g.phase='World Phase';
+ const unit=S.body(g,'Mira'),before=S.body(g,'Aldric').hp;
+ const actual=await resolvePrintedDodgeAttack(g,{target:'Aldric',accept:mode==='accept',energyShield:true,applyStatusDamage:true});
+ const offered=['accept','decline'].includes(mode);
+ assert.deepEqual(actual.prompts.map(prompt=>prompt.title),offered?['Energy Shield']:[]);
+ assert.equal(S.body(g,'Aldric').hp,before-(mode==='accept'||mode==='already blocked'?0:2));
+ assert.equal(unit.actions,mode==='accept'?0:1);
+ assert.deepEqual(unit.hand,mode==='accept'?[]:[energyShieldCard]);
+ assert.deepEqual(unit.discard,mode==='accept'?[energyShieldCard]:[]);
+ if(mode==='accept')assert.ok(actual.log.some(line=>line.includes('prevents 2 damage to Aldric')));
+});
+
+test('H010-017 Energy Shield hosted ordinary Goblin Attack lets Mira alone prevent all damage and saves her exact paid copy',async()=>{
+ const rule=require('../public/energy-shield-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',setup:energyShieldFixture});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,'Mira'),actions=unit.actions,before=S.body(game,'Aldric').hp;
+ assert.ok(actions>=1);
+ game.phase='World Phase';
+ assert.equal(W.B.chooseTarget(W.context(game,one(game))).id,'Aldric');
+ let approved;
+ const actual=await resolvePrintedDodgeAttack(game,{target:'Aldric',energyShield:true,applyStatusDamage:true,
+  async requestChoice(owner,_phase,field,request){
+   assert.equal(owner,'Mira');assert.equal(field,'energyShield1061');assert.equal(request.target,'Aldric');
+   const reactionId='MIRA-ENERGY-SHIELD-ACTUAL-HIT';
+   const ask=(id,proof)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:owner,
+    sourceUid:request.enemyId,sourceHash1074:C.source.sha256,[field]:proof});
+   const legal=id=>message=>message.data?.id===id&&/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(message.type);
+   for(const [id,patch] of [['wrong-copy',{cardUid:'different'}],['wrong-location',{location:'1,0'}],['no-damage',{damage:0}]]){
+    assert.equal((await a.wait(ask(id,{...request,...patch}),legal(id))).data.optionId,'decline');
+   }
+   const miraAt=b.messages.length,workerAt=ask(reactionId,request);
+   const offered=await b.wait(miraAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===reactionId);
+   assert.equal(offered.data.fallback,false);
+   assert.equal(offered.data.hero,'Mira');
+   assert.deepEqual(offered.data.options.map(option=>option.label),['Play Energy Shield (1 Action)','Decline Reaction']);
+   const response={id:reactionId,optionId:'shield'};
+   assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),legal(reactionId))).type,'ENEMY_CHOICE_REJECTED1074');
+   b.send('ENEMY_CHOICE_RESPONSE1074',response);
+   const answer=await a.wait(workerAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===reactionId);
+   assert.equal(answer.data.answeredBy,'Mira');
+   approved=answer.data.energyShield1061;
+   return answer.data;
+  },
+ });
+ assert.deepEqual(actual.prompts,[]);
+ assert.equal(approved.damage,2);assert.equal(approved.remaining,0);
+ assert.equal(S.body(game,'Aldric').hp,before);
+ assert.equal(unit.actions,actions-1);
+ assert.deepEqual(unit.hand,[]);assert.deepEqual(unit.discard,[energyShieldCard]);
+ const fromRound=game.round;
+ Object.assign(game,{round:fromRound+1,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound,state}),
+  message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ const proof=game[rule.proofField];delete game[rule.proofField];
+ assert.match((await commit()).data.reason,/exact approved Energy Shield/);
+ game[rule.proofField]=proof;
+ unit.discard=[];
+ assert.match((await commit()).data.reason,/discard the approved physical Energy Shield/);
+ unit.discard=[energyShieldCard];
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Energy Shield could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const previous=(await b.canonical()).data.game;
+ assert.deepEqual(S.body(previous,'Mira').hand,[energyShieldCard]);
+ const receipt=await commit();assert.equal(receipt.type,'ROUND_RESOLVE_ACK',receipt.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.equal(S.body(after,'Aldric').hp,before);
+ assert.deepEqual(S.body(after,'Mira').discard,[energyShieldCard]);
+ assert.equal(after[rule.proofField],undefined);
 });

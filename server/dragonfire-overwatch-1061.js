@@ -30,7 +30,7 @@ function indexedEnemy(game,id){
  return found;
 }
 
-function routeKeys(game,enemy,route){
+function routeKeys(game,enemy,route,{planned=false}={}){
  const keys=Array.isArray(route)?route:[route?.fromKey,route?.toKey];
  if(keys.length<2||keys.length>16||keys[0]!==enemy.key||
     !keys.every(key=>locationKey(key)&&revealed(game.tiles[key]))||Status.movementError(enemy.enemy))return null;
@@ -46,6 +46,7 @@ function routeKeys(game,enemy,route){
  const target=World.q052SectionTarget(trial,source.enemy)||World.B.chooseTarget(movementContext);
  const plan=World.B.movePlan(movementContext,target);
  if(keys.every((key,index)=>plan.path[index]===key))return [...keys];
+ if(planned)return null;
 
  let cost=0;
  let difficultWaived=false;
@@ -180,9 +181,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(heavyCrossbowCopy?{heavyCrossbowCopy}:{}),...(arcaneBallistaCopy?{arcaneBallistaCopy}:{})};
 }
 
-function enemyEntryRoute(game,enemyId,route){
+function enemyEntryRoute(game,enemyId,route,options){
  const enemy=indexedEnemy(game,enemyId);
- return enemy?routeKeys(game,enemy,route):null;
+ return enemy?routeKeys(game,enemy,route,options):null;
 }
 function veilStepEntryRoute(game,enemyId,route,step,state){
  const source=indexedEnemy(game,enemyId);
