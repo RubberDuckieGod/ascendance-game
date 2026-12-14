@@ -1183,6 +1183,18 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
    else if(S.recordDefensiveSlash1061(gg,localCard.uid,event.eventId))log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
   }
  }
+ const judgment=heroAttack?.judgmentFrame1061;
+ delete event.judgmentFrame1061;
+ if(judgment&&!result.error&&event.isAttack&&!event.equipmentRider1061&&!event.grant&&heroAttack.targetUid===W.uid(gg,en)){
+  const {cardUid,selectedEnemyId,drawEligible}=judgment;
+  if(online()&&en.roomEnemyId3301){
+   event.equipmentCardUid1061=cardUid;
+   event.judgmentAttack1061={cardUid,selectedEnemyId};
+   paidLocalStrikePending1061={game:gg,eventId:event.eventId,id:null,enemy:en};
+  }else if(!boundObjectiveRoom())globalThis.ascHealingSummonsRules33627.settleJudgment1061(gg,{
+   eventId:event.eventId,cardUid,drawEligible,damage:result.damage
+  },{log});
+ }
  const moveStrike=heroAttack?.attackMoveFrame1061;
  delete event.attackMoveFrame1061;
  if(moveStrike&&!result.error&&event.isAttack&&!event.equipmentRider1061&&!event.grant&&heroAttack.targetUid===W.uid(gg,en)){
@@ -1742,12 +1754,23 @@ async function divineShieldChoice1061(game,en,defender){
  const H=window.ascHealingSummonsRules33627;
  const offer=H.divineShieldOffer1061(game,defender);
  if(!offer||suppressed(defender)||!window.ascGameChoice)return null;
- const location=W.find(game,en,false)?.key;
- if(!location||!await confirmEnemyReaction1074('Divine Shield',
-  `${en.name} targets ${heroDisplayName(defender)} in Elara’s Location.`,'Play Divine Shield (1 Action)'))return null;
+ const location=W.find(game,en,false)?.key,enemyId=en.roomEnemyId3301;
+ if(!location)return null;
+ const message=`${en.name} targets ${heroDisplayName(defender)} in Elara’s Location.`;
+ let proof;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId(),order=enemyAttack?.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
+  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
+  const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
+  if(!online()||!phaseTxnId||!enemyId||!hitId||turn?.game!==game)return null;
+  const reply=await roomEquipmentDamage(offer.owner,phaseTxnId,'divineShield1061',{stage:'offer',defender,cardUid:offer.card.uid,
+   enemyId,enemyKey:location,hitId,...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
+  if(reply.optionId!=='shield'||!reply.divineShield1061)return null;
+  proof={choiceId:reply.divineShield1061.choiceId,phaseTxnId,enemyId,hitId};
+ }else if(!await confirmEnemyReaction1074('Divine Shield',message,'Play Divine Shield (1 Action)'))return null;
  if(G()!==game||W.find(game,en,false)?.key!==location||suppressed(defender))return null;
  const current=H.divineShieldOffer1061(game,defender,offer.card.uid);
- return current?.tileKey===offer.tileKey&&spendExtraReaction(offer.owner,current.card)?current:null;
+ return current?.tileKey===offer.tileKey&&spendExtraReaction(offer.owner,current.card)?{...current,proof}:null;
 }
 async function resolveAttack(en,target,meta={}){
  const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let d=distance(p.x,p.y,target.x,target.y);
@@ -1801,11 +1824,15 @@ async function resolveAttack(en,target,meta={}){
   if(coverSource)log(`Tower Shield — Cover: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack.`);
   if(shieldWall)log(`IRON SHIELD — Shield Wall: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
  };
+ let shieldOutcome={resolved:false};
  const recoverShield=(hero,dealt)=>{
-  if(G()===gg&&dealt===0&&divineShield?.defender===hero&&heroCurrentHp(hero)>0)recoverFromDivineShield(gg,hero,divineShield);
+  if(G()!==gg||divineShield?.defender!==hero)return;
+  const hpBeforeRecovery=heroCurrentHp(hero);
+  if(dealt===0&&hpBeforeRecovery>0)recoverFromDivineShield(gg,hero,divineShield);
+  shieldOutcome={resolved:true,damage:dealt,hpBeforeRecovery,hpAfterRecovery:heroCurrentHp(hero)};
  };
  try{
-   if(!boundObjectiveRoom()&&gg.partyHeroes?.includes('Elara'))divineShield=await divineShieldChoice1061(gg,en,declaredHero);
+   if(gg.partyHeroes?.includes('Elara'))divineShield=await divineShieldChoice1061(gg,en,declaredHero);
    if(G()!==gg)return;
    if(await unyieldingStandRedirect1061(gg,en,declaredHero)){
     target=heroTarget('Aldric');h=ctx.heroes.find(hero=>hero.id===target.id);
@@ -1941,7 +1968,7 @@ async function resolveAttack(en,target,meta={}){
    else{
     let a=armor,d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{typedAttack:true,typedWardingHex1061,
-     typedDivineShield1061:!boundObjectiveRoom()});
+     typedDivineShield1061:true});
     const beforeShadow=W.key(S.position(gg,target.id));
     await settleShadowReactions();
     const defender=heroTarget(target.id);
@@ -1998,6 +2025,14 @@ async function resolveAttack(en,target,meta={}){
  }
  await drain();
  if(G()===gg){
+  if(divineShield?.proof){
+   const {choiceId,phaseTxnId,enemyId,hitId}=divineShield.proof;
+   const reply=await roomEquipmentDamage(divineShield.owner,phaseTxnId,'divineShield1061',{
+    stage:'settle',choiceId,enemyId,hitId,...shieldOutcome,
+   });
+   if(G()!==gg||!reply.divineShield1061)throw Error('Divine Shield could not settle its approved Attack.');
+   (gg.divineShieldProof1061??={})[choiceId]=reply.divineShield1061;
+  }
   if(barrier)await finishArcaneBarrier1061(gg,en,barrier,resolvedAttack);
   if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
   if(resolvedAttack)await lyraUncannyAfter1061(en,lyraReaction);
@@ -3614,7 +3649,7 @@ async function drainPendingEnemyEffects1061(elaraGroups){
    if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){
     const [x,y]=e.toKey.split(',').map(Number);
     enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability,
-     enemyEffect1061:!!(e.sourceUid&&W.find(gg,e.sourceUid,true)),deferQuietRespite1061:!!e.weatheredQuietRespite1061});
+     enemyEffect1061:!!(e.sourceUid&&W.find(gg,e.sourceUid,true)),enemyMove1061:e,deferQuietRespite1061:!!e.weatheredQuietRespite1061});
     if(e.weatheredQuietRespite1061)await settlePhaseQuietRespite1061(gg,e);
     if(e.weatheredFreshTracks1061)await settlePhaseFreshTracks1061(gg,e);
     if(['Enemy Phase','World Phase'].includes(gg.phase)&&e.forced&&e.ability===window.ascScoutCompass1061?.reelIn&&
@@ -5144,6 +5179,9 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
+   if(name==='runtimeHeroAttackEnemy'&&!activeGrant&&cardUid&&info.hero==='Elara'&&printedId===finaleRules?.judgmentCardId1061)
+    frame.judgmentFrame1061={cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy),
+     drawEligible:finaleRules.judgmentDrawTarget1061(selectedEnemy)};
    if(name==='runtimeHeroAttackEnemy'&&!activeGrant&&cardUid&&finaleRules?.attackMoveCard1061(printedId)?.hero===info.hero)
     frame.attackMoveFrame1061={id:printedId,uid:cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
    const namedBowCard=typeof legacyAttackFollowUp1061!=='undefined'&&legacyAttackFollowUp1061;
@@ -6233,6 +6271,11 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     options:choices,cancelLabel:decline.label,signal:controller.signal});
    answer={optionId:optionId??decline.id};
   }
+  else if(data.ability==='H003-007.DivineShield'){
+   if(data.hero!==mpRole||data.fallback)return;
+   const accepted=await confirmEnemyReaction1074('Divine Shield',data.prompt,'Play Divine Shield (1 Action)',controller.signal);
+   answer={optionId:accepted?'shield':'decline'};
+  }
   else if(data.ability===unyieldingStandAbility1061){
    const accepted=await confirmUnyieldingStand1061(data.prompt,controller.signal);
    answer={optionId:accepted?'redirect':'decline'};
@@ -6658,6 +6701,7 @@ function install(){
   const forcedKind=source.forcedKind||label;
   const cost=W.moveCost(G(),h,x+','+y,{forced,forcedKind,free:!moving,moveAction,caveInMove:moveAction&&!specialMove1061,arrowsMove});
   if(!cost.allowed){log(cost.error);return false}
+  if(forced&&W.holdFastPreventsMove1061(G(),source.enemyMove1061,{log}))return false;
   const heavyMove=source.freeMoveAction&&!forced&&S.heavyMoveError(G(),h,1+Number(source.shortcutTerrain||0)+Number(cost.caveInDeparture?.cost||0));
   if(heavyMove){log(heavyMove);return false}
   if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
