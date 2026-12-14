@@ -59,9 +59,14 @@ function applyRoomMetadata(message){
   for(const [key,from]of Object.entries(source.tiles||{})){
    const target=gg.tiles?.[key];if(!target||target.id!==from.id)continue;
    for(const enemy of target.enemies||[]){
-    if(!enemy.roomEnemyId3301||!hasExposeWeaknessSource(enemy))continue;
+    if(!enemy.roomEnemyId3301)continue;
     const canonical=(from.enemies||[]).find(current=>current.roomEnemyId3301===enemy.roomEnemyId3301);
-    if(canonical&&!hasExposeWeaknessSource(canonical))R.expire(enemy,'source',{source:'H002-003'});
+    if(!canonical)continue;
+    if(hasExposeWeaknessSource(enemy)&&!hasExposeWeaknessSource(canonical))R.expire(enemy,'source',{source:'H002-003'});
+    const damage=canonical.heroDamageRecipients1061;
+    if(source.round===gg.round&&damage?.round===gg.round&&Array.isArray(damage.heroes)&&damage.heroes.length){
+     enemy.heroDamageRecipients1061=clone(damage);
+    }
    }
    if(from.consecratedAuthority33627&&typeof from.consecratedAuthority33627==='object')for(const field of ['consecratedAuthority33627','consecratedUntilRound','consecratedBy']){if(own(from,field))target[field]=clone(from[field]);else delete target[field]}
    if(own(from,'blightHealingSuppressedRound33624'))target.blightHealingSuppressedRound33624=clone(from.blightHealingSuppressedRound33624);

@@ -2695,7 +2695,10 @@ async function settleAbilityStasis1061({current,loss,settle,effect}){
  const decide=available?await approveTemporalStasis1061(current,loss,effect):null;
  settle(decide);
  const after=heroCurrentHp(target);
- if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
+ if(after<loss.before){
+  W.rememberSourcedEnemyHeroDamage1061(game,W.find(game,effect.sourceUid)?.en,effect,loss.before-after);
+  queueStormwoven(game,en,target,loss.before,after);
+ }
  if(after<=0&&!effect.deferHeroFate)for(const row of W.all(game))sourceEffects(row.en,'heroDefeat',[W.normalHero(game,target,options())]);
 }
 async function boneProtectionToll1071(game,en,original,effect,resonantTollChoiceId){
