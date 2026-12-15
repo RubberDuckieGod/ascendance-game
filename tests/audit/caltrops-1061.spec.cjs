@@ -141,3 +141,137 @@ test('LT021 stops the first Raider during real Q002 movement into the Caravan ap
   wagons:[1,2].map(id=>({id,x:1,y:0,supply:3,rescued:false,destroyed:false}))});
  await expect(marker(page)).toHaveCount(0);
 });
+
+function seedAxeCaltrops({online,spent,lethal}){
+ init('Q013',online?['Aldric','Lyra']:['Aldric']);lobbyClose();
+ lobbySetMultiplayerControls('local','AXECALTROPS','Aldric');
+ g.campaign.instanceId32537='steel-axe-ordinary-caltrops';
+ Object.assign(g,{activeHero:'Aldric',turnHero:'Aldric',phase:'Hero Phase',round:1,actions:3,hero:{x:0,y:0},
+  heroHand:[],heroDiscard:[],lyraHand:[],lyraDiscard:[],adventureLog:[]});
+ Object.assign(g.lyra,{x:1,y:0,actions:0,conditions:[]});
+ const tiles=['L054','L053','L052','L051'].map(id=>LOCS.find(tile=>tile.id===id));
+ g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index-2},0`,{...tile,
+  edges:{W:index>0,E:index<3},enc:false,revealed:true,revealResolved:true,visited:true,
+  firstVisitUsed:true,firstVisitTriggered:true,enemies:[]}]));
+ const token='steel-axe-caltrops-gravebound-patrol';
+ g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token,origin:{x:-1,y:0}};
+ const enemy=(id,uid)=>({...encounterEnemy320(id),enemyUid1074:uid,encounterToken:token});
+ const entrant=enemy('E040','axe-caltrops-entrant');
+ g.tiles['-1,0'].enemies.push(entrant);
+ if(spent)g.tiles['0,0'].enemies.push({...enemy('E040','axe-caltrops-direct'),hp:1});
+ if(lethal){
+  entrant.hp=1;
+  // Keep the same Encounter open without a second eligible Caltrops entrant.
+  g.tiles['-2,0'].enemies.push({...enemy('E040','axe-caltrops-reserve'),conditions:['Stunned']});
+ }
+ const transfer=(deck,id,kind)=>{
+  const index=deck.indexOf(id);if(index<0)throw Error('Expected a physical copy of '+id);
+  deck.splice(index,1);addInventoryItem('Aldric',id,kind,1);
+ };
+ transfer(g.equipmentDecks.Uncommon,'EQ015','equipment');
+ const axe=g.inventory.Aldric.find(item=>item.id==='EQ015');
+ equipInventoryItem('Aldric',axe.key,axe.instanceId);
+ if(!ascEnemyWorld1074.steelBattleAxe(g,'Aldric'))throw Error('The physical Steel Battle Axe did not equip.');
+ transfer(g.lootDeck,'LT021','loot');
+ if(online){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+   passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ }
+ render();return serializableGameState();
+}
+
+function viewAxeCaltrops(game=g){
+ const world=ascEnemyWorld1074;
+ const enemy=uid=>{
+  const row=world.find(game,uid,false);
+  return row?{enemyId:row.en.roomEnemyId3301||row.uid,hp:row.en.hp,location:row.key,
+   armor:world.effectiveEnemyArmor(game,row.en),baseArmor:row.en.armor}:null;
+ };
+ return {round:game.round,phase:game.phase,position:[game.hero.x,game.hero.y],actions:game.actions,
+  weapon:game.equipped.Aldric.Weapon,encounter:game.activeEncounter320?.token??null,
+  qty:Number(game.inventory.Aldric.find(row=>row.id==='LT021')?.qty||0),discard:game.lootDiscard.filter(id=>id==='LT021').length,
+  token:Number(game.tiles['0,0'].caltrops||0),kills:Number(game.heroKills3259?.Aldric||0),
+  entrant:enemy('axe-caltrops-entrant'),direct:enemy('axe-caltrops-direct'),
+  uses:Object.values(game[world.steelBattleAxeField]?.uses||{})};
+}
+
+for(const online of [false,true])for(const spent of [false,true])for(const lethal of [false,true]){
+ test(`EQ015 ${online?'hosted':'solo'} ordinary paid Caltrops ${lethal?'lethal':'surviving'} entry with Sundering ${spent?'already spent':'available'}`,
+  async({browser},info)=>{
+   test.setTimeout(60000);
+   const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+   const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),clients=[owner,peer].filter(Boolean),observer=peer||owner;
+   const code=`AXECALTROPS${Date.now()}`,file=path.join(host.directory,code+'.json'),read=page=>page.evaluate(viewAxeCaltrops);
+   const move=key=>owner.locator(`#board .tile[data-key="${key}"] .tname`).click();
+   async function attack(){await owner.locator('#attack').click()}
+   async function waitAll(expected,timeout){for(const page of clients)await expect.poll(()=>read(page),{timeout}).toMatchObject(expected)}
+   try{
+    await Promise.all(clients.map(open));
+    const state=await owner.evaluate(seedAxeCaltrops,{online,spent,lethal});
+    if(peer){
+     await fs.writeFile(file,JSON.stringify({room:code,state}));
+     await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+    }
+    const before=await read(observer);
+    expect(before).toMatchObject({round:1,phase:'Hero Phase',position:[0,0],actions:3,weapon:'EQ015',
+     qty:1,discard:0,token:0,uses:[],entrant:{enemyId:expect.any(String),location:'-1,0',hp:lethal?1:12,armor:2,baseArmor:2}});
+    let ready=before;
+    if(spent){
+     expect(before.direct).toMatchObject({enemyId:expect.any(String),hp:1,armor:2});
+     await attack();
+     await waitAll({actions:2,direct:null,kills:before.kills+1,uses:[
+      {hero:'Aldric',enemyId:before.direct.enemyId,applied:false}]});
+     ready=await read(observer);
+    }
+    await useFromInventory(owner);
+    const armed={...ready,actions:ready.actions-1,qty:0,discard:1,token:1};
+    await waitAll(armed);
+    await move('1,0');
+    if(!spent){
+     await waitAll({position:[1,0],actions:1,qty:0,discard:1,token:1,uses:ready.uses});
+     await owner.locator('#pass32521').click();
+    }
+    if(peer){
+     await peer.waitForFunction(()=>ascRoomTurn33618.state()?.passed.Aldric===true);
+     await claim(peer,'Lyra');await peer.locator('#pass32521').click();
+    }
+    await waitAll({round:2,phase:'Hero Phase',position:[1,0],encounter:before.encounter,
+     qty:0,discard:1,token:0,kills:ready.kills,uses:ready.uses,
+     entrant:lethal?null:{...before.entrant,location:'0,0',hp:11}},20000);
+    const trapped=await read(observer);
+    await expect(marker(owner)).toHaveCount(0);
+    for(const page of clients)expect(await page.evaluate(()=>g.adventureLog.some(line=>
+     line.startsWith('CALTROPS: Gravebound Soldier suffers 1 damage and ends movement')))).toBe(true);
+    if(!lethal){
+     if(peer&&await owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero!=='Aldric'))await claim(owner,'Aldric');
+     await move('0,0');
+     await waitAll({actions:2,position:[0,0],uses:ready.uses});
+     const value=await owner.evaluate(()=>activeAttackValue());
+     await attack();
+     await waitAll({actions:1,entrant:{...trapped.entrant,hp:11-Math.max(1,value-2),armor:spent?2:1},
+      uses:spent?ready.uses:[{hero:'Aldric',enemyId:before.entrant.enemyId,applied:true}]});
+    }
+    const final=await read(observer);
+    if(peer){
+     const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+     expect(await owner.evaluate(viewAxeCaltrops,saved)).toEqual(final);
+     await owner.reload({waitUntil:'domcontentloaded'});await join(owner,code,'Aldric');
+    }else{
+     const saved=await owner.evaluate(()=>buildSaveFile('Steel Battle Axe and paid Caltrops'));
+     await owner.reload({waitUntil:'domcontentloaded'});
+     await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+     await owner.evaluate(raw=>applyLoadedSave(raw),saved);
+    }
+    await expect.poll(()=>read(owner)).toEqual(final);
+    await info.attach('eq015-ordinary-caltrops-attribution',{contentType:'application/json',
+     body:JSON.stringify({online,spent,lethal,before,ready,armed,trapped,final,restored:await read(owner)})});
+   }catch(error){
+    await info.attach('eq015-ordinary-caltrops-diagnostics',{contentType:'application/json',body:JSON.stringify(
+     await Promise.all(clients.map(async page=>({view:await read(page).catch(()=>null),
+      state:await page.evaluate(()=>({log:g.adventureLog.slice(0,18),turn:g.roomAuthority3300,blocked:busy()})).catch(()=>null)}))))});
+    throw error;
+   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+  });
+}

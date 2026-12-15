@@ -192,7 +192,7 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ042','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ132','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
+  if(['EQ001','EQ005','EQ015','EQ023','EQ027','EQ042','EQ045','EQ051','EQ053','EQ054','EQ059','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ132','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
      options.pikePhalanx&&['EQ029','EQ031'].includes(weapon)){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
@@ -26604,5 +26604,189 @@ for(const hosted of [false,true])test(`EQ056 ${hosted?'hosted':'solo'} native He
   const third=await settle('Worldforge Antechamber',{actions:2,used:true,hp:[7,10,7]});
   const packets=hosted?await owner.evaluate(()=>enemyAudit1074.packets.filter(packet=>packet.type==='COMBAT_COMMAND_ACK')):[];
   await info.attach('eq056-exact-heartseeker',{body:JSON.stringify({hosted,before,first,second,renewed,third,packets}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ059 ${multi?'hosted':'solo'} Dragonkiller Crippling Shot keeps the Wolf still for exactly its next actual activation`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const hero='Lyra',weapon='EQ059',wolf='E070',site='2,0';
+ const room=await setup(browser,{quest:'Q039',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  questState:{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q036:'Completed',Q039:'Available'}},
+  turnActions:{[hero]:3,Aldric:3},equipped:{[hero]:{Weapon:weapon,Offhand:null,Shield:null}},cards:{[hero]:[],Aldric:[]},
+  tiles:{'0,0':{id:'L133',name:'Moss Road',terrain:'Road',edges:{E:1}},
+   '1,0':{id:'L136',name:'Rootway Crossing',terrain:'Forest',edges:{W:1,E:1}},
+   [site]:{id:'L134',name:'Sickened Grove',terrain:'Grove',edges:{W:1}}},
+  enemies:[{id:wolf,key:site}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(({wolf,hero,weapon})=>{
+  const W=ascEnemyWorld1074,entry=W.all(g).find(q=>W.enemyId(q.en)===wolf);
+  return {round:g.round,heroActions:heroActionCount(hero),key:entry.key,hp:entry.en.hp,printedMovement:entry.en.move,
+   movement:W.context(g,entry.en).enemy.move,serial:entry.en.statusEnemySerial33627??0,
+   physical:ascEquipmentInstances1061.equipmentCount(g,hero,weapon),stock:g.equipmentDecks.Legendary.filter(id=>id===weapon).length,
+   rooted:ascStatusRules33627.has(entry.en,'Rooted')};
+ },{wolf,hero,weapon});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({key:site,hp:11,movement:3,physical:1,stock:0,heroActions:3,rooted:false});
+  const expectedDamage=await owner.evaluate(({hero,site})=>{
+   const target=g.tiles[site],start=g.tiles['0,0'];
+   return Math.max(1,heroAttackValueFor(hero)+locationRangedAttackModifier(start,target,hero).mod-target.enemies[0].armor);
+  },{hero,site});
+  expect(expectedDamage).toBeGreaterThan(0);expect(expectedDamage).toBeLessThan(before.hp);
+  const attack=owner.locator('#attack');await expect(attack).toBeEnabled();await attack.evaluate(button=>button.click());
+  const locked={...before,heroActions:2,hp:before.hp-expectedDamage,movement:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(locked);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(locked);
+  const restored=await read(owner);
+  if(peer){
+   const held=await canonical(peer),enemy=held.tiles[site].enemies[0];
+   expect(enemy.hp).toBe(locked.hp);
+   expect(held.enemyRules1074.effects).toEqual(expect.arrayContaining([expect.objectContaining({sourceId:weapon,ability:'Crippling Shot'})]));
+  }
+  await finishRound(room);
+  const first=await read(owner);
+  expect(first).toMatchObject({round:before.round+1,key:site,movement:3,serial:before.serial+1,hp:locked.hp,rooted:false});
+  await finishRound(room);
+  const second=await read(owner);
+  expect(second).toMatchObject({round:before.round+2,key:'0,0',movement:3,serial:before.serial+2,hp:locked.hp,rooted:false});
+  if(peer)await expect.poll(()=>read(peer)).toEqual(second);
+  await info.attach('eq059-dragonkiller-next-actual-activation',{body:JSON.stringify({before,expectedDamage,locked,restored,first,second}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ059 ${hosted?'hosted':'solo'} native Q039 Slayer Bolt adds three damage to the named Elite and Boss`,async({browser},info)=>{
+ const hero='Lyra',weapon='EQ059',den='1,0';
+ const room=await setup(browser,{quest:'Q039',party:hosted?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{[hero]:3},equipped:{[hero]:{Weapon:weapon}},tiles:{
+   '0,0':{id:'L137',name:'Fungal Hollow',terrain:'Forest',edges:{E:1}},
+   [den]:{id:'L139',name:'Blightheart Den',terrain:'Grove',edges:{W:1}},
+  },enemies:[{id:'E074',key:den},{id:'E072',key:den}],
+  questState:{activeEvent:'WE013',questStatus:{Q036:'Completed',Q039:'Available'},
+   c34Quest:{id:'Q039',resolved:false,counters:{},flags:{revealed:{L139:true},q039Den:den,
+    q039MatronUid:'fixture-E074-0',optional:{}},
+    objectives:Object.fromEntries(Array.from({length:hosted?3:2},(_,i)=>['L139#'+i,{loc:'L139',hp:2,max:2}]))}}},hosted);
+ const [owner,peer]=room.pages;
+ const view=(game=g)=>{
+  const W=ascEnemyWorld1074;
+  const foes=Object.fromEntries((game.tiles['1,0']?.enemies||[]).map(foe=>[W.enemyId(foe),{
+   uid:W.uid(game,foe),hp:foe.hp,armor:foe.armor,movement:W.context(game,foe).enemy.move,
+  }]));
+  return {actions:ascStatusRules33627.body(game,'Lyra').actions,foes,
+   veins:Object.values(game.campaign.c34Quest.objectives).map(vein=>vein.hp)};
+ };
+ const read=()=>owner.evaluate(view),button=owner.locator('#attack'),dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss();});
+ }
+ try{
+  const before=await read(),{E072:elite,E074:boss}=before.foes;
+  expect(before).toMatchObject({actions:3,foes:{E072:{hp:14,armor:2,movement:1},E074:{hp:24,armor:3,movement:1}}});
+  const unarmored=await owner.evaluate(()=>heroAttackValueFor('Lyra')+
+   locationRangedAttackModifier(g.tiles['0,0'],g.tiles['1,0'],'Lyra').mod);
+  const strike=async name=>{await button.click();await chooseAttackTarget(owner,'Choose attack target',name);};
+  await strike('Spore Witch');
+  const first={...before,actions:2,foes:{...before.foes,E072:{...elite,hp:elite.hp-(unarmored-elite.armor+3),movement:0}}};
+  await expect.poll(read).toEqual(first);
+  await strike('Blightheart Matron');
+  const second={...first,actions:1,foes:{...first.foes,E074:{...boss,hp:boss.hp-(unarmored-boss.armor+3)}}};
+  await expect.poll(read).toEqual(second);
+  if(peer){const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,disk)).toEqual(second);
+   await expect.poll(async()=>peer.evaluate(view,await canonical(peer))).toEqual(second);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(read).toEqual(second);
+  expect(dialogs).toEqual([]);
+  await info.attach('eq059-dragonkiller-elite-and-boss',{body:JSON.stringify({hosted,before,unarmored,first,second,restored:await read()}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const entry of [false,true])for(const accept of [false,true])test(
+ `H002-021 solo native Vanish ${accept?'chooses a named retreat':'keeps its card on decline'} on ${entry?'Enemy entry':'Enemy Attack'}`,
+ async({browser},info)=>{
+ const id='H002-021',source=entry?'E001':'E034',hero='Lyra';
+ const route=entry?[
+  {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{N:1,E:1,S:1}},
+  {id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{N:1,E:1,S:1,W:1}},
+  {id:'L036',name:"Hunter's Lodge",terrain:'Forest',traits:['Outdoor','Structure'],edges:{N:1,S:1,W:1}},
+ ]:[
+  {id:'L055',name:'Abandoned Coach House',terrain:'Road',traits:['Outdoor','Structure'],edges:{N:1,E:1,S:1}},
+  {id:'L053',name:'Waystone Crossing',terrain:'Road',traits:['Outdoor','Road'],edges:{N:1,E:1,S:1,W:1}},
+  {id:'L052',name:"King's Road",terrain:'Road',traits:['Outdoor','Road'],edges:{N:1,E:1,W:1}},
+ ];
+ const room=await setup(browser,{quest:entry?'Q003':'Q013',party:['Aldric',hero],actor:hero,turnActions:{Lyra:2,Aldric:3},
+  heroes:{Lyra:{key:'1,0'},Aldric:{key:'-2,0'}},cards:{Lyra:[id]},deckCards:{Lyra:['H002-001','H002-003','H002-004']},
+  tiles:Object.fromEntries(route.map((tile,i)=>[`${i},0`,tile])),enemies:[{id:source,key:'0,0'}]});
+ const [owner]=room.pages,legacy=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{legacy.push(dialog.message());return dialog.dismiss()});
+ const read=()=>owner.evaluate(({id,source})=>{
+  const W=ascEnemyWorld1074,unit=ascStatusRules33627.body(g,'Lyra');
+  return {phase:g.phase,round:g.round,active:g.activeHero,at:W.key(unit),actions:unit.actions,hp:unit.hp,
+   protected:!!unit.vanishUntargetable,stealth:ascStatusRules33627.isConcealed(unit),hand:g.lyraHand.filter(card=>card.id===id).map(card=>card.uid),
+   discard:g.lyraDiscard.filter(card=>card.id===id).map(card=>card.uid),
+   enemyLocation:W.all(g).find(record=>W.enemyId(record.en)===source)?.key};
+ },{id,source});
+ try{
+  await owner.evaluate(()=>{
+   window.soloVanishProof1061=[];
+   const play=ascEncounterEffects1070.applyArrowsReaction;
+   ascEncounterEffects1070.applyArrowsReaction=function(game,hero,uid,option,settings){
+    const check=()=>({at:ascEnemyWorld1074.key(game.lyra),actions:game.lyra.actions,hp:game.lyra.hp,
+     protected:!!game.lyra.vanishUntargetable,stealth:ascStatusRules33627.isConcealed(game.lyra),
+     physicalInHand:game.lyraHand.some(card=>card.uid===uid),physicalDiscarded:game.lyraDiscard.some(card=>card.uid===uid)});
+    const before=check(),result=play.call(this,game,hero,uid,option,settings);
+    if(settings?.soloVanish)soloVanishProof1061.push({uid,option,result,before,after:check()});
+    return result;
+   };
+  });
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({round:3,at:'1,0',actions:2,stealth:false,hand:[expect.any(String)],discard:[],enemyLocation:'0,0'});
+  const dialog=owner.getByRole('dialog',{name:'Vanish Without a Trace',exact:true});
+  const declined=[];
+  const decision=async()=>{
+   await expect(dialog).toContainText(entry?'enters Lyra’s Location':'declares an Attack against Lyra');
+   const offered=await read();
+   expect(offered).toMatchObject({at:before.at,actions:2,hp:before.hp,hand:[uid],discard:[],stealth:false,
+    enemyLocation:entry?'1,0':'0,0'});
+   await expect(dialog.getByRole('button',{name:`Move to ${route[2].name} (2 Actions)`,exact:true})).toBeVisible();
+   await dialog.getByRole('button',{name:accept?`Move to ${route[2].name} (2 Actions)`:'Decline Reaction',exact:true}).click();
+   if(!accept)declined.push(entry?'Enemy entry':'Enemy Attack');
+   if(entry&&!accept){
+    await expect(dialog).toContainText('declares an Attack against Lyra');
+    const offeredAgain=await read();
+    expect(offeredAgain).toMatchObject({at:before.at,actions:2,hp:before.hp,hand:[uid],discard:[],protected:false,stealth:false});
+    await dialog.getByRole('button',{name:'Decline Reaction',exact:true}).click();
+    declined.push('Enemy Attack');
+   }
+  };
+  await Promise.all([finishRound(room),decision()]);
+  const cast=await owner.evaluate(()=>window.soloVanishProof1061),settled=await read();
+  if(accept){
+   expect(cast).toEqual([expect.objectContaining({uid,result:{beforeActions:2,afterActions:0,to:'2,0'},
+    before:{at:'1,0',actions:2,hp:before.hp,protected:false,stealth:false,physicalInHand:true,physicalDiscarded:false},
+    after:{at:'2,0',actions:0,hp:before.hp,protected:true,stealth:true,physicalInHand:false,physicalDiscarded:true}})]);
+   expect(settled).toMatchObject({round:4,active:'Aldric',at:'2,0',hp:before.hp,protected:true,stealth:true,hand:[],discard:[uid]});
+  }else{
+   expect(cast).toEqual([]);
+   expect(settled).toMatchObject({round:4,at:'1,0',stealth:false,hand:[uid],discard:[]});
+   expect(settled.hp).toBeLessThan(before.hp);
+  }
+  expect(settled.enemyLocation).toBe(entry?'1,0':'0,0');
+  expect(legacy).toEqual([]);
+  await reload(room,0,{claimTurn:false});
+  const restored=await read();
+  expect(restored).toEqual(settled);
+  let personalStart=null;
+  if(accept){
+   await owner.evaluate(()=>switchHero('Lyra'));
+   await expect.poll(read).toMatchObject({round:4,active:'Lyra',at:'2,0',protected:false});
+   personalStart=await read();
+  }
+  await info.attach('h002-021-vanish-named-solo',{contentType:'application/json',
+   body:JSON.stringify({trigger:entry?'Enemy entry':'Enemy Attack',accept,before,cast,declined,settled,restored,personalStart})});
  }finally{await room.close()}
 });

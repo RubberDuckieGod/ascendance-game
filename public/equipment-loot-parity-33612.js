@@ -628,7 +628,16 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
   s.eq049LastEnemy=en;
   s.eq049LastRound=G().round;
  }
- if(damage>0&&eq(h,'EQ059')&&s.eq059Enc!==enc&&en.hp>0){s.eq059Enc=enc;globalThis.addCond?.(en,'Rooted');logx('Dragonkiller Crossbow — Crippling Shot: Movement becomes 0 through next activation (represented by Rooted).')}
+ if(damage>0&&eq(h,'EQ059')&&s.eq059Enc!==enc&&en.hp>0){
+  const runtime=globalThis.ascEnemyRuntime1074,world=globalThis.ascEnemyWorld1074,game=G();
+  const typedBasic=forBasic&&c.id==='BASIC'&&runtime?.handles(en);
+  const receipt=game.enemyRules1074?.receipts?.cripplingShot1061?.[h];
+  if(!typedBasic&&!(receipt&&receipt===world?.encounter(game))){
+   s.eq059Enc=enc;
+   globalThis.addCond?.(en,'Rooted');
+   logx('Dragonkiller Crossbow — Crippling Shot: Movement becomes 0 through next activation (represented by Rooted).');
+  }
+ }
  if(damage>0&&eq(h,'EQ060')&&s.eq060Enc!==enc&&confirm("Heaven's Judgment — use once-per-encounter Judgment for +3 Radiant damage and suppress Reactions?")){s.eq060Enc=enc;directEnemy(h,q,3,"Heaven's Judgment",'Radiant');en.noReactionsUntilActivation33612=true}
  if(damage>0&&eq(h,'EQ062')&&!forBasic&&fireCard(c)&&en.hp>0)globalThis.addCond?.(en,'Burning')
  if(damage>0&&eq(h,'EQ063')){if(forBasic&&en.hp>0){globalThis.addCond?.(en,'Slowed');en.slowedUntilActivation=true}if(!forBasic&&coldCard(c)&&s.eq063Enc!==enc&&en.hp>0){s.eq063Enc=enc;globalThis.addCond?.(en,'Rooted')}}

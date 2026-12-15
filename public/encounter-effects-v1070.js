@@ -819,6 +819,7 @@ const arrowsReactions={
  'H002-007':{hero:'Lyra',id:'H002-007',name:'Evasive Maneuver',stay:{id:'armor',label:'Gain +2 Armor against this Attack (1 Action)'}},
  'H002-008':{hero:'Lyra',id:'H002-008',name:'Smoke Bomb',stay:{id:'stay',label:'Use Smoke Bomb without moving (1 Action)'}},
  'H002-011':{hero:'Lyra',id:'H002-011',name:'Acrobatic Escape',stay:{id:'stealth',label:'Gain Stealth (1 Action)'}},
+ 'H002-021':{hero:'Lyra',id:'H002-021',name:'Vanish Without a Trace',cost:2,vanish:true},
  'H015-014':{hero:'Lucien',id:'H015-014',name:'Sidestep'},
 };
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
@@ -844,31 +845,42 @@ function settleLyraTrailFirstVisit(g,proof,{log}={}){
  log?.('Hidden Trail: Travel Encounter skipped.');
  return true;
 }
-function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={}){
+function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false,soloVanish=false}={}){
  const unit=body(g,hero),hand=hero==='Lyra'?g.lyraHand:unit?.hand;
- const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'&&row.cost===1),rule=arrowsReactions[card?.id];
- const smoke=card?.id==='H002-008',lyraChoice=rule?.hero==='Lyra';
- if(!rule||rule.hero!==hero||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
-    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1)return [];
+ const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'),rule=arrowsReactions[card?.id],cost=rule?.cost??1;
+ const smoke=card?.id==='H002-008',lyraChoice=rule?.hero==='Lyra',vanish=rule?.vanish===true;
+ if(!rule||rule.hero!==hero||card.cost!==cost||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<cost||
+    vanish&&(!soloVanish||!card.uid||hand.filter(row=>row.uid===card.uid).length!==1||unit.vanishUntargetable))return [];
  const W=enemyRules(),from=at(pos(g,hero));
- // Smoke Bomb grants Stealth before its optional Move, including when Lyra begins Engaged.
- const movementGame=smoke?{...g,lyra:{...g.lyra,stealth:true}}:g;
- const options=rule.stay?[{...rule.stay,cost:1}]:[];
- for(const move of H.perfectFinaleMoves(movementGame,hero,1+spent,lyraChoice?{freeAbilityMove:true}:{})){
+ // Lyra gains Stealth before following the corresponding card’s Move instruction.
+ const movementGame=smoke||vanish?{...g,lyra:{...g.lyra,stealth:true}}:g;
+ const options=rule.stay?[{...rule.stay,cost}]:[];
+ const movement=vanish?{ordinaryMove:true,caveInMove:true}:lyraChoice?{freeAbilityMove:true}:{};
+ for(const move of H.perfectFinaleMoves(movementGame,hero,cost+spent,movement)){
   if(!W.openRevealedConnection(g,from,move.key))continue;
+  if(vanish){
+   const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+   if(locations?.q027RelayConnectionBlocked(g,from,move.key))continue;
+  }
   const firstVisit=lyraChoice&&!includeUnvisited&&!move.t.visited?lyraTrailFirstVisit(g,move.key):null;
   if(!move.t.visited&&!includeUnvisited&&!firstVisit)continue;
-  options.push({id:'move:'+move.key,label:`Move to ${move.t.name} (${1+move.cost} Action${move.cost?'s':''})`,from,to:move.key,cost:1+move.cost,
+  const total=cost+move.cost;
+  options.push({id:'move:'+move.key,label:`Move to ${move.t.name} (${total} Action${total===1?'':'s'})`,from,to:move.key,cost:total,
    arrows:move.arrows||null,sureFooting:move.sureFooting,hazards:move.hazards,
-   ...(lyraChoice?{moveActions:move.moveActions}:{}),...(firstVisit?{firstVisit}:{})});
+   ...(lyraChoice?{moveActions:move.moveActions}:{}),...(firstVisit?{firstVisit}:{}),
+   ...(move.caveInDeparture?{caveInDeparture:move.caveInDeparture}:{}),
+   ...(vanish&&H.cardMoveFogChoice1061(g,hero,move.t)?{fogChoice:true}:{})});
  }
  return options;
 }
-function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false,hit}={}){
- const unit=body(g,hero),selected=arrowsReactionChoices(g,hero,cardUid,0,{includeUnvisited}).find(move=>move.id===option.id);
+function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false,hit,soloVanish=false,fogChoice}={}){
+ const unit=body(g,hero),selected=arrowsReactionChoices(g,hero,cardUid,0,{includeUnvisited,soloVanish}).find(move=>move.id===option.id);
  if(!selected||selected.cost!==option.cost||selected.from!==option.from||selected.to!==option.to||
     JSON.stringify(selected.arrows)!==JSON.stringify(option.arrows)||
-    JSON.stringify(selected.firstVisit)!==JSON.stringify(option.firstVisit))return null;
+    JSON.stringify(selected.firstVisit)!==JSON.stringify(option.firstVisit)||
+    JSON.stringify(selected.caveInDeparture)!==JSON.stringify(option.caveInDeparture)||
+    selected.fogChoice!==option.fogChoice||selected.fogChoice&&!['Hidden','Armor'].includes(fogChoice))return null;
  const beforeActions=Number(unit.actions),hand=hero==='Lyra'?g.lyraHand:unit.hand;
  const escape=hand.find(card=>card.uid===cardUid)?.id==='H002-011';
  if(escape&&(!Number.isSafeInteger(hit?.before)||!Number.isSafeInteger(hit.after)||hit.before<=hit.after||
@@ -882,6 +894,10 @@ function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false,h
   unit.stealth=true;
   log?.('Smoke Bomb: Lyra gains Stealth and the attacking Enemy suffers −2 Attack for this Attack.');
  }
+ if(rule.vanish){
+  unit.stealth=true;
+  unit.vanishUntargetable=true;
+ }
  if(escape){
   unit.hp=hit.after+1;
   if(selected.id==='stealth')unit.stealth=true;
@@ -893,8 +909,8 @@ function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false,h
   if(selected.moveActions)S.recordMoveActions(g,hero,selected.moveActions);
   const [x,y]=selected.to.split(',').map(Number);Object.assign(pos(g,hero),{x,y});unit.difficultPrepared=false;
   settleMoveTax(g,selected.hazards);
-  W.heroMoved(g,hero,selected.from,{arrowsMove:selected.arrows,log});
-  H.entryPassives(g,[hero],selected.to,{}, {actor:hero,log},hero);
+  W.heroMoved(g,hero,selected.from,{arrowsMove:selected.arrows,caveInDeparture:selected.caveInDeparture,log});
+  H.entryPassives(g,[hero],selected.to,selected.fogChoice?{entryChoices:{[hero]:{fog:fogChoice}}}:{}, {actor:hero,log},hero);
   if(selected.firstVisit&&!settleLyraTrailFirstVisit(g,selected.firstVisit,{log}))return null;
   log?.(`${rule.name}: ${hero} moves to ${g.tiles[selected.to].name} for ${selected.cost} Actions.`);
  }else if(selected.id==='armor')log?.('Evasive Maneuver: Lyra gains +2 Armor against this Attack.');

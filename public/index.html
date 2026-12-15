@@ -5819,11 +5819,11 @@ function lyraReactionMove(label){
 function spendLyraReaction(card){
  if(!card||g.lyra.actions<card.cost)return false;g.lyra.actions-=card.cost;discardLyraCard(card);log(`REACTION: Lyra plays ${card.name}, spends ${card.cost} saved Action${card.cost===1?'':'s'}, then discards it.`);return true;
 }
-function lyraTimingCard1061(id){
+function lyraTimingCard1061(id,cost=1){
  const s=g?.lyra;
  if(!s||!partyHeroes().includes('Lyra')||Number(s.hp)<=0||g.campaign?.downtime||
-    Number(s.actions||0)-Number(s.attackOnlyActions||0)<1||window.ascStatusRules33627?.actionError(s,{duringTurn:false}))return null;
- return g.lyraHand.find(card=>card.id===id&&card.cost===1&&card.speed==='Reaction'&&card.uid)||null;
+    Number(s.actions||0)-Number(s.attackOnlyActions||0)<cost||window.ascStatusRules33627?.actionError(s,{duringTurn:false}))return null;
+ return g.lyraHand.find(card=>card.id===id&&card.cost===cost&&card.speed==='Reaction'&&card.uid)||null;
 }
 async function chooseLyraReactionOption1061(title,options,signal,message){
  const optionId=await window.ascGameChoice.choose({title,message,options:options.filter(option=>option.id!=='decline'),
@@ -5917,12 +5917,12 @@ async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
  log(`Feint: Lyra draws ${draw.drawn.length} card${draw.drawn.length===1?'':'s'} and discards ${discard.name}.`);
  lyraTimingReceipt1061(selection,card);
 }
-async function resolveSoloLyraDeclaredReaction1061(game,enemy,card){
- const rules=window.ascEncounterEffects1070;
- const options=rules.arrowsReactionChoices(game,'Lyra',card.uid,0,{includeUnvisited:true});
- const source=findE(enemy);
- if(!options.length||!source)return null;
- const {round,phase}=game,{x,y,hp}=game.lyra,mode=mpMode,room=mpRoom;
+async function resolveSoloLyraDeclaredReaction1061(game,enemy,card,{entry=false}={}){
+ const rules=window.ascEncounterEffects1070,soloVanish=card.id==='H002-021';
+ const options=rules.arrowsReactionChoices(game,'Lyra',card.uid,0,{includeUnvisited:true,soloVanish});
+ const source=findE(enemy),{x,y,hp}=game.lyra;
+ if(!options.length||!source||entry&&(source.x!==x||source.y!==y))return null;
+ const {round,phase}=game,mode=mpMode,room=mpRoom;
  const current=()=>g===game&&mpMode===mode&&mpRoom===room&&game.round===round&&game.phase===phase&&
   game.lyra.x===x&&game.lyra.y===y&&game.lyra.hp===hp&&enemy.hp>0&&
   game.tiles[key(source.x,source.y)]?.enemies?.includes(enemy)&&
@@ -5930,11 +5930,19 @@ async function resolveSoloLyraDeclaredReaction1061(game,enemy,card){
  const controller=new AbortController();
  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
  try{
-  const {optionId}=await chooseLyraReactionOption1061(card.name,options,controller.signal,
-   `${enemy.name} declares an Attack against Lyra.`);
+  const message=entry?`${enemy.name} enters Lyra’s Location.`:`${enemy.name} declares an Attack against Lyra.`;
+  const {optionId}=await chooseLyraReactionOption1061(card.name,options,controller.signal,message);
   if(controller.signal.aborted||!current())return null;
   const option=options.find(row=>row.id===optionId);
-  return option?rules.applyArrowsReaction(game,'Lyra',card.uid,option,{log,includeUnvisited:true}):null;
+  if(!option)return null;
+  let fogChoice;
+  if(option.fogChoice){
+   const fog=await chooseLyraReactionOption1061('Foggy Meadow',[{id:'Hidden',label:'Gain Hidden'},
+    {id:'Armor',label:'Gain +1 Armor until the start of your next turn'}],controller.signal);
+   if(controller.signal.aborted||!current()||fog.optionId==='decline')return null;
+   fogChoice=fog.optionId;
+  }
+  return rules.applyArrowsReaction(game,'Lyra',card.uid,option,{log,includeUnvisited:true,soloVanish,fogChoice});
  }finally{clearInterval(monitor);controller.abort()}
 }
 async function lyraEvasiveManeuver1061(enemy,card,baseRange){
@@ -5983,6 +5991,23 @@ async function lyraSoloSmokeBomb1061(enemy,card,baseRange){
  }
  return {ended:lyraReactionAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
 }
+async function lyraSoloVanishWithoutTrace1061(enemy,card,{entry=false}={}){
+ const game=g,from=key(game.lyra.x,game.lyra.y);
+ const result=await resolveSoloLyraDeclaredReaction1061(game,enemy,card,{entry});
+ if(!result?.to||g!==game)return false;
+ log(`Vanish Without a Trace: Lyra gains Stealth and ends ${enemy.name}’s triggering ${entry?'movement against her':'Attack'}. Enemies cannot choose Lyra as an Attack target until her next turn.`);
+ if(!heroDefeated('Lyra')){
+  const rescued=window.ascQ006Prisoners1061?.arrive(game,'Lyra',from,result.to);
+  if(rescued){
+   log(`Q006: ${heroDisplayName('Lyra')} escorts ${rescued} Prisoner${rescued===1?'':'s'} to safety in Stonebrook.`);
+   checkGenericQuestObjective();
+  }
+  const {x,y}=game.lyra,tile=game.tiles[result.to];
+  if(tile.weatheredMapReveal1061&&!tile.revealResolved&&tile.revealingHero33627==='Lyra')resolveLocationReveal(tile,x,y,'Lyra');
+  triggerFirstVisitIfEligible(tile,x,y,'Lyra');
+ }
+ return true;
+}
 async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
@@ -6000,6 +6025,11 @@ async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effecti
    await lyraSoloSmokeBomb1061(enemy,smokeCard,baseRange);
   if(!current())return null;
   if(result)return result;
+ }
+ if(mode!=='remote'||!roomId){
+  const card=lyraTimingCard1061('H002-021',2);
+  const ended=!!card&&await lyraSoloVanishWithoutTrace1061(enemy,card);
+  return current()?{ended,armorBonus:0,attackPenalty:0,smoke:false}:null;
  }
  let opts=[];
  let va=findLyraCard('Vanish Without a Trace');if(va&&g.lyra.actions>=va.cost)opts.push(va);
@@ -6052,6 +6082,10 @@ async function lyraAcrobaticEscape1061(enemy,hit,{legacySpiderling=false}={}){
 async function lyraEnemyEntryReactionWindow(enemy){
  // H002-021 second trigger: when an Enemy enters Lyra's Location.
  if(g.lyra.hp<=0||g.lyra.vanishUntargetable)return false;
+ if(mpMode!=='remote'||!mpRoom){
+  const card=lyraTimingCard1061('H002-021',2);
+  return !!card&&lyraSoloVanishWithoutTrace1061(enemy,card,{entry:true});
+ }
  let card=findLyraCard('Vanish Without a Trace');
  if(!card||g.lyra.actions<card.cost)return false;
  let ep=findE(enemy);
@@ -6289,7 +6323,7 @@ async function endTurn(){
  const lavaHeat=await window.ascEnemyRuntime1074?.lavaVentRoundEnd();
  if(lavaHeat){encounterCompletion320();checkGenericQuestObjective();if(questResolutionEpoch3283!==roundEpoch3283)return;}
  if(!(mpMode==='remote'&&mpRoom))window.ascFirstVisit1061?.ritualRoundEnd(g,g.round,{spawn:id=>encounterEnemy320(id)});
- if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g)||false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g.lyra)||false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621&&!window.ascStatus33627?.deferStunnedDraw1061(h))drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
+ if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g)||false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g.lyra)||false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621&&!window.ascStatus33627?.deferStunnedDraw1061(h))drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
 }
 // 3.14.3 — full Hero-card implementation audit
 const _renderParty_313=renderParty;renderParty=function(){if(!g.seraphine)return _renderParty_313();let remote=mpConnected()&&mpMode==='remote',mine=controlledHero();let row=(id,name,hp,max,armor,atk,acts)=>{let fate=g.campaign?.heroFates?.[id]?.status,fateText=fate==='Downed'?' · DOWNED — SURVIVES':fate==='Lost'?' · HERO LOST':fate==='Replacement'?' · LEVEL 1 REPLACEMENT':'';return `<div style="margin-bottom:10px"><b>${(!remote&&g.activeHero===id)?'▶ ':''}${name}</b>${remote&&mine===id?'<span class="ownerYou">YOU</span>':''} — HP ${hp}/${max} · Armor ${armor} · Attack ${atk} · Range ${equipmentRange(id)} · Actions ${acts}${fateText}<div style="margin-top:4px"><span class="muted">STATUS:</span> ${statusChips(heroStatuses(id))}</div></div>`};$('#partyPanel').innerHTML=(isPartyHero('Aldric')?row('Aldric','Sir Aldric',g.hp,heroMaxHp('Aldric'),aldricArmor(),aldricBaseAttackValue()+(g.inspired?1:0),g.actions):'')+(isPartyHero('Lyra')?row('Lyra','Lyra Nightshade',g.lyra.hp,g.lyra.maxHp,lyraArmor(),lyraAttackValue(),g.lyra.actions):'')+(isPartyHero('Seraphine')?row('Seraphine','Seraphine Oathkeeper',g.seraphine.hp,g.seraphine.maxHp,seraphineArmor(),seraphineAttackValue(),g.seraphine.actions):'');wireStatusHovers($('#partyPanel'))}
@@ -7940,7 +7974,10 @@ function equipmentConditionalArmor321(hero){let n=0;n+=globalThis.ascKnightsLong
 const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _equipmentArmor321(hero)+equipmentConditionalArmor321(hero)};
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e,card){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
- if(ids.includes('EQ059')&&/(boss|elite)/.test(tags))post+=3;
+ if(ids.includes('EQ059')&&/(boss|elite)/.test(tags)){
+  const runtime=globalThis.ascEnemyRuntime1074;
+  if(runtime?.equipmentAttackSource()?.equipmentBasic1061!=='EQ059'||!runtime.handles(e))post+=3;
+ }
  if(ids.includes('EQ106')&&/^H\d{3}-\d{3}$/.test(card?.id||'')&&extraArcaneHere(hero)){
   const runtime=globalThis.ascEnemyRuntime1074,attack=runtime?.equipmentAttackSource(),focus=attack?.arcaneLensCard1061;
   const typed=focus&&attack.attackerId===hero&&focus.id===card.id&&focus.uid===card.uid&&runtime.handles(e);
@@ -11842,7 +11879,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    try{render()}catch(_){}
    g.round=Number(g.round||0)+1;g.phase='Hero Phase';
    if(typeof isPartyHero==='function'&&isPartyHero('Aldric'))g.actions=3;if(typeof isPartyHero==='function'&&isPartyHero('Lyra'))g.lyra.actions=3;if(typeof isPartyHero==='function'&&isPartyHero('Seraphine'))g.seraphine.actions=3;
-   if(g.lyra){g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.lyra.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g.lyra)||false;g.lyra.vanishUntargetable=false}
+   if(g.lyra){g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.lyra.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g.lyra)||false}
    g.activeHero=(typeof partyHeroes==='function'?(partyHeroes()[0]||g.activeHero):g.activeHero)||'Aldric';g.armorBuff=0;g.unyielding=false;g.lastBastion=false;
    try{if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rolloverInspiration1061(g)||false;try{if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;delete g.shieldEscortHero;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;
    if(g.seraphine){try{if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0}
