@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>Ascendance · Six campaigns, sixteen heroes</title>
+<meta name="theme-color" content="#081b22">
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="Explore the six campaigns of Ascendance, meet the heroes and compare the boxed editions of this cooperative fantasy game.">
+<meta property="og:title" content="Ascendance · Choose our next campaign">
+<meta property="og:description" content="Explore six adventures, compare the boxes and share your picks with the party.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ascendance-box-guide.onrender.com/art/collection.jpg">
+<meta property="og:image:alt" content="The six illustrated Ascendance campaign boxes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light;--night:#081b22;--deep:#102d32;--pine:#105c50;--gold:#f5d89b;--brass:#a37739;--copper:#79501e;--ink:#173136;--fog:#506063;--paper:#fbf8f0;--fine:#d7cdb9;--serif:Georgia,"Times New Roman",serif}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.5 "Segoe UI",Calibri,Arial,sans-serif;color:var(--ink);background:var(--paper);-webkit-text-size-adjust:100%}
+a{color:var(--pine);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #c5731f;outline-offset:5px}
+button,input,label{cursor:pointer}
+button{font:inherit}
+button:disabled{cursor:default;opacity:.5}
+h1,h2,h3,p,figure,fieldset{margin:0}
+h1,h2,h3,.ctitle{font-family:var(--serif);font-weight:400;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(2.6rem,5vw,4.6rem);letter-spacing:-.04em;margin:.25em 0}
+h2{font-size:clamp(2.05rem,3.5vw,3.25rem);letter-spacing:-.034em}
+h3{font-size:clamp(1.45rem,2vw,1.85rem);letter-spacing:-.022em}
+img{display:block;max-width:100%;height:auto}
+.wrap{width:min(1240px,92%);margin:auto}
+.skip{position:absolute;left:8px;top:-80px;background:white;padding:12px;z-index:3}
+.skip:focus{top:8px}
+.masthead{position:relative;background:radial-gradient(ellipse at 29% 140%,#184c4b,transparent 64%),var(--night);color:var(--paper);border-bottom:4px solid var(--brass)}
+.masthead a,.night a{color:var(--gold)}
+nav,.brand,.menu,.buyline,.ctop,.switches,.line,.buttonrow,.foot,.meta,.estimate{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+nav,.foot,.ctop,.buyline,.line,.estimate{justify-content:space-between}
+nav{min-height:74px;border-bottom:1px solid #b694575c;padding:14px 0}
+.brand{text-decoration:none;font:700 1.37rem/1 "Perpetua Titling MT",Georgia,serif;letter-spacing:.09em;gap:10px}
+.menu{gap:clamp(16px,2.7vw,36px)}
+.menu a{color:#f4ecdc;text-decoration:none;font-size:.94rem;font-weight:600}
+.menu a:hover{text-decoration:underline;text-underline-offset:6px}
+.intro{display:grid;grid-template-columns:1.35fr 1fr;align-items:center;padding:clamp(36px,4.6vw,70px) 0;gap:5%}
+.kicker{display:block;font-size:.77rem;letter-spacing:.15em;text-transform:uppercase;font-weight:700;color:var(--copper);line-height:1.4}
+.masthead .kicker,.night .kicker{color:var(--gold)}
+.intro p{font-size:1.1rem;max-width:54ch;color:#eff3ed}
+.compare{padding-left:clamp(18px,3.2vw,52px);border-left:1px solid #b6945796}
+.line{color:#fff4dc;padding:.8rem 0;gap:8px}
+.line+.line{border-top:1px solid #b694574d}
+.line span{line-height:1.3}
+.line strong,.estimate output{color:var(--gold);font:400 1.6rem/1.15 var(--serif)}
+.meta{font-size:.875rem;line-height:1.42;color:#d4dfda;gap:.5rem}
+section{padding:clamp(38px,5vw,70px) 0}
+.heading{margin-bottom:1.9rem}
+.heading h2{margin:.28em 0}
+.heading p{max-width:75ch}
+.cover{display:block;box-shadow:0 8px 17px -8px #08151e85,0 1px 3px #08151e55;transition:transform .18s;align-self:center}
+.cover img{width:100%}
+.cover:hover{transform:translateY(-3px)}
+.pair,.choices{display:grid;grid-template-columns:1fr 1fr;gap:clamp(19px,3.8vw,58px)}
+.box,.campaign,.base{display:grid;align-items:center;gap:clamp(16px,2vw,30px);min-width:0}
+.box{grid-template-columns:40% minmax(0,1fr)}
+.box h3,.base h3{margin:8px 0 12px}
+.box p,.cbody,.base p{font-size:1rem;color:var(--fog)}
+.money,output,.line strong{font-variant-numeric:tabular-nums}
+.money{font-weight:700;color:var(--ink)}
+.buyline{padding-top:15px;margin-top:16px;border-top:1px solid var(--fine);gap:8px}
+.project{display:inline-flex;align-items:center;gap:5px;font-weight:650;min-height:34px;font-size:.95rem}
+.project svg{flex:none}
+.aside{margin-top:26px;padding:14px 0 0;border-top:1px solid var(--fine);font-size:.93rem;color:var(--fog)}
+.modular{background:#f0eadb;border-block:1px solid var(--fine)}
+.assembly{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2.1fr);align-items:start;gap:clamp(22px,3vw,50px)}
+.night{color:var(--paper);background:linear-gradient(160deg,#123d39,var(--night));border:1px solid var(--deep);box-shadow:0 12px 30px -24px #0b2028}
+.base{padding:clamp(18px,2vw,30px);gap:23px}
+.base .cover{max-width:245px;width:100%;margin:auto}
+.base p,.base .sub{color:#e0e9e2}
+.base h3{font-size:1.86rem}
+.base .money{color:#ffefcb}
+.base .buyline{border-color:#e5c08262;padding-top:11px}
+.estimate{border-top:1px solid #b6945796;padding-top:20px;gap:6px}
+.estimate .sub{width:100%;font-size:.91rem}
+fieldset{border:0;padding:0;min-width:0}
+legend{font:400 1.5rem/1.2 var(--serif);padding:0}
+.switches{justify-content:space-between;gap:8px;margin:.75rem 0 1rem;font-size:.9rem;color:var(--fog)}
+.buttonrow{gap:8px}
+.buttonrow button{color:var(--pine);font-weight:650;background:#fbf9f3;padding:.35rem .9rem;border:1px solid #aac0b5;border-radius:3px;min-height:38px}
+.buttonrow button:hover:enabled{border-color:var(--pine);background:#e2eee5}
+.choices{gap:15px}
+.campaign{grid-template-columns:minmax(82px,30%) 1fr;gap:14px;background:var(--paper);padding:13px 14px;border:1px solid #cfc8b9;position:relative}
+.campaign:has(input:checked){box-shadow:inset 0 0 0 1px var(--pine);border-color:var(--pine);background:#f5fbf4}
+.cbody{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}
+.cbody label{display:block;flex:1}
+.ctop{flex-wrap:nowrap;gap:5px}
+.ctop .kicker{letter-spacing:.12em;font-size:.71rem}
+.ctop input{height:20px;width:20px;flex:none;accent-color:var(--pine);margin:0}
+.ctitle{display:block;color:var(--ink);margin:7px 0 6px;font-size:clamp(1.12rem,1.7vw,1.42rem);letter-spacing:-.02em}
+.sub{display:block;line-height:1.4;font-size:.84rem}
+.campaign .buyline{margin-top:10px;padding-top:4px;font-size:.94rem}
+.campaign .project{font-size:.875rem}
+.readout{margin-top:15px;color:var(--deep);border-top:1px solid #c3b798;padding-top:13px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:5px}
+.readout strong{font-family:var(--serif);font-weight:400;font-size:1.28rem}
+.readout span{font-size:.94rem}
+.readout p{width:100%;font-size:.86rem;color:var(--fog)}
+.documents{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(22px,4.2vw,66px)}
+.files h3{margin-bottom:14px;font-size:1.48rem}
+.files a{display:flex;align-items:center;justify-content:space-between;gap:10px;text-decoration:none;font-weight:600;font-size:.99rem;border-top:1px solid var(--fine);padding:12px 0}
+.files a:hover{text-decoration:underline}
+.files span{color:var(--copper);font-size:.72rem;letter-spacing:.08em;font-weight:700}
+.minis{display:grid;grid-template-columns:clamp(170px,19vw,230px) minmax(0,1fr);gap:clamp(22px,4vw,55px);align-items:center;margin-top:44px;padding:clamp(23px,3.5vw,48px)}
+.minis h3{margin:.28em 0 .5em;font-size:clamp(1.85rem,3.2vw,2.75rem)}
+.minis p{color:#e1ede6;max-width:58ch}
+.downloads{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-top:1.25rem;font-weight:600;font-size:.96rem}
+.downloads .gallery-button{color:var(--night);background:var(--gold);padding:.7rem 1.1rem;text-decoration:none;border-radius:2px}
+.gallery-button:hover{background:#ffedbe}
+.check{margin-top:2.3rem;padding-top:1.25rem;border-top:1px solid var(--fine)}
+.check p{max-width:96ch;margin-top:9px}
+.foot{border-top:1px solid var(--fine);padding:22px 0 33px;font-size:.9rem;color:var(--fog)}
+@media(min-width:1060px) and (min-height:830px){.base{position:sticky;top:20px}}
+@media(max-width:1080px){
+ .assembly{grid-template-columns:1fr}.base{grid-template-columns:170px 1.5fr 1fr}.estimate{border:0;padding:0 0 0 20px;border-left:1px solid #b6945796;align-content:center}
+ .box{grid-template-columns:38% 1fr}.campaign{grid-template-columns:103px 1fr}
+}
+@media(max-width:850px){
+ .intro,.pair{grid-template-columns:1fr}.intro{gap:28px}.compare{padding:18px 0 0;border-left:none;border-top:1px solid #b6945796}
+ .box{grid-template-columns:clamp(140px,32vw,220px) 1fr}.pair{gap:28px}.base{grid-template-columns:155px 1fr}.base .estimate{grid-column:1/-1;padding:14px 0 0;border-top:1px solid #b6945796;border-left:0}
+ .documents{grid-template-columns:1fr 1fr}.campaign{grid-template-columns:84px 1fr;padding:12px;gap:12px}.cbody .buyline{gap:6px}
+}
+@media(max-width:705px){
+ .choices{grid-template-columns:1fr}.campaign{grid-template-columns:106px 1fr;gap:18px;padding:14px}.ctitle{font-size:1.3rem}
+ .brand{font-size:1.2rem}.menu{width:100%;justify-content:space-between;gap:8px}.menu a{font-size:.88rem}.line strong{font-size:1.35rem}
+ .minis{grid-template-columns:130px 1fr}.downloads{gap:12px}.documents{grid-template-columns:1fr}.files h3{margin-bottom:10px}
+}
+@media(max-width:510px){
+ .wrap{width:90%}.intro p{font-size:1rem}nav{gap:11px}.line{font-size:.95rem}
+ .box,.base{display:block}.box .cover,.base .cover{float:left;width:34%;margin:0 17px 9px 0}.box p,.base p{font-size:.96rem}.buyline{clear:both}
+ .box .buyline,.base .buyline{padding-top:10px;margin-top:12px}.box h3,.base h3{font-size:1.45rem;margin:6px 0 10px}.base .estimate{margin-top:13px}
+ .minis{grid-template-columns:1fr}.minis .cover{max-width:168px;margin:auto}.campaign{grid-template-columns:29% 1fr;gap:12px}.switches{gap:12px}
+ .ctitle{font-size:1.16rem}.ctop .kicker{font-size:.65rem}.meta,.sub{font-size:.84rem}.intro{padding:26px 0}
+}
+@media(max-width:370px){.base .cover,.box .cover{float:none;display:block;width:62%;margin:0 auto 16px}.line strong{font-size:1.16rem}.campaign{padding:10px}}
+@media(prefers-reduced-motion:reduce){.cover{transition:none}.cover:hover{transform:none}}
+@media print{
+ body{font-size:10pt;background:white}.wrap{width:100%}.masthead,.modular,.night{background:white!important;border-color:#bbb;box-shadow:none}
+ .masthead *,.night *{color:#111!important}.masthead .menu,.skip,.foot,.buttonrow,.project svg,.minis .cover,.downloads,.switches{display:none}
+ .intro{grid-template-columns:1fr 1fr;padding:12px 0}.line{padding:4px 0}section{padding:18px 0}.heading{margin-bottom:1rem}
+ .box,.campaign,.minis,.files,.base{break-inside:avoid}.minis{display:block;padding:12px}.pair,.choices{grid-template-columns:1fr 1fr;gap:14px}
+ .box,.campaign{display:grid;grid-template-columns:26% 1fr}.base{position:static;display:grid;grid-template-columns:19% 1fr 1fr;padding:10px}
+ .assembly{display:block}.choices{margin-top:12px}.documents{grid-template-columns:repeat(3,1fr);gap:16px}
+ .campaign{padding:8px}.project,.money,.sub,.files a,.box p,.base p{font-size:9pt}.ctitle,h3{font-size:13pt}.buyline{margin-top:5px;padding-top:3px}
+}
+.masthead{overflow:hidden;background:radial-gradient(ellipse at 76% 40%,#28514a 3%,transparent 47%),linear-gradient(105deg,#081b22,#0f312f 75%,#081b22)}
+.intro{grid-template-columns:1fr 1fr;gap:3%;padding:clamp(38px,4vw,60px) 0}
+.lead h1{font-size:clamp(3.35rem,6vw,5.5rem);line-height:1.01;margin:.2em 0 .25em}
+.lead p{max-width:45ch;line-height:1.55}
+.actions,.share-row{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:24px}
+.actions a,.share-row button{font-weight:600;font-size:.97rem}
+.actions a:first-child,.share-row button{padding:12px 18px;background:var(--gold);color:var(--night);border:0;text-decoration:none;border-radius:3px}
+.actions a:first-child:hover{background:#ffe4b2}
+.actions a span{margin-left:8px}
+.fan{display:block;position:relative;width:100%;max-width:575px;aspect-ratio:1.48;margin:auto;isolation:isolate}
+.fan img{width:39%;position:absolute;top:7%;left:30.5%;box-shadow:0 10px 26px #0009;transition:transform .3s ease;transform-origin:50% 90%;outline:1px solid #ddaf6a70}
+.fan img:first-child{transform:translateX(-58%) rotate(-11deg)}
+.fan img:nth-child(2){transform:translateX(58%) rotate(11deg)}
+.fan img:last-child{transform:translateY(-4%)}
+.fan:hover img:last-child{transform:translateY(-8%)}
+.compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(218px,1fr));gap:10px 20px;border:0;border-top:1px solid #b6945782;padding:20px 0 24px}
+.compare .kicker,.compare .meta{grid-column:1/-1}
+.line,.line+.line{margin-right:4%;padding:0 0 4px;gap:2px 12px;border:0;justify-content:start;line-height:1.15}
+.line span{font-size:.97rem}
+.line strong{font-size:1.47rem}
+.rules article{border-top:1px solid var(--brass);padding-top:18px}.rules h3{margin:10px 0}.rules p,.blurb{color:var(--fog)}
+.blurb,.level{display:block}.blurb{font-size:.91rem;line-height:1.4;margin:10px 0}.level{font-size:.83rem;font-weight:650;color:var(--pine)}
+.share-row button{background:var(--pine);color:white}.share-row button:hover:enabled{background:var(--deep)}.share-row{margin-top:16px;gap:10px}.share-row span{font-size:.87rem}.share-row input{padding:10px;width:100%;min-width:0}
+dialog{background:#091c20;padding:8px;border:1px solid #9b7c43;max-width:96vw;max-height:96dvh;color:white}
+dialog::backdrop{background:#02171ced}
+dialog img{max-height:83dvh;width:auto;max-width:90vw;object-fit:contain}
+dialog button{background:transparent;color:var(--gold);border:none;padding:.45em .65em}
+dialog form{text-align:right}
+@media(max-width:970px){.actions{gap:12px}.actions a{font-size:.92rem}.line{display:grid;gap:6px}.lead h1{font-size:3.5rem}}
+@media(max-width:800px){.intro{grid-template-columns:1fr;gap:28px}.lead{max-width:550px;margin:auto;text-align:center}.actions{justify-content:center}.fan{width:85%;max-width:410px}.intro h1{font-size:clamp(3rem,10vw,4rem)}.compare .line{display:flex;justify-content:space-between;margin:0}.compare{grid-template-columns:1fr}.intro p{font-size:1rem}.actions{margin-top:18px}.menu a{font-size:.86rem}.share-row{align-items:start;flex-direction:column}}
+@media(max-width:560px){.actions a:first-child{padding:11px 13px}.intro{padding:30px 0}.actions a{font-size:.88rem}.line strong{font-size:1.24rem}.menu{gap:6px}.line span{font-size:.92rem}.fan{max-width:355px;width:90%}.campaign{grid-template-columns:31% 1fr;padding:10px}.blurb{font-size:.85rem}.foot{font-size:.8rem}}
+@media(prefers-reduced-motion:reduce){.fan img{transition:none}}
+@media print{.actions,.share-row,.fan{display:none}.intro{display:block}.lead h1{font-size:22pt}.lead br{display:none}}
+
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#complete">Skip to the editions</a>
+<header class="masthead">
+ <div class="wrap">
+  <nav aria-label="Ascendance guide">
+    <a class="brand" href="#top">
+      <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
+       <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
+       <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
+       <path fill="#fff1c5" d="M0-24 3-3 24 0 3 3 0 24-3 3-24 0-3-3Z"/>
+       <path fill="#7bd0b0" stroke="#19282b" stroke-width="2" d="M0-5 5 0 0 5-5 0Z"/>
+      </svg>ASCENDANCE</a>
+    
+<div class="menu"><a href="#complete">Complete edition</a><a href="#starter">Campaigns</a><a href="#play">How to play</a></div>
+  </nav>
+  <div class="intro">
+   <div class="lead"><span class="kicker">Cooperative fantasy &nbsp; / &nbsp; 1–4 heroes</span>
+   <h1>Choose your<br>campaign</h1>
+   <p>Rally the villagers of Stonebrook or face the drowned sailors of Ashenport. Choose from 16 heroes and take on six campaigns together.</p>
+   <div class="actions"><a href="#starter">Explore campaigns <span aria-hidden="true">↓</span></a><a href="#complete">Compare editions</a></div>
+   </div>
+   <a href="#starter" aria-label="Browse the six campaign boxes" class="fan">
+     <img src="art/box-2.webp" width="717" height="1080" alt="Shadows Over Valewatch" fetchpriority="high">
+     <img src="art/box-6.webp" width="717" height="1080" alt="Crown of the Fallen Sun" fetchpriority="high">
+     <img src="art/box-1.webp" width="717" height="1080" alt="Goblin Uprising" fetchpriority="high">
+   </a>
+  </div>
+  <div class="shelf">
+<div class="compare" aria-label="Estimated production costs">
+    <span class="kicker">Production estimates · USD</span>
+    <div class="line"><span>Complete Edition · 2 boxes</span><strong id="complete-total">$632.61</strong></div>
+    <div class="line"><span id="mod-title">Starter + 1 campaign</span><strong id="mod-total">$429.95</strong></div>
+    <div class="line" id="all-price"><span>Starter + all six</span><strong>$680.63</strong></div>
+    <div class="meta">For all six campaigns, the two-box edition saves $48.02. Shipping, tax and custom miniatures are separate.</div>
+   </div>
+  </div>
+ </div>
+</header>
+<main>
+<section id="complete" class="wrap" aria-labelledby="complete-heading">
+  <div class="heading"><span class="kicker">Option one &nbsp; / &nbsp; All six campaigns</span>
+   <h2 id="complete-heading">Complete Edition</h2>
+   <p>These two boxes give your group all six campaigns, all 16 heroes and everything needed to play.</p></div>
+  <div class="pair"><article class="box">
+      <a class="cover" href="art/campaigns.webp" target="_blank" rel="noopener" aria-label="Enlarge The Six Campaigns cover"><img src="art/campaigns.webp" alt="The Six Campaigns cover" width="1050" height="1050" fetchpriority="high" decoding="async"></a>
+      <div><span class="kicker">Box I</span><h3>The Six Campaigns</h3>
+      <p>917 campaign cards and tiles, 18 track cards, 648 punchouts, guides and records, plus the pawns, cubes, die and pencil.</p><div class="buyline"><span class="money">$322.84</span>
+      </div></div></article><article class="box">
+      <a class="cover" href="art/gear.webp" target="_blank" rel="noopener" aria-label="Enlarge Heroes &amp; Gear cover"><img src="art/gear.webp" alt="Heroes &amp; Gear cover" width="1050" height="1050" fetchpriority="high" decoding="async"></a>
+      <div><span class="kicker">Box II</span><h3>Heroes &amp; Gear</h3>
+      <p>1,410 cards covering 16 heroes, their action decks and levels, equipment, starter gear, loot, search and resources.</p><div class="buyline"><span class="money">$309.77</span>
+      </div></div></article></div>
+  <p class="aside">Prices are estimates for printing one copy of each box. This preview does not take orders.</p>
+</section>
+
+<section id="starter" class="modular" aria-labelledby="starter-heading">
+ <div class="wrap">
+  <div class="heading"><span class="kicker">Option two &nbsp; / &nbsp; Build your collection</span>
+   <h2 id="starter-heading">Starter Set + campaigns</h2>
+   <p>Start with one shared box and pick any adventure below. Each campaign adds 12 quests, 4 world events, a setup card and its own locations, enemies and encounters.</p></div>
+  <div class="assembly">
+   <article class="base night">
+    <a class="cover" href="art/starter.webp" target="_blank" rel="noopener" aria-label="Enlarge Starter Set cover"><img src="art/starter.webp" alt="Starter Set cover" width="1050" height="1050" loading="lazy" decoding="async"></a>
+    <div><span class="kicker">Shared box</span><h3>Starter Set</h3>
+     <p>All 16 heroes, action decks, levels, gear, loot, search and resources, plus the guides, tracks, tokens, pawns, cubes, die and pencil.</p>
+     <div class="buyline"><span class="money">$369.04</span></div>
+    </div>
+    <div class="estimate"><span class="kicker">Your estimate</span><output id="preview-total">$429.95</output>
+     <span class="sub" id="preview-count">One Starter Set and 1 campaign</span></div>
+   </article>
+   <fieldset>
+    <legend>Pick one or more campaigns</legend>
+    <div class="switches"><span id="selection">1 of 6 selected</span>
+     <div class="buttonrow"><button type="button" id="all">Select all six</button><button type="button" id="clear">Clear</button></div>
+    </div>
+    <noscript>The estimate below uses Goblin Uprising. Enable JavaScript to change the calculation.</noscript>
+    <div class="choices"><article class="campaign">
+          <a class="cover" href="art/box-1.webp" target="_blank" rel="noopener" aria-label="Enlarge Goblin Uprising campaign cover"><img src="art/box-1.webp" alt="Goblin Uprising campaign cover" width="717" height="1080" loading="lazy" decoding="async"></a>
+          <div class="cbody"><label for="c1">
+            <span class="ctop"><span class="kicker">Campaign I</span>
+            <input type="checkbox" id="c1" name="campaign" value="1" checked
+            aria-label="Include Goblin Uprising in the estimate"></span>
+            <span class="ctitle">Goblin Uprising</span><span class="sub">Stonebrook · 196 cards and tiles</span>
+          <span class="blurb">Lead the villagers to safety as goblins set Stonebrook ablaze.</span><span class="level">Start at level 1</span></label>
+          <div class="buyline"><span class="money">$60.91</span></div></div>
+        </article>
+<article class="campaign">
+          <a class="cover" href="art/box-2.webp" target="_blank" rel="noopener" aria-label="Enlarge Shadows Over Valewatch campaign cover"><img src="art/box-2.webp" alt="Shadows Over Valewatch campaign cover" width="717" height="1080" loading="lazy" decoding="async"></a>
+          <div class="cbody"><label for="c2">
+            <span class="ctop"><span class="kicker">Campaign II</span>
+            <input type="checkbox" id="c2" name="campaign" value="2"
+            aria-label="Include Shadows Over Valewatch in the estimate"></span>
+            <span class="ctitle">Shadows Over Valewatch</span><span class="sub">Valewatch · 151 cards and tiles</span>
+          <span class="blurb">Follow a missing caravan’s trail of white masks and black wax.</span><span class="level">Start at level 5</span></label>
+          <div class="buyline"><span class="money">$51.93</span></div></div>
+        </article>
+<article class="campaign">
+          <a class="cover" href="art/box-3.webp" target="_blank" rel="noopener" aria-label="Enlarge Heart of the Mountain campaign cover"><img src="art/box-3.webp" alt="Heart of the Mountain campaign cover" width="717" height="1080" loading="lazy" decoding="async"></a>
+          <div class="cbody"><label for="c3">
+            <span class="ctop"><span class="kicker">Campaign III</span>
+            <input type="checkbox" id="c3" name="campaign" value="3"
+            aria-label="Include Heart of the Mountain in the estimate"></span>
+            <span class="ctitle">Heart of the Mountain</span><span class="sub">Ironhaven · 143 cards and tiles</span>
+          <span class="blurb">Reach three trapped mining crews before the next tremor.</span><span class="level">Start at level 7</span></label>
+          <div class="buyline"><span class="money">$48.94</span></div></div>
+        </article>
+<article class="campaign">
+          <a class="cover" href="art/box-4.webp" target="_blank" rel="noopener" aria-label="Enlarge The Withering Wilds campaign cover"><img src="art/box-4.webp" alt="The Withering Wilds campaign cover" width="717" height="1080" loading="lazy" decoding="async"></a>
+          <div class="cbody"><label for="c4">
+            <span class="ctop"><span class="kicker">Campaign IV</span>
+            <input type="checkbox" id="c4" name="campaign" value="4"
+            aria-label="Include The Withering Wilds in the estimate"></span>
+            <span class="ctitle">The Withering Wilds</span><span class="sub">Eldergrove · 142 cards and tiles</span>
+          <span class="blurb">Discover why an ancient grove turned gray in three days.</span><span class="level">Start at level 9</span></label>
+          <div class="buyline"><span class="money">$48.94</span></div></div>
+        </article>
+<article class="campaign">
+          <a class="cover" href="art/box-5.webp" target="_blank" rel="noopener" aria-label="Enlarge The Drowned Tide campaign cover"><img src="art/box-5.webp" alt="The Drowned Tide campaign cover" width="717" height="1080" loading="lazy" decoding="async"></a>
+          <div class="cbody"><label for="c5">
+            <span class="ctop"><span class="kicker">Campaign V</span>
+            <input type="checkbox" id="c5" name="campaign" value="5"
+            aria-label="Include The Drowned Tide in the estimate"></span>
+            <span class="ctitle">The Drowned Tide</span><span class="sub">Ashenport · 145 cards and tiles</span>
+          <span class="blurb">Repair the tide-seals as drowned sailors climb onto the docks.</span><span class="level">Start at level 11</span></label>
+          <div class="buyline"><span class="money">$51.93</span></div></div>
+        </article>
+<article class="campaign">
+          <a class="cover" href="art/box-6.webp" target="_blank" rel="noopener" aria-label="Enlarge Crown of the Fallen Sun campaign cover"><img src="art/box-6.webp" alt="Crown of the Fallen Sun campaign cover" width="717" height="1080" loading="lazy" decoding="async"></a>
+          <div class="cbody"><label for="c6">
+            <span class="ctop"><span class="kicker">Campaign VI</span>
+            <input type="checkbox" id="c6" name="campaign" value="6"
+            aria-label="Include Crown of the Fallen Sun in the estimate"></span>
+            <span class="ctitle">Crown of the Fallen Sun</span><span class="sub">Sunspire · 141 cards and tiles</span>
+          <span class="blurb">Rescue the Dune Wardens on a road that burns without flame.</span><span class="level">Start at level 13</span></label>
+          <div class="buyline"><span class="money">$48.94</span></div></div>
+        </article></div>
+    <div class="readout" aria-live="polite" aria-atomic="true">
+     <span id="selection-summary">One Starter Set + 1 campaign · 2 boxes</span><strong id="selected-total">$429.95</strong>
+     <p id="note">Estimates use one copy per project and exclude shipping and tax.</p>
+    </div>
+   <div class="share-row"><button id="copy" type="button">Copy link to these picks</button>
+      <span role="status" id="feedback"></span>
+      <input id="manual" type="text" aria-label="Share link" readonly hidden></div>
+    </fieldset>
+  </div>
+  <p class="aside">Campaigns I and III each include Dragon’s Perch. Keep one copy in play if your group has both boxes. <a href="art/collection.jpg" class="zoom">View all six covers</a></p>
+ </div>
+</section>
+<section id="play" class="wrap" aria-labelledby="play-title">
+  <div class="heading"><span class="kicker">At the table &nbsp; / &nbsp; First quest</span>
+   <h2 id="play-title">Defend Stonebrook</h2>
+   <p>The goblins are already inside the village. Rescue at least two villagers, defeat the Goblin Captain and keep the town below five fires.</p></div>
+  <div class="documents rules">
+   <article><span class="kicker">01 &nbsp; / &nbsp; Party</span><h3>Choose your heroes</h3>
+    <p>Try Aldric and Vaelis for your first game. Start each hero at level 1 with full health. Shuffle their 30 action cards and draw five.</p></article>
+   <article><span class="kicker">02 &nbsp; / &nbsp; Hero phase</span><h3>Spend three actions</h3>
+    <p>Choose who goes first each round. Draw two cards, then spend your actions. Escort a villager, put out a fire or fight the raiders.</p></article>
+   <article><span class="kicker">03 &nbsp; / &nbsp; World phase</span><h3>Watch the fire spread</h3>
+    <p>Resolve the enemies and world events. Until you find the Lookout, reinforcements arrive and the fire grows. Clear a path to the Captain.</p></article>
+  </div>
+  <article class="minis night">
+   <a class="cover" href="art/figures.webp" aria-label="Enlarge front views of the miniatures"><img src="art/figures.webp" alt="Sixteen sculpted Ascendance heroes" width="1440" height="2036" loading="lazy"></a>
+   <div><span class="kicker">Miniature gallery</span><h3>Sixteen heroes</h3>
+    <p>Every hero has a personal action deck and 16 levels. As you gain experience, replace your level card to see your current abilities. The boxes include pawns. These custom miniatures are a separate 3D printing option.</p>
+    <div class="downloads"><a class="gallery-button zoom" href="art/figures.webp">Front view</a><a class="zoom" href="art/reverse.webp">Rear view</a></div>
+   </div>
+  </article>
+</section>
+</main>
+<footer class="wrap foot"><span>Ascendance &nbsp; · &nbsp; Tabletop edition</span><a href="#top">Back to top ↑</a></footer>
+<dialog id="preview" aria-label="Enlarged artwork"><form method="dialog"><button aria-label="Close artwork">Close ×</button></form><img alt=""></dialog>
+<script type="application/json" id="prices">{"A":32284,"B":30977,"S":36904,"1":6091,"2":5193,"3":4894,"4":4894,"5":5193,"6":4894}</script>
+<script>
+(function () {
+  'use strict';
+  const prices = JSON.parse(document.getElementById('prices').textContent);
+  const options = Array.from(document.querySelectorAll('[name="campaign"]'));
+  const get = id => document.getElementById(id);
+  const dollar = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  function subtotal(ids) {
+    const unknown = ids.filter(id => prices[id] == null);
+    return unknown.length ? 'Pending' : dollar.format(ids.reduce((sum,id) => sum + prices[id],0) / 100);
+  }
+  function update() {
+    const selected = options.filter(choice => choice.checked).map(choice => choice.value);
+    const n = selected.length;
+    get('feedback').textContent = '';
+    get('manual').hidden = true;
+    get('copy').disabled = !n;
+    const list = ['S', ...selected];
+    const count = n + (n === 1 ? ' campaign' : ' campaigns');
+    const sum = n ? subtotal(list) : 'Choose a campaign';
+    const issues = list.filter(key => prices[key] == null).length;
+    get('mod-title').textContent = n ? 'Starter + ' + count : 'Starter Set';
+    get('complete-total').textContent = subtotal(['A','B']);
+    get('mod-total').textContent = sum;
+    get('preview-total').textContent = sum;
+    get('selected-total').textContent = sum;
+    get('preview-count').textContent = n ? 'One Starter Set and ' + count : 'Choose at least one campaign to play.';
+    get('selection').textContent = n + ' of 6 selected';
+    get('selection-summary').textContent = n ? 'One Starter Set + ' + count + ' · ' + (n+1) + ' boxes' : 'Starter Set alone is incomplete';
+    get('note').textContent = !n ? 'Select a campaign to see a playable combination.' :
+      (issues ? (issues === 1 ? 'One selected price is pending.' : issues + ' selected prices are pending.') :
+        'One copy of each selected project. Shipping and tax excluded.');
+    get('all-price').style.display = n === 6 ? 'none' : '';
+    get('all').disabled = n === 6;
+    get('clear').disabled = !n;
+  }
+  for (const box of options) box.addEventListener('change',update);
+  for (const id of ['all','clear']) get(id).addEventListener('click',function(){
+    for (const box of options) box.checked = id === 'all';
+    update();
+  });
+const picks = new URLSearchParams(location.search).get('picks');
+  if (/^[1-6]{1,6}$/.test(picks || '')) {
+    for (const o of options) o.checked = picks.includes(o.value);
+  }
+  get('copy').addEventListener('click', async () => {
+    const selection = options.filter(o => o.checked).map(o => o.value).join('');
+    if (!selection) return;
+    const target = new URL(location.pathname,location.href);
+    target.searchParams.set('picks',selection);
+    target.hash='starter';
+    try {
+      await navigator.clipboard.writeText(target.href);
+      get('feedback').textContent='Link copied with your campaign picks.';
+    } catch {
+      const field = get('manual');
+      field.value=target.href;
+      field.hidden=false;
+      field.focus();
+      field.select();
+      get('feedback').textContent='Copy the selected link to share your picks.';
+    }
+  });
+  const preview=get('preview');
+  for (const link of document.querySelectorAll('a.cover,a.zoom')) {
+    link.addEventListener('click',event=>{
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !preview.showModal) return;
+      event.preventDefault();
+      const photo=preview.querySelector('img');
+      photo.src=link.href;
+      photo.alt=link.querySelector('img')?.alt || link.textContent;
+      preview.showModal();
+    });
+  }
+  preview.addEventListener('click',event=>{ if (event.target===preview) preview.close(); });
+
+  window.addEventListener('pageshow',update);
+  update();
+})();
+</script>
+</body>
+</html>
