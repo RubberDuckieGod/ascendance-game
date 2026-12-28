@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Paint sixteen Ascendance miniatures one colour at a time, inspect different angles and explore suggested Warpaints Fanatic colours."><title>Hero paint studio · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css"><script defer src="paint/heroes.js"></script><script defer src="paint.js"></script></head><body class="paint"><header class="top"><nav class="frame"><a class="brand" href="index.html">
+      <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
+       <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
+       <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
+       <path fill="#fff1c5" d="M0-24 3-3 24 0 3 3 0 24-3 3-24 0-3-3Z"/>
+       <path fill="#7bd0b0" stroke="#19282b" stroke-width="2" d="M0-5 5 0 0 5-5 0Z"/>
+      </svg>ASCENDANCE</a><div class="links"><a href="index.html#heroes">Game guide</a><a aria-current="page" href="paint.html">Paint studio</a><a  href="order.html">Order minis</a></div></nav></header><noscript>Enable JavaScript to select and preview the heroes.</noscript>
+<main class="frame studio">
+ <div class="heroHead"><div><div class="eyebrow" id="identity">Paint studio</div><h1 id="name" aria-live="polite"></h1></div><div class="switch"><button id="prev" aria-label="Previous hero">←</button><select id="chooseHero" aria-label="Select a hero"></select><button id="next" aria-label="Next hero">→</button></div></div>
+ <div class="bench">
+  <nav id="roster" aria-label="Hero selection"></nav>
+  <section class="viewer" aria-label="Miniature preview">
+   <div id="stage"><canvas id="model" width="720" height="920" role="img"></canvas>
+    <span id="status" role="status">Loading miniature…</span>
+    <button id="expand" title="Enlarge preview" aria-label="Enlarge preview">⛶</button>
+   </div>
+   <div id="angles" role="group" aria-label="Camera angle"></div>
+   <div class="spread under"><span>32 mm scale &nbsp; · &nbsp; 25 mm base</span><button class="plain" id="saveLink">Copy preview link</button></div>
+   <input hidden id="copyLink" readonly aria-label="Preview link">
+  </section>
+  <section id="paints" aria-label="Paint palette">
+   <div class="spread"><span class="eyebrow">Paint palette</span><span id="n" role="status"></span></div>
+   <h2 id="scheme"></h2>
+   <div class="controls"><button id="fill">Paint all</button><button id="clear">Clear</button><span>Tap a colour to toggle it.</span></div>
+   <div id="palette"></div>
+   <details><summary>Brushwork &amp; paint matching</summary><p id="tip"></p><p>The Army Painter Warpaints Fanatic names are approximate matches. Screen colours and hand-painted finishes vary. The base fills when all six colours are on.</p></details>
+   <a id="orderHero" class="primary" href="order.html">Order this hero <span>→</span></a>
+   <p class="priceHint">$5 unpainted &nbsp; · &nbsp; $10 painted &nbsp; · &nbsp; $7 shipping per order</p>
+  </section>
+ </div>
+ <dialog id="zoom"><button id="closeZoom">Close ×</button><canvas id="large" aria-label="Enlarged miniature"></canvas></dialog>
+</main><footer class="frame">Digital paint preview &nbsp; / &nbsp; Ascendance &nbsp; · &nbsp; The Two Copper Goblins</footer></body></html>

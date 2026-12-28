@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Build an Ascendance miniature request for The Two Copper Goblins. Choose unpainted or hand-painted resin heroes and review shipping before emailing."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css"><script defer src="paint/heroes.js"></script><script defer src="order.js"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
+      <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
+       <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
+       <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
+       <path fill="#fff1c5" d="M0-24 3-3 24 0 3 3 0 24-3 3-24 0-3-3Z"/>
+       <path fill="#7bd0b0" stroke="#19282b" stroke-width="2" d="M0-5 5 0 0 5-5 0Z"/>
+      </svg>ASCENDANCE</a><div class="links"><a href="index.html#heroes">Game guide</a><a  href="paint.html">Paint studio</a><a aria-current="page" href="order.html">Order minis</a></div></nav></header><noscript>Enable JavaScript to select and preview the heroes.</noscript>
+<main class="frame shop">
+<section class="intro">
+ <div class="eyebrow">The Two Copper Goblins &nbsp; / &nbsp; Resin miniatures</div>
+ <h1>Order your heroes</h1>
+ <p>Pick a single hero, build a party or choose all sixteen. Each resin miniature is 32 mm scale on a 25 mm base.</p>
+ <p class="priceLine"><strong>$5</strong> unpainted <i></i> <strong>$10</strong> hand-painted <i></i> <strong>$7</strong> shipping per order</p>
+</section>
+<div class="ordergrid">
+ <section aria-label="Choose your miniatures" id="choose">
+  <div class="bulk"><div><h2>Full set</h2><p>Replaces your selection with one of each hero.</p></div><div class="sets"><button id="allBare">16 unpainted <b>$80</b></button><button id="allPainted">16 painted <b>$160</b></button></div></div>
+  <div class="item itemhead"><div>Hero <a id="jump" href="#summary">Your request ↓</a></div><span>Unpainted</span><span>Painted</span></div>
+  <div id="items"></div>
+  <p class="muted">Select a portrait to preview the colours. Each figure is painted by hand, so the final colours and details may vary.</p>
+ </section>
+ <aside id="summary" aria-label="Order summary">
+  <div class="spread"><span class="eyebrow">Your request</span><button id="reset" class="plain">Clear all</button></div>
+  <h2 id="count">0 miniatures</h2>
+  <p id="zero">Use + to add a figure or choose a full set.</p>
+  <ul id="receipt" aria-label="Selected figures"></ul>
+  <dl>
+   <div><dt>Unpainted</dt><dd id="bareTotal"></dd></div>
+   <div><dt>Painted</dt><dd id="colourTotal"></dd></div>
+   <div><dt>Subtotal</dt><dd id="sub"></dd></div>
+   <div><dt>Shipping</dt><dd id="post"></dd></div>
+   <div class="sum" aria-live="polite"><dt>Total <small>USD</small></dt><dd id="total"></dd></div>
+  </dl>
+  <a class="primary" id="send" aria-disabled="true">Open order email <span>↗</span></a>
+  <div class="spread"><button id="review" class="plain">Review email</button><button id="copy" class="plain">Copy request</button></div>
+  <p role="status" id="feedback"></p>
+  <div class="how"><strong>How to order</strong><p>Review the draft and send it to <b id="address"></b>. The Two Copper Goblins will reply to confirm your order and arrange delivery and payment.</p><p>No payment is taken here. Leave card details out of your email.</p></div>
+ </aside>
+</div>
+<dialog id="letter"><div class="spread"><h2>Review your request</h2><button id="back" class="plain">Close ×</button></div><textarea id="draft" readonly aria-label="Your email request"></textarea></dialog>
+</main><footer class="frame">Ascendance &nbsp; · &nbsp; Miniatures sold separately from the boxed game.</footer></body></html>
