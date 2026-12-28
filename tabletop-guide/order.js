@@ -3,16 +3,34 @@
 const heroes=window.HEROES;
 const cost=[5,10],shipping=7,recipient='2coppergoblins@gmail.com';
 const money=amount=>'$'+amount.toFixed(2);
-const subtotal=cart=>cart.reduce((sum,[bare,painted])=>sum+bare*cost[0]+painted*cost[1],0);
+const bundles=[50,100],finishes=['unpainted','painted'];
+function quote(cart){
+  const deals=cost.map((single,k)=>{
+    const quantities=cart.map(pair=>pair[k]);
+    // One of every distinct hero in this finish makes a set.
+    const sets=quantities.length===heroes.length?Math.min(...quantities):0;
+    const units=quantities.reduce((sum,n)=>sum+n,0);
+    const savings=sets*(heroes.length*single-bundles[k]);
+    return {sets,units,savings,amount:units*single-savings};
+  });
+  return {deals,amount:deals[0].amount+deals[1].amount};
+}
+const subtotal=cart=>quote(cart).amount;
 const count=cart=>cart.reduce((n,pair)=>n+pair[0]+pair[1],0);
 function summary(cart){
-  const amount=subtotal(cart),post=amount?shipping:0;
+  const {amount,deals}=quote(cart),post=amount?shipping:0;
   const lines=['Hello The Two Copper Goblins,','','Please confirm this Ascendance miniature request.',''];
   for (let i=0;i<heroes.length;i++){
     const [u,p]=cart[i];
     if(u+p)lines.push(heroes[i].id+' '+heroes[i].name+' — '+[u?u+' unpainted':'',p?p+' painted':''].filter(Boolean).join(', '));
   }
-  lines.push('','Miniatures: '+count(cart),'Subtotal: '+money(amount),'Shipping: '+money(post),'Total (USD): '+money(amount+post),'','Please reply to confirm availability, delivery details and how to pay. Thank you.');
+  lines.push('','Miniatures: '+count(cart));
+  deals.forEach(({sets,units},k)=>{
+    if(sets)lines.push('Full '+finishes[k]+' sets: '+sets+' × '+money(bundles[k])+' = '+money(bundles[k]*sets));
+    const singles=units-heroes.length*sets;
+    if(singles)lines.push('Individual '+finishes[k]+': '+singles+' × '+money(cost[k])+' = '+money(cost[k]*singles));
+  });
+  lines.push('Subtotal: '+money(amount),'Shipping: '+money(post),'Total (USD): '+money(amount+post),'','Please reply to confirm availability, delivery details and how to pay. Thank you.');
   return lines.join('\r\n');
 }
 const mailto=cart=>'mailto:'+recipient+'?subject='+encodeURIComponent('Ascendance miniature request ‒ '+count(cart)+' figures')+'&body='+encodeURIComponent(summary(cart));
@@ -52,11 +70,30 @@ heroes.forEach((h,i)=>{
   const parts=[qty(i,0),qty(i,1)];cells.push({line,parts});
   line.append(who,...parts.map(p=>p.group));$('items').append(line);
 });
+function showDeals(deals){
+  const offers=$('offers');
+  offers.replaceChildren();
+  deals.forEach(({sets,savings},k)=>{
+    const key=k?'painted':'bare';
+    $(key+'Deal').hidden=!sets;
+    $(key+'Label').textContent=sets+' '+finishes[k]+' set'+(sets===1?'':'s')+' discount';
+    $(key+'Discount').textContent='−'+money(savings);
+    // Offer missing figures when completing the set costs no more.
+    const missing=cart.filter(row=>row[k]===sets).length;
+    const saving=(heroes.length-missing)*cost[k]-bundles[k];
+    if(saving<0||sets>=99)return;
+    const offer=dom('button','offer','Add '+missing+' missing '+finishes[k]+' hero'+(missing===1?'':'es')+(saving?' and save $'+saving:' at no extra cost')+' →');
+    offer.onclick=()=>{
+      for(const row of cart)if(row[k]===sets)row[k]++;
+      refresh();
+    };
+    offers.append(offer);
+  });
+}
 function refresh(){
-  const base=subtotal(cart),n=count(cart),freight=base?shipping:0;
-  let bare=0,painted=0;receipt.replaceChildren();
+  const {amount:base,deals}=quote(cart),n=count(cart),freight=base?shipping:0;
+  receipt.replaceChildren();
   cart.forEach(([u,p],i)=>{
-    bare+=u;painted+=p;
     const cell=cells[i];cell.line.classList.toggle('chosen',u+p>0);
     cell.parts.forEach(({value,less,more},k)=>{
       value.textContent=cart[i][k];less.disabled=cart[i][k]===0;more.disabled=cart[i][k]>=99;
@@ -68,7 +105,8 @@ function refresh(){
   });
   $('zero').hidden=n!==0;
   $('count').textContent=n+' miniature'+(n===1?'':'s');
-  $('bareTotal').textContent=bare+' × $5';$('colourTotal').textContent=painted+' × $10';
+  $('bareTotal').textContent=deals[0].units+' × $5';$('colourTotal').textContent=deals[1].units+' × $10';
+  showDeals(deals);
   $('sub').textContent=money(base);$('post').textContent=money(freight);$('total').textContent=money(base+freight);
   $('jump').textContent=n?'Review '+n+' · '+money(base+freight)+' ↓':'Your request ↓';
   $('reset').disabled=!n;$('copy').disabled=!n;$('review').disabled=!n;

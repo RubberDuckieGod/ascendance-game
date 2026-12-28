@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Build an Ascendance miniature request for The Two Copper Goblins. Choose unpainted or hand-painted resin heroes and review shipping before emailing."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css"><script defer src="paint/heroes.js"></script><script defer src="order.js"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Build an Ascendance miniature request for The Two Copper Goblins. Choose unpainted or hand-painted resin heroes and review shipping before emailing."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=sets1"><script defer src="paint/heroes.js"></script><script defer src="order.js?v=sets1"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
       <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
        <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
        <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
@@ -15,7 +15,14 @@
 </section>
 <div class="ordergrid">
  <section aria-label="Choose your miniatures" id="choose">
-  <div class="bulk"><div><h2>Full set</h2><p>Replaces your selection with one of each hero.</p></div><div class="sets"><button id="allBare">16 unpainted <b>$80</b></button><button id="allPainted">16 painted <b>$160</b></button></div></div>
+  <div class="bulk">
+   <div><h2>All 16 heroes</h2><p>Choose a bundle to replace your selection with one of each hero.</p></div>
+   <div class="sets">
+    <button id="allBare"><span>16 unpainted</span><b>$50</b><small>Save $30</small></button>
+    <button id="allPainted"><span>16 painted</span><b>$100</b><small>Save $60</small></button>
+   </div>
+   <p>Bundle prices also apply automatically when you select all 16 heroes in the same finish. Extra figures are priced individually.</p>
+  </div>
   <div class="item itemhead"><div>Hero <a id="jump" href="#summary">Your request ↓</a></div><span>Unpainted</span><span>Painted</span></div>
   <div id="items"></div>
   <p class="muted">Select a portrait to preview the colours. Each figure is painted by hand, so the final colours and details may vary.</p>
@@ -28,10 +35,13 @@
   <dl>
    <div><dt>Unpainted</dt><dd id="bareTotal"></dd></div>
    <div><dt>Painted</dt><dd id="colourTotal"></dd></div>
+   <div class="deal" id="bareDeal" hidden><dt id="bareLabel">Unpainted set discount</dt><dd id="bareDiscount"></dd></div>
+   <div class="deal" id="paintedDeal" hidden><dt id="paintedLabel">Painted set discount</dt><dd id="paintedDiscount"></dd></div>
    <div><dt>Subtotal</dt><dd id="sub"></dd></div>
    <div><dt>Shipping</dt><dd id="post"></dd></div>
    <div class="sum" aria-live="polite"><dt>Total <small>USD</small></dt><dd id="total"></dd></div>
   </dl>
+  <div id="offers"></div>
   <a class="primary" id="send" aria-disabled="true">Open order email <span>↗</span></a>
   <div class="spread"><button id="review" class="plain">Review email</button><button id="copy" class="plain">Copy request</button></div>
   <p role="status" id="feedback"></p>
