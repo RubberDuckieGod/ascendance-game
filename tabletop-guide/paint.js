@@ -20,9 +20,15 @@ function draw(){
  canvas.setAttribute('aria-label',descr);
  if(!bitmap)return;
  ctx.clearRect(0,0,v.w,v.h);
- for(let t=0;t<8;t++){
-   if(t===0||(t===7?mask===63:mask&(1<<(t-1))))ctx.drawImage(bitmap,0,v.h*t,v.w,v.h,0,0,v.w,v.h);
+ // Adjacent materials cover disjoint fractions of each supersampled pixel.
+ // Add their coverage before putting the resin behind the paint.
+ ctx.globalCompositeOperation='lighter';
+ for(let t=1;t<8;t++){
+   if(t===7?mask===63:mask&(1<<(t-1)))ctx.drawImage(bitmap,0,v.h*t,v.w,v.h,0,0,v.w,v.h);
  }
+ ctx.globalCompositeOperation='destination-over';
+ ctx.drawImage(bitmap,0,0,v.w,v.h,0,0,v.w,v.h);
+ ctx.globalCompositeOperation='source-over';
 }
 function camera(i){
  const hero=heroes[current];
@@ -39,7 +45,7 @@ function camera(i){
    bitmap=img;$('status').hidden=true;$('expand').disabled=false;draw();
  };
  img.onerror=()=>{if(request===loadID)$('status').textContent='Preview unavailable. Select a view to retry.'};
- img.src=v.src;
+ img.src=v.src+'?v=studio8';
 }
 function colour(mask,idx){
  masks[current]=mask;
