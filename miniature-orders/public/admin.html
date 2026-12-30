@@ -35,6 +35,24 @@
       <button class="primary" id="signIn">Sign in</button>
     </form>
 
+    <section id="sender" aria-labelledby="senderTitle" hidden>
+      <div class="spread">
+        <div>
+          <h2 id="senderTitle">Customer emails</h2>
+          <p id="senderInfo" class="muted"></p>
+        </div>
+        <button id="gmail" hidden disabled>Connect Gmail</button>
+      </div>
+      <details id="gmailSetup" hidden>
+        <summary>Set up Gmail for order updates</summary>
+        <ol>
+          <li>In Google Cloud, enable the Gmail API and create an OAuth client of type <strong>Web application</strong>.</li>
+          <li>Add this exact authorized redirect URI to the client. <code id="callback"></code></li>
+          <li>In the Render order service’s Environment tab, save the client ID as <code>GMAIL_CLIENT_ID</code> and the secret as <code>GMAIL_CLIENT_SECRET</code>. Keep the secret private.</li>
+          <li>Once the service redeploys, refresh this page and choose <strong>Connect Gmail</strong>. Sign in as twocoppergoblins@gmail.com.</li>
+        </ol>
+      </details>
+    </section>
     <div id="desk" hidden>
       <section id="queue" aria-label="Paid orders">
         <div class="filter">

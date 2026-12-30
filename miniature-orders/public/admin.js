@@ -43,11 +43,52 @@ async function request(url, body) {
     ...(body && {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   });
   if (!res.ok) throw res.status;
-  if (url.startsWith('/api/orders')) return res.json();
+  if (url.startsWith('/api/orders') || url === '/api/gmail/start') return res.json();
 }
+
+let mayConnect = false;
+let gmailReturn = new URLSearchParams(location.search).get('gmail');
+function renderSender({gmail,owner}) {
+  const connected = gmail === 'connected';
+  mayConnect = owner === true && (connected || gmail === 'available');
+  $('sender').hidden = false;
+  $('gmail').hidden = owner !== true;
+  $('gmail').textContent = connected ? 'Reconnect Gmail' : 'Connect Gmail';
+  $('gmailSetup').hidden = owner !== true || gmail !== 'unconfigured';
+  $('gmailSetup').open = !$('gmailSetup').hidden;
+  $('callback').textContent = location.origin + '/oauth/google';
+  $('senderInfo').textContent = connected ? 'Connected to twocoppergoblins@gmail.com' :
+    'Gmail is disconnected. ' + (owner ? 'Connect twocoppergoblins@gmail.com to send order updates.' :
+    'Ask the shop owner to connect twocoppergoblins@gmail.com.');
+  if (gmailReturn) {
+    if (gmailReturn === 'connected' && connected) report('Gmail connected. You can email customers from their orders.');
+    else if (gmailReturn === 'error' || gmailReturn === 'connected')
+      report('Gmail could not be connected. Check the Google account and try again.',true);
+    gmailReturn = null;
+    history.replaceState(null,'','/admin');
+  }
+}
+
+$('gmail').onclick = async () => {
+  if (busy || !mayConnect || !canLeave()) return;
+  lock(true);
+  report('Opening Google sign-in…');
+  try {
+    const {url} = await request('/api/gmail/start',{});
+    const target = new URL(url);
+    if (target.origin !== 'https://accounts.google.com' || target.username || target.password)
+      throw new Error('Unexpected Google sign-in address');
+    location.assign(target.href);
+  } catch (code) {
+    lock(false);
+    if (code === 401) signedOut('Sign in again to connect Gmail.');
+    else report('Could not open Google sign-in. Check the shop’s Gmail settings and try again.',true);
+  }
+};
 
 function lock(value) {
   busy = value;
+  $('gmail').disabled = value || !mayConnect;
   for (const id of ['refresh','logout','signIn','more','fields','back']) $(id).disabled = value;
 }
 
@@ -64,7 +105,9 @@ function clearDetail() {
 
 function signedOut(message = '', error = false) {
   orders.clear();
-  $('testMode').hidden = true;
+  $('testMode').hidden = $('sender').hidden = $('gmail').hidden = true;
+  $('senderInfo').textContent = '';
+  mayConnect = false;
   clearDetail();
   $('list').replaceChildren();
   $('query').value = $('filter').value = $('password').value = '';
@@ -158,6 +201,7 @@ async function load(older = false) {
     $('login').hidden = true;
     $('desk').hidden = $('logout').hidden = $('refresh').hidden = false;
     report();
+    renderSender(result);
     renderList();
   } catch (code) {
     if (code === 401) signedOut($('desk').hidden ? '' : 'Sign in again to continue.');

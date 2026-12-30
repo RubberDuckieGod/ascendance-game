@@ -110,3 +110,13 @@ footer{line-height:1.8}
   .actions{gap:7px}
   .actions button{padding-inline:10px;font-size:.87rem}
 }
+
+#sender{border-block:1px solid var(--line);padding:16px 0;margin-bottom:24px}
+#sender h2{font-size:1.42rem;margin-bottom:4px}
+#sender summary{cursor:pointer;color:var(--gold);font-weight:600}
+#gmailSetup{margin-top:12px;font-size:.91rem}
+#gmailSetup ol{padding-left:22px;margin-bottom:0}
+#gmailSetup li+li{margin-top:8px}
+#gmailSetup code{color:var(--mint);user-select:all}
+#callback{display:block;margin-top:4px}
+#gmail:enabled{color:var(--gold)}

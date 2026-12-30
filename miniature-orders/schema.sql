@@ -25,4 +25,8 @@ CREATE TABLE IF NOT EXISTS miniature_orders (
   CHECK ((status='Pending') = (payment_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS miniature_fulfillment ON miniature_orders(mode,created DESC,number DESC) WHERE payment_id IS NOT NULL;
-
+CREATE TABLE IF NOT EXISTS shop_sender (
+  mailbox text PRIMARY KEY,
+  credential text NOT NULL,
+  updated timestamptz NOT NULL DEFAULT now()
+);

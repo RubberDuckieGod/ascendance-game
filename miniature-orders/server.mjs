@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import pg from 'pg'
 import { quote } from './catalogue.mjs'
 import { providers } from './providers.mjs'
+import { sender } from './sender.mjs'
 import { mailer, shopEmail } from './mail.mjs'
 
 const guide = 'https://ascendance-box-guide.onrender.com'
@@ -38,7 +39,12 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
   const enabled = env.PAYMENTS_MODE===mode
   const passwords = [env.ADMIN_PASSWORD,env.WORKSHOP_PASSWORD].filter(p=>p && p.length>=16)
   const ready = Boolean(db && passwords.length && env.SHOP_SECRET?.length>=32)
-  const emailEnabled = Boolean(sendMail && mode==='live')
+  const gmail=sender({db,env,origin})
+  async function emailStatus(){
+    const g=await gmail.current()
+    const send=mode==='live' ? (g.send || sendMail) : null
+    return {gmail:g.gmail,send,emailEnabled:Boolean(send)}
+  }
   const available = p => Boolean(ready && enabled && ['stripe','paypal'].includes(p) && pay.available[p]===true)
   const sign = v => createHmac('sha256',env.SHOP_SECRET).update(v).digest('base64url')
   const token = id => id+'.'+sign('track:'+mode+':'+id)
@@ -55,7 +61,8 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
     return ++item.n>limit
   }
   async function notify(o,workshop=false) {
-    if(!emailEnabled) return false
+    const {send}=await emailStatus()
+    if(!send) return false
     const {number,status,note,tracking,amount,items,updated}=receipt(o)
     const title=workshop ? 'New miniature order '+number : 'Your miniature order '+number+' - '+status
     const content = [
@@ -66,7 +73,7 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       workshop ? 'View this paid order in the shop dashboard' : 'Follow your order with this private link',
       workshop ? origin+'/admin' : url(o)
     ].filter(x=>x!=='').join('\n')
-    const sent=await sendMail({to:workshop?shopEmail:o.email,title,content,
+    const sent=await send({to:workshop?shopEmail:o.email,title,content,
       key:o.id+'-'+(workshop?'shop':updated)}).catch(()=>false)
     if(sent) {
       const field=workshop?'shop_notified':'notified'
@@ -83,7 +90,7 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
     // A signed webhook and the buyer's return can race. Only the winner notifies.
     const changed=await one("UPDATE miniature_orders SET payment_id=$1, name=$2, address=$3, email=$4, status='Paid', checkout_url=NULL, updated=now() WHERE id=$5 AND payment_id IS NULL RETURNING *",
       [paymentId,name,address,email,o.id])
-    if(changed && emailEnabled) await Promise.allSettled([notify(changed),notify(changed,true)])
+    if(changed && mode==='live') await Promise.allSettled([notify(changed),notify(changed,true)])
     return byId(o.id)
   }
   async function checkout(body,res) {
@@ -155,8 +162,16 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
         req.headers['content-type']?.split(';')[0].trim()!=='application/json')) return reply(res,403)
     if(!hook && limited(peer,160)) return reply(res,429)
     const sid=req.headers.cookie?.match(/(?:^|;\s*)__Host-shop=([a-f0-9]{64})(?:;|$)/)?.[1]
-    const cookie=(val,age)=>res.setHeader('Set-Cookie','__Host-shop='+val+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age)
-    if(p.startsWith('/api/orders') && !(sessions.get(sid)>Date.now())) return reply(res,401)
+    const cookie=(val,age)=>res.setHeader('Set-Cookie','__Host-shop='+val+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age)
+    const auth=sessions.get(sid)
+    const logged=auth?.until>Date.now()
+    const owner=Boolean(logged && auth.owner)
+    if(req.method==='GET' && p==='/oauth/google'){
+      const ok=owner && await gmail.finish(sid,searchParams).catch(()=>false)
+      res.writeHead(303,{Location:'/admin?gmail='+(ok?'connected':'error')})
+      return res.end()
+    }
+    if(p.startsWith('/api/orders') && !logged) return reply(res,401)
     let b={}
     if(post) {
       let size=0
@@ -184,12 +199,17 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       if(limited('login:'+peer,8) || limited('login-total',60)) return reply(res,429)
       const supplied=sign('login:'+String(b.password))
       if(typeof b.password!=='string' || !passwords.some(v=>same(sign('login:'+v),supplied))) return reply(res,401)
-      for(const [key,expires] of sessions) if(expires<Date.now()) sessions.delete(key)
+      for(const [key,expires] of sessions) if(expires.until<Date.now()) sessions.delete(key)
       const id=randomBytes(32).toString('hex')
       sessions.delete(sid)
-      sessions.set(id,Date.now()+8*3600000)
+      sessions.set(id,{until:Date.now()+8*3600000,owner:same(b.password,env.ADMIN_PASSWORD)})
       cookie(id,28800)
       return reply(res,200)
+    }
+    if(post && p==='/api/gmail/start'){
+      if(!owner)return reply(res,403)
+      const location=gmail.start(sid)
+      return location ? reply(res,200,{url:location}) : reply(res,503)
     }
     if(post && p==='/api/logout'){sessions.delete(sid);cookie('',0);return reply(res,200)}
     if(post && p==='/api/checkout'){
@@ -206,10 +226,11 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       return o.payment_id ? reply(res,200,{order:receipt(o),mode}) : reply(res,202,{pending:true})
     }
     if(!post && p==='/api/orders'){
+      const {emailEnabled,gmail:status}=await emailStatus()
       const before=searchParams.get('before')||'9999-12-31T00:00:00.000Z'
       if(!Number.isFinite(Date.parse(before)))return reply(res,400)
       const {rows}=await db.query('SELECT * FROM miniature_orders WHERE payment_id IS NOT NULL AND mode=$1 AND created<$2 ORDER BY created DESC,number DESC LIMIT 51',[mode,before])
-      return reply(res,200,{orders:rows.slice(0,50).map(staff),emailEnabled,mode,next:rows.length>50?timestamp(rows[49].created):null})
+      return reply(res,200,{orders:rows.slice(0,50).map(staff),emailEnabled,mode,owner,gmail:status,next:rows.length>50?timestamp(rows[49].created):null})
     }
     if(post && p.startsWith('/api/orders/') && uuid.test(p.slice(12))) return update(p.slice(12),b,res)
     return reply(res,404)
@@ -231,4 +252,3 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   }
   createShop({db}).listen(Number(env.PORT||10000),'0.0.0.0',()=>console.log('Order desk ready'))
 }
-
