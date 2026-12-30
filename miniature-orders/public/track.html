@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081b22">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Track your order · The Two Copper Goblins</title>
+  <link rel="stylesheet" href="/desk.css">
+  <script defer src="/track.js"></script>
+</head>
+<body class="track">
+  <header>
+    <nav class="frame">
+      <a class="brand" href="https://ascendance-box-guide.onrender.com/"><span aria-hidden="true">✦</span>ASCENDANCE</a>
+      <a href="https://ascendance-box-guide.onrender.com/order.html">Miniature shop</a>
+      
+    </nav>
+  </header>
+  <noscript>Enable JavaScript to view your order.</noscript>
+  <main class="frame">
+    <div class="heading">
+      <p class="label">The Two Copper Goblins &nbsp; / &nbsp; Miniatures</p>
+      <h1 id="heading">Track your order</h1>
+    </div>
+    <p id="testMode" class="label" hidden>Test mode · No real payment or shipment</p>
+    <p id="notice" role="status">Checking your order…</p>
+    <article class="panel" id="details" hidden>
+      <div class="spread">
+        <h2 id="stage"></h2>
+        <span id="updated" class="muted"></span>
+      </div>
+      <p id="summary"></p>
+      <div class="message" id="message" hidden>
+        <h3>From the workshop</h3>
+        <p id="note" class="lines"></p>
+      </div>
+      <div class="message" id="shipping" hidden>
+        <h3>Tracking number</h3>
+        <strong id="tracking"></strong>
+      </div>
+      <h3 class="subhead">Order details</h3>
+      <p id="placed" class="muted"></p>
+      <ul id="items" class="receipt" aria-label="Order items"></ul>
+      <p class="total spread">Paid in USD <strong id="amount"></strong></p>
+    </article>
+    <div class="spread actions">
+      <button id="refresh" hidden>Check again</button>
+      <button id="copy" hidden>Copy private link</button>
+    </div>
+    <p id="bookmark" hidden>Bookmark this page to see updates. Keep the link private. Anyone with it can view these details.</p>
+    <p class="actions"><a id="again" class="contact" href="https://ascendance-box-guide.onrender.com/order.html?new=1" hidden>Start a new order →</a></p>
+    <footer>Questions about your order? <a class="contact" href="mailto:twocoppergoblins@gmail.com">twocoppergoblins@gmail.com</a></footer>
+  </main>
+</body>
+</html>
+
+
