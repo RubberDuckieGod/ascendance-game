@@ -22,7 +22,9 @@ window.Shop={subtotal};
 const $=id=>document.getElementById(id);
 const shop='https://ascendance-orders.onrender.com';
 const providers=['stripe','paypal'];
-let mode='off',busy=false;
+const taxPause='Online ordering is paused while we finish sales tax setup. You can still compare prices.';
+const standardNote=$('checkoutNote').textContent;
+let mode='off',busy=false,stripeTax=false;
 const params=new URLSearchParams(location.search);
 const preview=params.get('preview')==='test';
 const shopPage=preview?'order.html?preview=test':'order.html';
@@ -93,6 +95,14 @@ function showDeals(deals){
     offers.append(offer);
   });
 }
+function showEstimate(){
+  const n=count(cart);
+  $('taxRow').hidden=!stripeTax||!n;
+  $('totalLabel').textContent=stripeTax&&n?'Before tax':'Total';
+  $('jump').textContent=n?'Review '+n+(stripeTax?'':' · '+$('total').textContent)+' ↓':'Your order ↓';
+  $('checkoutNote').textContent=stripeTax?
+    'Stripe calculates any sales tax from your US shipping address. Review the final total before you pay.':standardNote;
+}
 function refresh(){
   const {amount:base,deals}=quote(cart),n=count(cart),freight=base?shipping:0;
   receipt.replaceChildren();
@@ -111,7 +121,7 @@ function refresh(){
   $('bareTotal').textContent=deals[0].units+' × $5';$('colourTotal').textContent=deals[1].units+' × $10';
   showDeals(deals);
   $('sub').textContent=money(base);$('post').textContent=money(freight);$('total').textContent=money(base+freight);
-  $('jump').textContent=n?'Review '+n+' · '+money(base+freight)+' ↓':'Your order ↓';
+  showEstimate();
   $('reset').disabled=!n;
   for(const key of providers)$(key).disabled=!n||busy||$(key).hidden;
   $('cancelled').hidden=true;
@@ -135,6 +145,8 @@ async function request(path,options={}){
 }
 function closeCheckout(message){
   mode='off';
+  stripeTax=false;
+  showEstimate();
   $('checkout').hidden=true;
   $('testMode').hidden=true;
   for(const p of providers)$(p).hidden=$(p).disabled=true;
@@ -142,6 +154,9 @@ function closeCheckout(message){
   $('shopNotice').textContent=message||'';
   status.textContent=message?'Checkout is unavailable. You can still review your total.':'Checking payment options…';
   $('retry').hidden=!message;
+}
+function available(config,provider){
+  return config.taxPending!==true&&config[provider]===true&&(provider==='stripe'||config.stripeTax!==true);
 }
 async function loadOptions(){
   closeCheckout();
@@ -152,17 +167,20 @@ async function loadOptions(){
   try{
     const config=await request('/config');
     // The preview must never switch to real payments when sales open.
-    if(config.mode!==(preview?'test':'live')||!providers.some(p=>config[p]===true)){
+    if(config.taxPending===true&&!preview)return closeCheckout(taxPause);
+    if(config.mode!==(preview?'test':'live')||!providers.some(p=>available(config,p))){
       closeCheckout(preview?'Test checkout is off. Open the regular shop to check live availability.':
         'Ordering is currently closed. You can still choose heroes and compare prices.');
       return;
     }
     mode=config.mode;
+    stripeTax=config.stripeTax===true;
+    showEstimate();
     status.textContent='';
     $('shopNotice').hidden=true;
     $('testMode').hidden=mode!=='test';
     providers.forEach(p=>{
-      $(p).hidden=config[p]!==true;
+      $(p).hidden=!available(config,p);
       $(p).disabled=$(p).hidden||!count(cart);
     });
     $('checkout').hidden=false;
@@ -171,7 +189,7 @@ async function loadOptions(){
   }
 }
 // Keep the same attempt across a timeout or reload. Each finish, hero,
-// quantity, provider and payment mode contributes to the cart identity.
+// quantity, provider, tax setting and payment mode contributes to the cart identity.
 function requestId(key){
   let id=attempts.get(key);
   try{id=sessionStorage.getItem(key)||id}catch{}
@@ -193,11 +211,16 @@ async function checkout(provider){
   setBusy(true);
   $('cancelled').hidden=true;
   status.textContent='Opening '+(provider==='stripe'?'Stripe':'PayPal')+'…';
-  const key=attemptPrefix+mode+':'+provider+':'+JSON.stringify(cart);
+  const key=attemptPrefix+mode+':'+provider+':'+(stripeTax?'tax:':'')+JSON.stringify(cart);
   try{
     // A tab can remain open across a change from sandbox to live or back.
     const config=await request('/config');
-    if(config.mode!==mode||config[provider]!==true)throw new Error('Payment settings changed');
+    if(config.taxPending===true&&!preview){
+      setBusy(false);
+      return closeCheckout(taxPause);
+    }
+    if(config.mode!==mode||!available(config,provider)||(config.stripeTax===true)!==stripeTax)
+      throw new Error('Payment settings changed');
     const {url}=await request('/checkout',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({cart,provider,requestId:requestId(key)})

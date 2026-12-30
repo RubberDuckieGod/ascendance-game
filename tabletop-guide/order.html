@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Order Ascendance resin miniatures from The Two Copper Goblins. Choose individual unpainted or hand-painted heroes or a full set of sixteen."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=sets1"><link rel="stylesheet" href="order.css?v=shop3"><script defer src="paint/heroes.js"></script><script defer src="order.js?v=shop3"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Order Ascendance resin miniatures from The Two Copper Goblins. Choose individual unpainted or hand-painted heroes or a full set of sixteen."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=sets1"><link rel="stylesheet" href="order.css?v=shop3"><script defer src="paint/heroes.js"></script><script defer src="order.js?v=tax1"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
       <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
        <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
        <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
@@ -44,7 +44,8 @@
    <div class="deal" id="paintedDeal" hidden><dt id="paintedLabel">Painted set discount</dt><dd id="paintedDiscount"></dd></div>
    <div><dt>Subtotal</dt><dd id="sub"></dd></div>
    <div><dt>Shipping</dt><dd id="post"></dd></div>
-   <div class="sum" aria-live="polite"><dt>Total <small>USD</small></dt><dd id="total"></dd></div>
+   <div id="taxRow" hidden><dt>Sales tax</dt><dd>At checkout</dd></div>
+   <div class="sum" aria-live="polite"><dt><span id="totalLabel">Total</span> <small>USD</small></dt><dd id="total"></dd></div>
   </dl>
   <div id="offers"></div>
   <section id="checkout" aria-label="Payment methods" hidden>
@@ -52,7 +53,7 @@
    <p class="shipTo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> Secure checkout · US delivery only</p>
    <button class="pay" id="stripe" hidden disabled>Pay by card with Stripe <span aria-hidden="true">↗</span></button>
    <button class="pay" id="paypal" hidden disabled>Pay with PayPal <span aria-hidden="true">↗</span></button>
-   <p class="muted">Enter your shipping address and review your total on the payment page.</p>
+   <p class="muted" id="checkoutNote">Enter your shipping address and review your total on the payment page.</p>
   </section>
   <p role="status" id="paymentStatus"></p>
   <button class="plain" id="retry" hidden>Check payment options again</button>
