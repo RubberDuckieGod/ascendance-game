@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Build an Ascendance miniature request for The Two Copper Goblins. Choose unpainted or hand-painted resin heroes and review shipping before emailing."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=sets1"><script defer src="paint/heroes.js"></script><script defer src="order.js?v=sets1"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Order Ascendance resin miniatures from The Two Copper Goblins. Choose individual unpainted or hand-painted heroes or a full set of sixteen."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=sets1"><link rel="stylesheet" href="order.css?v=shop2"><script defer src="paint/heroes.js"></script><script defer src="order.js?v=shop2"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
       <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
        <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
        <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
@@ -11,7 +11,10 @@
  <div class="eyebrow">The Two Copper Goblins &nbsp; / &nbsp; Resin miniatures</div>
  <h1>Order your heroes</h1>
  <p>Pick a single hero, build a party or choose all sixteen. Each resin miniature is 32 mm scale on a 25 mm base.</p>
- <p class="priceLine"><strong>$5</strong> unpainted <i></i> <strong>$10</strong> hand-painted <i></i> <strong>$7</strong> shipping per order</p>
+ <div class="orderInfo">
+  <p class="priceLine"><strong>$5</strong> unpainted <i></i> <strong>$10</strong> hand-painted <i></i> <strong>$7</strong> shipping per order</p>
+  <p class="support">Order questions? <a href="mailto:twocoppergoblins@gmail.com?subject=Ascendance%20miniature%20order%20question">Contact support</a></p>
+ </div>
 </section>
 <div class="ordergrid">
  <section aria-label="Choose your miniatures" id="choose">
@@ -23,12 +26,13 @@
    </div>
    <p>Bundle prices also apply automatically when you select all 16 heroes in the same finish. Extra figures are priced individually.</p>
   </div>
-  <div class="item itemhead"><div>Hero <a id="jump" href="#summary">Your request ↓</a></div><span>Unpainted</span><span>Painted</span></div>
+  <div class="item itemhead"><div>Hero <a id="jump" href="#summary">Your order ↓</a></div><span>Unpainted</span><span>Painted</span></div>
   <div id="items"></div>
   <p class="muted">Select a portrait to preview the colours. Each figure is painted by hand, so the final colours and details may vary.</p>
  </section>
  <aside id="summary" aria-label="Order summary">
-  <div class="spread"><span class="eyebrow">Your request</span><button id="reset" class="plain">Clear all</button></div>
+  <div class="spread"><span class="eyebrow">Your order</span><button id="reset" class="plain">Clear all</button></div>
+  <p id="cancelled" class="notice" hidden></p>
   <h2 id="count">0 miniatures</h2>
   <p id="zero">Use + to add a figure or choose a full set.</p>
   <ul id="receipt" aria-label="Selected figures"></ul>
@@ -42,11 +46,23 @@
    <div class="sum" aria-live="polite"><dt>Total <small>USD</small></dt><dd id="total"></dd></div>
   </dl>
   <div id="offers"></div>
-  <a class="primary" id="send" aria-disabled="true">Open order email <span>↗</span></a>
-  <div class="spread"><button id="review" class="plain">Review email</button><button id="copy" class="plain">Copy request</button></div>
-  <p role="status" id="feedback"></p>
-  <div class="how"><strong>How to order</strong><p>Review the draft and send it to <b id="address"></b>. The Two Copper Goblins will reply to confirm your order and arrange delivery and payment.</p><p>No payment is taken here. Leave card details out of your email.</p></div>
+  <section id="checkout" aria-label="Payment methods" hidden>
+   <p id="testMode" class="notice" hidden>Test checkout only. No money will be collected and no miniatures will ship.</p>
+   <p class="shipTo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> Secure checkout · US delivery only</p>
+   <button class="pay" id="stripe" hidden disabled>Pay by card with Stripe <span aria-hidden="true">↗</span></button>
+   <button class="pay" id="paypal" hidden disabled>Pay with PayPal <span aria-hidden="true">↗</span></button>
+   <p class="muted">Enter your shipping address and review your total on the payment page.</p>
+  </section>
+  <p role="status" id="paymentStatus"></p>
+  <button class="plain" id="retry" hidden>Check payment options again</button>
+  <details id="emailOrder" open>
+   <summary hidden>Prefer to order by email?</summary>
+   <a class="primary" id="send" aria-disabled="true">Open order email <span>↗</span></a>
+   <div class="spread"><button id="review" class="plain">Review email</button><button id="copy" class="plain">Copy request</button></div>
+   <p role="status" id="feedback"></p>
+   <div class="how"><strong>How to order by email</strong><p>Review the draft and send it to <b id="address"></b>. The Two Copper Goblins will reply to confirm your order and arrange delivery and payment.</p><p>Sending a request does not charge you. Leave card details out of your email.</p></div>
+  </details>
  </aside>
 </div>
 <dialog id="letter"><div class="spread"><h2>Review your request</h2><button id="back" class="plain">Close ×</button></div><textarea id="draft" readonly aria-label="Your email request"></textarea></dialog>
-</main><footer class="frame">Ascendance &nbsp; · &nbsp; Miniatures sold separately from the boxed game.</footer></body></html>
+</main><footer class="frame"><span>Ascendance &nbsp; · &nbsp; Miniatures sold separately from the boxed game.</span><a href="https://ascendance-orders.onrender.com/admin">Shop admin ↗</a></footer></body></html>
