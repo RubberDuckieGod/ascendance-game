@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
 const heroes=window.HEROES;
-const cost=[5,10],shipping=7,recipient='twocoppergoblins@gmail.com';
+const cost=[5,10],shipping=7;
 const money=amount=>'$'+amount.toFixed(2);
 const bundles=[50,100],finishes=['unpainted','painted'];
 function quote(cart){
@@ -17,30 +17,15 @@ function quote(cart){
 }
 const subtotal=cart=>quote(cart).amount;
 const count=cart=>cart.reduce((n,pair)=>n+pair[0]+pair[1],0);
-function summary(cart){
-  const {amount,deals}=quote(cart),post=amount?shipping:0;
-  const lines=['Hello The Two Copper Goblins,','','Please confirm this Ascendance miniature request.',''];
-  for (let i=0;i<heroes.length;i++){
-    const [u,p]=cart[i];
-    if(u+p)lines.push(heroes[i].id+' '+heroes[i].name+' — '+[u?u+' unpainted':'',p?p+' painted':''].filter(Boolean).join(', '));
-  }
-  lines.push('','Miniatures: '+count(cart));
-  deals.forEach(({sets,units},k)=>{
-    if(sets)lines.push('Full '+finishes[k]+' sets: '+sets+' × '+money(bundles[k])+' = '+money(bundles[k]*sets));
-    const singles=units-heroes.length*sets;
-    if(singles)lines.push('Individual '+finishes[k]+': '+singles+' × '+money(cost[k])+' = '+money(cost[k]*singles));
-  });
-  lines.push('Subtotal: '+money(amount),'Shipping: '+money(post),'Total (USD): '+money(amount+post),'','Please reply to confirm availability, delivery details and how to pay. Thank you.');
-  return lines.join('\r\n');
-}
-const mailto=cart=>'mailto:'+recipient+'?subject='+encodeURIComponent('Ascendance miniature request ‒ '+count(cart)+' figures')+'&body='+encodeURIComponent(summary(cart));
-window.Shop={subtotal,summary,mailto};
+window.Shop={subtotal};
 // UI
 const $=id=>document.getElementById(id);
 const shop='https://ascendance-orders.onrender.com';
 const providers=['stripe','paypal'];
 let mode='off',busy=false;
 const params=new URLSearchParams(location.search);
+const preview=params.get('preview')==='test';
+const shopPage=preview?'order.html?preview=test':'order.html';
 const single=params.get('hero');
 const pick=heroes.findIndex(h=>h.id===single);
 let cart=heroes.map(()=>[0,0]);
@@ -61,11 +46,11 @@ try{
 }catch{}
 if(params.get('new')==='1'){
   clearOrder();
-  try{history.replaceState(null,'','order.html')}catch{}
+  try{history.replaceState(null,'',shopPage)}catch{}
 }
 if(pick>=0){
-  if(!cart[pick][0]&&!cart[pick][1])cart[pick][new URLSearchParams(location.search).get('finish')==='painted'?1:0]=1;
-  try{history.replaceState(null,'','order.html')}catch{}
+  if(!cart[pick][0]&&!cart[pick][1])cart[pick][params.get('finish')==='painted'?1:0]=1;
+  try{history.replaceState(null,'',shopPage)}catch{}
 }
 const cells=[],receipt=$('receipt');
 function dom(tag,cl,label){
@@ -127,33 +112,14 @@ function refresh(){
   showDeals(deals);
   $('sub').textContent=money(base);$('post').textContent=money(freight);$('total').textContent=money(base+freight);
   $('jump').textContent=n?'Review '+n+' · '+money(base+freight)+' ↓':'Your order ↓';
-  $('reset').disabled=!n;$('copy').disabled=!n;$('review').disabled=!n;
-  $('send').setAttribute('aria-disabled',String(!n));
-  if(n)$('send').href=mailto(cart);else $('send').removeAttribute('href');
-  $('draft').value=n?summary(cart):'';
-  $('feedback').textContent='';
+  $('reset').disabled=!n;
   for(const key of providers)$(key).disabled=!n||busy||$(key).hidden;
   $('cancelled').hidden=true;
   try{sessionStorage.setItem(storage,JSON.stringify(cart))}catch{}
 }
 function fill(k){cart=heroes.map(()=>[Number(k===0),Number(k===1)]);refresh()}
 $('allBare').onclick=()=>fill(0);$('allPainted').onclick=()=>fill(1);$('reset').onclick=()=>fill(-1);
-$('send').addEventListener('click',()=>{$('feedback').textContent='Send the draft in your email app. If it didn’t open, copy the request below.'});
-$('copy').onclick=async()=>{
-  if(!count(cart))return;
-  try{
-    await navigator.clipboard.writeText(summary(cart));
-    $('feedback').textContent='Copied. Paste into your email and send to '+recipient+'.';
-  }catch{
-    $('letter').showModal();$('draft').focus();$('draft').select();
-    $('feedback').textContent='Select and copy the request from the preview.';
-  }
-};
-$('review').onclick=()=>$('letter').showModal();
-$('back').onclick=()=>$('letter').close();
-$('address').textContent=recipient;
-
-// Never hold up the cart or the email option while the ordering service wakes up.
+// Keep the cart usable while the payment service wakes up.
 const status=$('paymentStatus');
 async function request(path,options={}){
   const controller=new AbortController();
@@ -167,29 +133,42 @@ async function request(path,options={}){
     return await response.json();
   }finally{clearTimeout(timer)}
 }
+function closeCheckout(message){
+  mode='off';
+  $('checkout').hidden=true;
+  $('testMode').hidden=true;
+  for(const p of providers)$(p).hidden=$(p).disabled=true;
+  $('shopNotice').hidden=!message;
+  $('shopNotice').textContent=message||'';
+  status.textContent=message?'Checkout is unavailable. You can still review your total.':'Checking payment options…';
+  $('retry').hidden=!message;
+}
 async function loadOptions(){
-  if(!/^https?:$/.test(location.protocol)||!window.crypto?.randomUUID)return;
-  $('retry').hidden=true;
-  status.textContent='';
-  const slow=setTimeout(()=>{status.textContent='Checking online payment options…'},1800);
-  const email=$('emailOrder');
+  closeCheckout();
+  if(!/^https?:$/.test(location.protocol)||!window.crypto?.randomUUID){
+    closeCheckout('Open the shop in an up-to-date browser over HTTPS to check out.');
+    return;
+  }
   try{
     const config=await request('/config');
-    status.textContent='';
-    if(!['live','test'].includes(config.mode)||!providers.some(p=>config[p]===true))return;
+    // The preview must never switch to real payments when sales open.
+    if(config.mode!==(preview?'test':'live')||!providers.some(p=>config[p]===true)){
+      closeCheckout(preview?'Test checkout is off. Open the regular shop to check live availability.':
+        'Ordering is currently closed. You can still choose heroes and compare prices.');
+      return;
+    }
     mode=config.mode;
+    status.textContent='';
+    $('shopNotice').hidden=true;
     $('testMode').hidden=mode!=='test';
     providers.forEach(p=>{
       $(p).hidden=config[p]!==true;
       $(p).disabled=$(p).hidden||!count(cart);
     });
     $('checkout').hidden=false;
-    email.querySelector('summary').hidden=false;
-    if(!email.contains(document.activeElement)&&!$('feedback').textContent)email.open=false;
   }catch{
-    status.textContent='Online checkout is unavailable. You can still request your order by email.';
-    $('retry').hidden=false;
-  }finally{clearTimeout(slow)}
+    closeCheckout('We couldn’t reach the payment service. Try again in a moment.');
+  }
 }
 // Keep the same attempt across a timeout or reload. Each finish, hero,
 // quantity, provider and payment mode contributes to the cart identity.
@@ -207,15 +186,18 @@ function setBusy(active){
   busy=active;
   $('checkout').setAttribute('aria-busy',String(active));
   for(const key of providers)$(key).disabled=busy||!count(cart)||$(key).hidden;
-  for(const key of ['choose','reset','offers','emailOrder'])$(key).inert=busy;
+  for(const key of ['choose','reset','offers'])$(key).inert=busy;
 }
 async function checkout(provider){
-  if(busy||!count(cart)||$(provider).hidden)return;
+  if(busy||mode==='off'||!count(cart)||$(provider).hidden)return;
   setBusy(true);
   $('cancelled').hidden=true;
   status.textContent='Opening '+(provider==='stripe'?'Stripe':'PayPal')+'…';
   const key=attemptPrefix+mode+':'+provider+':'+JSON.stringify(cart);
   try{
+    // A tab can remain open across a change from sandbox to live or back.
+    const config=await request('/config');
+    if(config.mode!==mode||config[provider]!==true)throw new Error('Payment settings changed');
     const {url}=await request('/checkout',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({cart,provider,requestId:requestId(key)})
@@ -235,19 +217,19 @@ async function checkout(provider){
       status.textContent='Your checkout expired. Choose a payment method to start a new checkout.';
       return;
     }
-    status.textContent='We couldn’t open checkout. Try again or request your order by email.';
+    closeCheckout('We couldn’t open checkout. Your selections are still here.');
   }
 }
 providers.forEach(p=>{$(p).onclick=()=>checkout(p)});
 $('retry').onclick=loadOptions;
 window.addEventListener('pageshow',event=>{
-  if(event.persisted){setBusy(false);status.textContent=''}
+  if(event.persisted){setBusy(false);loadOptions()}
 });
 refresh();
 if(params.get('cancelled')==='1'){
   $('cancelled').textContent=count(cart)?'Checkout canceled. Your selections are still here.':'Checkout canceled.';
   $('cancelled').hidden=false;
-  try{history.replaceState(null,'','order.html')}catch{}
+  try{history.replaceState(null,'',shopPage)}catch{}
   $('summary').scrollIntoView({block:'start'});
 }else if(pick>2)cells[pick].line.scrollIntoView({block:'center'});
 loadOptions();

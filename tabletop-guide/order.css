@@ -21,11 +21,8 @@
 .notice{font-size:.89rem;color:#ffdeb3;border-left:2px solid #dfad63;background:#ffb95811;padding:8px 12px}
 #cancelled{margin:12px 0}
 #paymentStatus:not(:empty){font-size:.88rem;color:var(--mint);margin:10px 0}
-#retry{margin-bottom:14px}
-#emailOrder{margin:0;border:none;font-size:1rem}
-#emailOrder summary{border-top:1px solid #4b625c;margin-top:16px;font-size:.9rem}
-#emailOrder:not([open]) summary{padding-bottom:0}
-#emailOrder .how p{margin-bottom:0}
+#retry{min-height:44px}
+#shopNotice{font-size:.95rem;color:#ffdeb3;margin-top:12px}
 footer.frame{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px}
 footer a{color:var(--gold);padding:5px 0}
 footer a:hover{text-decoration:underline}
