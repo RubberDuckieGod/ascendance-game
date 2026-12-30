@@ -26,21 +26,52 @@ function hosted(id, url, host) {
   return { id, url: target.href }
 }
 
-function stripeOrder(order) {
+// https://docs.stripe.com/tax/tax-codes
+const physicalGoodsCode = 'txcd_99999999'
+const shippingCode = 'txcd_92010001'
+
+function stripeOrder(order, collectTax) {
   return {
     mode: 'payment', payment_method_types: ['card'], adaptive_pricing: { enabled: false },
+    ...(collectTax && { automatic_tax: { enabled: true } }),
     client_reference_id: order.id, metadata: { order_id: order.id },
     payment_intent_data: { metadata: { order_id: order.id } },
     success_url: order.returnUrl, cancel_url: order.cancelUrl,
     shipping_address_collection: { allowed_countries: ['US'] },
     shipping_options: [{ shipping_rate_data: {
       type: 'fixed_amount', display_name: 'US shipping',
+      ...(collectTax && { tax_behavior: 'exclusive', tax_code: shippingCode }),
       fixed_amount: { amount: order.shipping, currency: 'usd' }
     } }],
     line_items: order.items.map(({ name, unit, quantity }) => ({
-      quantity, price_data: { currency: 'usd', unit_amount: unit, product_data: { name } }
+      quantity, price_data: {
+        currency: 'usd', unit_amount: unit,
+        ...(collectTax && { tax_behavior: 'exclusive' }),
+        product_data: { name, ...(collectTax && { tax_code: physicalGoodsCode }) }
+      }
     }))
   }
+}
+
+// The order's stored amount already includes the flat shipping charge. Stripe
+// includes shipping tax in the overall tax, so add it only once.
+function stripeTotals(order, session, collectTax) {
+  const { automatic_tax: automatic, total_details: details, shipping_cost: shipping } = session
+  const tax = details?.amount_tax
+  check(automatic?.enabled === collectTax && (collectTax ? automatic.status === 'complete' : tax === 0))
+  check(Number.isSafeInteger(tax) && tax >= 0 && details.amount_discount === 0)
+  check(Number.isSafeInteger(order.shipping) && order.shipping > 0 &&
+    Number.isSafeInteger(order.amount) && order.amount > order.shipping &&
+    session.amount_subtotal === order.amount - order.shipping &&
+    shipping?.amount_subtotal === order.shipping && Number.isSafeInteger(shipping.amount_tax) &&
+    shipping.amount_tax >= 0 && shipping.amount_tax <= tax &&
+    shipping.amount_total === order.shipping + shipping.amount_tax &&
+    // The shipping_cost object breaks out the fixed amount and any tax.
+    // Check the summary against those verified amounts, never add it again.
+    (details.amount_shipping === order.shipping || details.amount_shipping === shipping.amount_total))
+  check(session.currency === 'usd' && Number.isSafeInteger(session.amount_total) &&
+    session.amount_total === order.amount + tax)
+  return { amount: session.amount_total, tax, currency: 'USD' }
 }
 
 function paypalOrder(order) {
@@ -77,6 +108,8 @@ function paypalDetails(order, data) {
 export function providers(env = process.env, fetchImpl = fetch) {
   const live = env.PAYMENTS_MODE === 'live'
   const enabled = live || env.PAYMENTS_MODE === 'test'
+  // Preserve the tax policy of each checkout across configuration changes.
+  const stripeTax = order => order.stripeTax ?? (env.STRIPE_TAX_ENABLED === 'true')
   const available = Object.freeze({
     stripe: enabled && (live ? /^(sk|rk)_live_\S+$/ : /^(sk|rk)_test_\S+$/).test(env.STRIPE_SECRET_KEY)
       && /^whsec_\S+$/.test(env.STRIPE_WEBHOOK_SECRET),
@@ -117,8 +150,11 @@ export function providers(env = process.env, fetchImpl = fetch) {
       order.items.every(i => Number.isSafeInteger(i.unit) && i.unit > 0 && Number.isSafeInteger(i.quantity) && i.quantity > 0) &&
       order.items.reduce((total, i) => total + i.quantity * i.unit, order.shipping) === order.amount)
     if (order.provider === 'stripe') {
-      const session = await stripe.checkout.sessions.create(stripeOrder(order), { idempotencyKey: order.id })
+      const collectTax = stripeTax(order)
+      check(typeof collectTax === 'boolean')
+      const session = await stripe.checkout.sessions.create(stripeOrder(order, collectTax), { idempotencyKey: order.id })
       check(session.livemode === live && stripeId(session.id, live))
+      if (collectTax) check(session.automatic_tax?.enabled === true)
       return hosted(session.id, session.url, 'checkout.stripe.com')
     }
     const data = await paypal('/v2/checkout/orders', paypalOrder(order), order.id)
@@ -135,10 +171,10 @@ export function providers(env = process.env, fetchImpl = fetch) {
       check(session.id === order.providerId && session.livemode === live && session.mode === 'payment' &&
         session.client_reference_id === order.id && session.metadata?.order_id === order.id)
       if (session.status !== 'complete' || session.payment_status !== 'paid') return null
-      check(session.currency === 'usd' && session.amount_total === order.amount &&
-        typeof session.payment_intent === 'string' && /^pi_[A-Za-z0-9]+$/.test(session.payment_intent))
+      check(typeof session.payment_intent === 'string' && /^pi_[A-Za-z0-9]+$/.test(session.payment_intent))
+      const totals = stripeTotals(order, session, stripeTax(order))
       const ship = session.collected_information.shipping_details
-      return { ...result, paymentId: session.payment_intent, ...contact(session.customer_details.email, ship.name, ship.address) }
+      return { ...totals, paymentId: session.payment_intent, ...contact(session.customer_details.email, ship.name, ship.address) }
     }
 
     check(paypalId(order.providerId))

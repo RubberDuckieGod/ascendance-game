@@ -112,9 +112,105 @@ test('Miniature checkout, payment confirmation and workshop updates', async t =>
   assert.equal(result.body.order.status,update.status)
   assert.equal(result.body.order.note,update.note)
   assert.equal(result.body.order.amount,5700)
+  assert.equal(result.body.order.tax,0)
+  assert.equal(result.body.order.shipping,700)
   for (const field of ['id','email','address','name','trackUrl','providerId','paymentId'])
     assert.ok(!(field in result.body.order),'Tracking page leaked ' + field)
   for (const secret of [buyer.name,buyer.email,'1 Example Way',token,event.id])
     assert.ok(!JSON.stringify(result.body).includes(secret),'Private detail included in tracking response')
   assert.ok(!(await api('/track',{token:randomUUID()})).ok)
+})
+
+test('Taxed quotes, legacy sessions, tracking, staff and mail agree on the verified charge',async t=>{
+  const db=new PGlite()
+  const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8')
+  await db.exec(schema)
+  const cart=Array.from({length:16},()=>[1,0])
+  const env={PAYMENTS_MODE:'live',ADMIN_PASSWORD:'owner local fixture pass',WORKSHOP_PASSWORD:'workshop local fixture pass',
+    SHOP_SECRET:'A'.repeat(42),PUBLIC_URL:'https://ascendance-orders.onrender.com'}
+  const attempts=[],messages=[],paid=new Map()
+  // All payment and sender operations stay in this process, even in simulated live mode.
+  const pay={available:{stripe:true,paypal:true},
+    async start(order){
+      attempts.push(order)
+      const id='cs_live_order'+attempts.length
+      return {id,url:'https://checkout.stripe.com/c/pay/'+id}
+    },
+    async confirm(order){
+      const response=paid.get(order.providerId)
+      if(!response)return null
+      return {currency:'USD',paymentId:'pi_'+order.id,email:'buyer@example.org',address:'Example, DE',name:'Sample',...response}
+    },
+    async webhook(p,raw){return {providerId:JSON.parse(raw).id}}
+  }
+  let server
+  t.after(async()=>{if(server?.listening)await new Promise(resolve=>server.close(resolve));await db.close()})
+  async function open(enabled){
+    if(server?.listening)await new Promise(resolve=>server.close(resolve))
+    server=createShop({db,env:{...env,STRIPE_TAX_ENABLED:String(enabled)},pay,
+      sendMail:async message=>{messages.push(message);return true}})
+    server.listen(0,'127.0.0.1')
+    await once(server,'listening')
+  }
+  const request=async(path,body,cookie)=>{
+    const url='http://127.0.0.1:'+server.address().port+'/api/'+path
+    const res=await fetch(url,{method:body?'POST':'GET',headers:{
+      Origin:path==='checkout'?'https://ascendance-box-guide.onrender.com':env.PUBLIC_URL,
+      'Content-Type':'application/json',...cookie&&{Cookie:cookie}
+    },body:body&&JSON.stringify(body)})
+    return {status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]}
+  }
+  const old={cart,provider:'stripe',requestId:randomUUID()}
+  await open(false)
+  assert.equal((await request('checkout',old)).status,200)
+  assert.equal(attempts[0].stripeTax,false)
+  await open(true)
+  assert.deepEqual((await request('config')).data,{mode:'live',stripe:true,paypal:false,stripeTax:true})
+  assert.equal((await request('checkout',old)).data.error,'expired')
+  assert.equal((await request('checkout',{...old,requestId:randomUUID(),provider:'paypal'})).status,503)
+  const taxed={...old,requestId:randomUUID(),stripeTax:false,tax:0,amount:1}
+  const first=await request('checkout',taxed)
+  assert.equal((await request('checkout',taxed)).data.url,first.data.url)
+  assert.equal(attempts.length,2)
+  assert.equal(attempts[1].stripeTax,true)
+  assert.equal(attempts[1].amount,5700)
+  assert.equal(attempts[1].items.length,1,'Do not send the tax receipt row as Stripe merchandise')
+  const track=i=>request('track',{token:new URL(attempts[i].returnUrl).hash.slice(1)})
+  assert.equal((await track(1)).status,202)
+  const id='cs_live_order2'
+  paid.set(id,{amount:6156,tax:456})
+  await Promise.all([track(1),request('webhooks/stripe',{id})])
+  const record=(await track(1)).data.order
+  assert.deepEqual([record.amount,record.shipping,record.tax],[6156,700,456])
+  assert.equal(record.items.length,1)
+  assert.equal(record.items[0].unit,5000)
+  assert.equal(messages.length,2,'Send only one shop alert and one buyer receipt')
+  for(const m of messages)assert.ok(m.content.includes('Miniatures $50.00\nUS shipping $7.00\nSales tax $4.56\nTotal paid $61.56 USD'))
+  const auth=await request('login',{password:env.WORKSHOP_PASSWORD})
+  const desk=(await request('orders',undefined,auth.cookie)).data
+  assert.equal(desk.orders.length,1)
+  assert.equal(desk.orders[0].amount,6156)
+  assert.equal(desk.orders[0].tax,456)
+  assert.equal(desk.orders[0].shipping,700)
+  const update=await request('orders/'+desk.orders[0].id,{updated:record.updated,status:'Painting',note:'Finishing',tracking:'',notify:true},auth.cookie)
+  assert.equal(update.data.order.amount,6156)
+  assert.equal(messages.length,3)
+  assert.ok(messages[2].content.includes('Sales tax $4.56'))
+  assert.equal((await request('checkout',taxed)).data.url,attempts[1].returnUrl)
+  assert.equal((await request('checkout',{...taxed,cart:cart.map(()=>[0,1])})).status,409)
+  assert.equal((await request('checkout',{...old,requestId:randomUUID()})).status,200)
+  paid.set('cs_live_order3',{amount:5700,tax:0})
+  assert.equal((await track(2)).data.order.tax,0)
+  paid.set('cs_live_order1',{amount:5700})
+  assert.equal((await track(0)).data.order.amount,5700)
+  const totals=await db.query('SELECT amount,items FROM miniature_orders ORDER BY number')
+  assert.deepEqual(totals.rows.map(row=>row.amount),[5700,6156,5700])
+  assert.deepEqual(totals.rows[0].items,record.items,'An older untaxed session retains its original receipt')
+  for(const [row,tax] of [[totals.rows[1],456],[totals.rows[2],0]]){
+    assert.deepEqual(row.items.at(-1),{kind:'sales_tax',name:'Sales tax',unit:tax,quantity:1})
+    assert.equal(row.items.reduce((n,x)=>n+x.unit*x.quantity,700),row.amount)
+  }
+  await open(false)
+  const saved=(await track(1)).data.order
+  assert.deepEqual([saved.shipping,saved.tax,saved.amount],[700,456,6156])
 })

@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { createHmac, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import pg from 'pg'
 import { quote } from './catalogue.mjs'
 import { providers } from './providers.mjs'
@@ -19,16 +20,34 @@ const states = ['Paid','Printing','Painting','Packing','Shipped','Delivered','On
 const same = (a,b) => typeof a==='string' && typeof b==='string' &&
   Buffer.byteLength(a)===Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a),Buffer.from(b))
 const timestamp = d => new Date(d).toISOString()
-const receipt = o => ({
-  number:'CG-'+String(o.number).padStart(5,'0'), created:timestamp(o.created), updated:timestamp(o.updated),
-  provider:o.provider, amount:o.amount, items:o.items, status:o.status, note:o.note, tracking:o.tracking
-})
+// Store tax as a receipt line, never a purchasable item. A zero-value line
+// identifies an automatic-tax session even while the address is unknown.
+// Older sessions have no such line. All amounts are in cents.
+function invoiceLines(items, stripeTax, tax=0) {
+  return stripeTax ? [...items,{kind:'sales_tax',name:'Sales tax',unit:tax,quantity:1}] : items
+}
+function breakdown(o) {
+  const last=o.items.at(-1)
+  const stripeTax=last?.kind==='sales_tax'
+  const items=stripeTax ? o.items.slice(0,-1) : o.items
+  const tax=stripeTax ? last.unit : 0
+  const shipping=o.amount-tax-items.reduce((n,x)=>n+x.unit*x.quantity,0)
+  return {items,stripeTax,tax,shipping}
+}
+function receipt(o) {
+  const {items,tax,shipping}=breakdown(o)
+  return {
+    number:'CG-'+String(o.number).padStart(5,'0'), created:timestamp(o.created), updated:timestamp(o.updated),
+    provider:o.provider, amount:o.amount, shipping, tax, items, status:o.status, note:o.note, tracking:o.tracking
+  }
+}
 function reply(res,status,body={}) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'})
   res.end(JSON.stringify(body))
 }
 function orderArgs(o) {
-  return {id:o.id,amount:o.amount,provider:o.provider,providerId:o.provider_id,items:o.items,shipping:700}
+  const {items,tax,shipping,stripeTax}=breakdown(o)
+  return {id:o.id,amount:o.amount-tax,provider:o.provider,providerId:o.provider_id,items,shipping,stripeTax}
 }
 function textOK(s,n) {
   return typeof s==='string' && s.length<=n && !/[\0-\x08\x0b-\x1f\x7f]/.test(s)
@@ -46,6 +65,10 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
     return {gmail:g.gmail,send,emailEnabled:Boolean(send)}
   }
   const available = p => Boolean(ready && enabled && ['stripe','paypal'].includes(p) && pay.available[p]===true)
+  const stripeTax = env.STRIPE_TAX_ENABLED==='true'
+  // Never route a new tax-enabled order through an untaxed provider. Keep
+  // earlier sessions verifiable even if the shop's tax setting has changed.
+  const canStart = p => available(p) && (!stripeTax || p==='stripe')
   const sign = v => createHmac('sha256',env.SHOP_SECRET).update(v).digest('base64url')
   const token = id => id+'.'+sign('track:'+mode+':'+id)
   const url = o => origin+'/track#'+token(o.id)
@@ -63,12 +86,15 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
   async function notify(o,workshop=false) {
     const {send}=await emailStatus()
     if(!send) return false
-    const {number,status,note,tracking,amount,items,updated}=receipt(o)
+    const {number,status,note,tracking,amount,items,updated,tax,shipping}=receipt(o)
     const title=workshop ? 'New miniature order '+number : 'Your miniature order '+number+' - '+status
     const content = [
       'The Two Copper Goblins', title, '',
       ...items.map(x=>x.quantity+' x '+x.name),
-      'Total including US shipping $'+(amount/100).toFixed(2),
+      'Miniatures $'+((amount-shipping-tax)/100).toFixed(2),
+      'US shipping $'+(shipping/100).toFixed(2),
+      'Sales tax $'+(tax/100).toFixed(2),
+      'Total paid $'+(amount/100).toFixed(2)+' USD',
       '',note,tracking ? 'Tracking number '+tracking : '',
       workshop ? 'View this paid order in the shop dashboard' : 'Follow your order with this private link',
       workshop ? origin+'/admin' : url(o)
@@ -83,13 +109,17 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
   }
   async function settle(o) {
     if(o.payment_id || !o.provider_id || !available(o.provider)) return o
-    const verified=await pay.confirm(orderArgs(o))
+    const quote=orderArgs(o)
+    const verified=await pay.confirm(quote)
     if(!verified) return o
     const {amount,currency,name,address,email,paymentId}=verified
-    if(amount!==o.amount || currency!=='USD' || !name || !address || !email || !paymentId) throw Error('Provider mismatch')
+    const tax=quote.stripeTax ? verified.tax : (verified.tax ?? 0)
+    if(!Number.isSafeInteger(tax) || tax<0 || (!quote.stripeTax && tax!==0) ||
+       !Number.isSafeInteger(amount) || amount!==quote.amount+tax || currency!=='USD' ||
+       !name || !address || !email || !paymentId) throw Error('Provider mismatch')
     // A signed webhook and the buyer's return can race. Only the winner notifies.
-    const changed=await one("UPDATE miniature_orders SET payment_id=$1, name=$2, address=$3, email=$4, status='Paid', checkout_url=NULL, updated=now() WHERE id=$5 AND payment_id IS NULL RETURNING *",
-      [paymentId,name,address,email,o.id])
+    const changed=await one("UPDATE miniature_orders SET payment_id=$1, name=$2, address=$3, email=$4, amount=$6, items=$7, status='Paid', checkout_url=NULL, updated=now() WHERE id=$5 AND payment_id IS NULL RETURNING *",
+      [paymentId,name,address,email,o.id,amount,JSON.stringify(invoiceLines(quote.items,quote.stripeTax,tax))])
     if(changed && mode==='live') await Promise.allSettled([notify(changed),notify(changed,true)])
     return byId(o.id)
   }
@@ -97,15 +127,17 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
     const {cart,requestId,provider}=body
     const product=quote(cart)
     if(!product || !uuid.test(requestId) || typeof requestId!=='string') return reply(res,400)
-    if(!available(provider)) return reply(res,503)
+    if(!canStart(provider)) return reply(res,503)
     const {items,amount}=product
-    const args=[randomUUID(),mode,requestId,provider,JSON.stringify(items),amount]
+    const args=[randomUUID(),mode,requestId,provider,JSON.stringify(invoiceLines(items,stripeTax)),amount]
     let o=await one('INSERT INTO miniature_orders(id,mode,request_id,provider,items,amount) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(mode,request_id) DO NOTHING RETURNING *',args)
     if(!o) {
-      o=await one('SELECT * FROM miniature_orders WHERE mode=$1 AND request_id=$2 AND provider=$3 AND items=$4::jsonb AND amount=$5',args.slice(1))
+      o=await one('SELECT * FROM miniature_orders WHERE mode=$1 AND request_id=$2 AND provider=$3',[mode,requestId,provider])
       if(!o) return reply(res,409)
+      const previous=orderArgs(o)
+      if(previous.amount!==amount || !isDeepStrictEqual(previous.items,items))return reply(res,409)
       if(o.payment_id) return reply(res,200,{url:url(o)})
-      if(Date.now()-new Date(o.created).getTime()>2*3600000) return reply(res,409,{error:'expired'})
+      if(previous.stripeTax!==stripeTax || Date.now()-new Date(o.created).getTime()>2*3600000) return reply(res,409,{error:'expired'})
       if(o.checkout_url) return reply(res,200,{url:o.checkout_url})
     }
     const hosted=await pay.start({...orderArgs(o),returnUrl:url(o),cancelUrl:guide+'/order.html?cancelled=1'})
@@ -155,7 +187,8 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
         res.writeHead(200,{'Content-Type':file.type+'; charset=utf-8','X-Robots-Tag':'noindex, nofollow'})
         return res.end(file.data)
       }
-      if(p==='/api/config') return reply(res,200,{mode:enabled&&ready?mode:'off',stripe:available('stripe'),paypal:available('paypal')})
+      if(p==='/api/config') return reply(res,200,{mode:enabled&&ready?mode:'off',stripe:canStart('stripe'),
+        paypal:canStart('paypal'),stripeTax:stripeTax&&canStart('stripe')})
     } else if(!post) return reply(res,405)
     if(!ready) return reply(res,503)
     if(post && !hook && (from!==(p==='/api/checkout'?guide:origin) ||

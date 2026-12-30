@@ -21,12 +21,15 @@ function receipt(order) {
     li.append(el('span', usd(cents)));
     $('items').append(li);
   }
-  let remaining = order.amount;
+  let subtotal = 0;
   for (const item of order.items) {
     line(item.quantity + ' × ' + item.name, item.quantity * item.unit);
-    remaining -= item.quantity * item.unit;
+    subtotal += item.quantity * item.unit;
   }
-  if (remaining > 0) line('Shipping', remaining);
+  const tax = order.tax ?? 0;
+  const shipping = order.shipping ?? (order.amount - subtotal - tax);
+  line('Shipping', shipping);
+  line('Sales tax', tax);
 }
 
 const summaries = {

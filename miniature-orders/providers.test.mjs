@@ -23,11 +23,19 @@ const buyer = {
 const session = {
   id: card.providerId, livemode: false, status: 'complete', payment_status: 'paid',
   client_reference_id: cart.id, metadata: { order_id: cart.id }, mode: 'payment',
+  automatic_tax: { enabled: false, status: null }, amount_subtotal: 7000,
+  total_details: { amount_tax: 0, amount_shipping: 700, amount_discount: 0 },
+  shipping_cost: { amount_subtotal: 700, amount_tax: 0, amount_total: 700 },
   amount_total: 7700, currency: 'usd', payment_intent: 'pi_example',
   customer_details: { email: buyer.email }, collected_information: { shipping_details: {
     name: buyer.name, address: { country: 'US', line1: '100 Example Lane', line2: 'Unit 7',
       city: 'Example', state: 'CO', postal_code: '80817' }
   } }
+}
+const taxed = {
+  ...session, amount_total: 8316, automatic_tax: { enabled: true, status: 'complete' },
+  total_details: { amount_tax: 616, amount_shipping: 700, amount_discount: 0 },
+  shipping_cost: { amount_subtotal: 700, amount_tax: 56, amount_total: 756 }
 }
 const paypalData = {
   id: pp.providerId, intent: 'CAPTURE', status: 'APPROVED', payer: { email_address: buyer.email },
@@ -47,9 +55,9 @@ function captured() {
   }] }
   return result
 }
-function mock(...replies) {
+function merchant(settings, ...replies) {
   const requests = []
-  const client = providers(env, async (url, options) => {
+  const client = providers(settings, async (url, options) => {
     requests.push({ url, ...options })
     assert.ok(replies.length, 'unexpected request')
     const payload = replies.shift()
@@ -57,6 +65,8 @@ function mock(...replies) {
   })
   return { client, requests }
 }
+const mock = (...replies) => merchant(env, ...replies)
+const withTax = (...replies) => merchant({ ...env, STRIPE_TAX_ENABLED: 'true' }, ...replies)
 const auth = { access_token: 'example', expires_in: 3600 }
 const reject = /Payment provider verification failed/
 
@@ -85,18 +95,90 @@ test('hosted Stripe uses USD cents, a flat domestic rate and an idempotency key'
   assert.equal(body.get('shipping_address_collection[allowed_countries][0]'), 'US')
   assert.equal(body.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '700')
   assert.equal(body.get('line_items[1][price_data][unit_amount]'), '1000')
+  assert.equal(body.has('automatic_tax[enabled]'), false)
   assert.equal(body.get('success_url'), cart.returnUrl)
   await assert.rejects(mock({ ...session, url: 'https://other.example/' }).client.start(card), reject)
 })
 
+test('Stripe Tax uses exclusive prices and a separate shipping rate for physical US orders', async () => {
+  const url = 'https://checkout.stripe.com/c/pay/example'
+  const created = { id: card.providerId, livemode: false, url, automatic_tax: { enabled: true } }
+  const { client, requests } = withTax(created)
+  assert.deepEqual(await client.start(card), { id: card.providerId, url })
+  const body = new URLSearchParams(requests[0].body)
+  assert.equal(body.get('automatic_tax[enabled]'), 'true')
+  assert.equal(body.get('shipping_address_collection[allowed_countries][0]'), 'US')
+  assert.equal(body.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '700')
+  assert.equal(body.get('shipping_options[0][shipping_rate_data][tax_behavior]'), 'exclusive')
+  assert.equal(body.get('shipping_options[0][shipping_rate_data][tax_code]'), 'txcd_92010001')
+  for (const [i,item] of card.items.entries()) {
+    const prefix = 'line_items[' + i + '][price_data]'
+    assert.equal(body.get(prefix + '[tax_behavior]'), 'exclusive')
+    assert.equal(body.get(prefix + '[product_data][tax_code]'), 'txcd_99999999')
+    assert.equal(body.get(prefix + '[unit_amount]'), String(item.unit))
+    assert.equal(body.get(prefix + '[currency]'), 'usd')
+  }
+  await assert.rejects(withTax({ ...created, automatic_tax: { enabled: false } }).client.start(card), reject)
+  await assert.rejects(withTax({ ...created, automatic_tax: undefined }).client.start(card), reject)
+})
+
 test('Stripe confirmation requires the specific paid session, exact amount, mode and shipping', async () => {
   const { client } = mock(session, { ...session, payment_status: 'unpaid' })
-  assert.deepEqual(await client.confirm(card), { ...buyer, paymentId: 'pi_example' })
+  assert.deepEqual(await client.confirm(card), { ...buyer, paymentId: 'pi_example', tax: 0 })
   assert.equal(await client.confirm(card), null)
   for (const bad of [{ livemode: true }, { amount_total: 800 }, { currency: 'eur' },
     { metadata: {} }, { id: 'cs_test_different' }, { client_reference_id: 'wrong' },
     { collected_information: null }, { customer_details: { email: 'bad' } }]) {
     await assert.rejects(mock({ ...session, ...bad }).client.confirm(card), reject)
+  }
+})
+
+test('Stripe Tax accepts zero tax, taxable items and taxed shipping without double counting', async () => {
+  const noTax = { ...session, automatic_tax: taxed.automatic_tax }
+  const itemsOnly = { ...taxed, shipping_cost: session.shipping_cost,
+    total_details: { ...taxed.total_details, amount_tax: 560 }, amount_total: 8260 }
+  const { client } = withTax(noTax, itemsOnly, taxed, { ...taxed, payment_status: 'unpaid' })
+  for (const tax of [0, 560, 616]) {
+    assert.deepEqual(await client.confirm(card), { ...buyer, tax, amount: cart.amount + tax, paymentId: 'pi_example' })
+  }
+  assert.equal(await client.confirm(card), null)
+  const withShippingTax = { ...taxed, total_details: { ...taxed.total_details, amount_shipping:756 } }
+  assert.equal((await withTax(withShippingTax).client.confirm(card)).amount,8316)
+})
+
+test('persisted Stripe tax policy survives a change of server settings', async () => {
+  const old = { ...card, stripeTax: false }
+  const current = { ...card, stripeTax: true }
+  const { client } = withTax(session, taxed, session)
+  assert.equal((await client.confirm(old)).tax, 0)
+  await assert.rejects(client.confirm(old), reject)
+  await assert.rejects(client.confirm(current), reject)
+  assert.equal((await mock(taxed).client.confirm(current)).tax, 616)
+  await assert.rejects(mock({ ...session, amount_total: taxed.amount_total,
+    total_details: taxed.total_details }).client.confirm(old), reject)
+})
+
+test('Stripe Tax rejects malformed or inconsistent paid totals and incomplete calculations', async () => {
+  const details = change => ({ total_details: { ...taxed.total_details, ...change } })
+  const shipping = change => ({ shipping_cost: { ...taxed.shipping_cost, ...change } })
+  for (const bad of [
+    { automatic_tax: undefined }, { automatic_tax: { enabled: false, status: 'complete' } },
+    { automatic_tax: { enabled: true, status: 'failed' } },
+    { automatic_tax: { enabled: true, status: 'requires_location_inputs' } },
+    { automatic_tax: { enabled: true, status: null } },
+    { amount_total: 7700 }, { amount_total: 8372 }, { amount_subtotal: 7001 },
+    { total_details: null }, { shipping_cost: null }, { currency: 'eur' },
+    details({ amount_discount: 100 }), details({ amount_tax: 617 }),
+    details({ amount_shipping: 650 }), details({ amount_tax: '616' }),
+    { ...details({ amount_tax: -1 }), amount_total: 7699 },
+    { ...details({ amount_tax: 616.5 }), amount_total: 8316.5 },
+    { ...details({ amount_tax: Number.MAX_SAFE_INTEGER }), amount_total: Number.MAX_SAFE_INTEGER+7700 },
+    shipping({ amount_subtotal: 701 }), shipping({ amount_total: 700 }),
+    shipping({ amount_tax: 617, amount_total: 1317 }), shipping({ amount_tax: -1, amount_total: 699 }),
+    shipping({ amount_tax: 0.5, amount_total: 700.5 }),
+    { amount_subtotal: 7100, ...details({ amount_discount: 100 }) }
+  ]) {
+    await assert.rejects(withTax({ ...taxed, ...bad }).client.confirm(card), reject)
   }
 })
 

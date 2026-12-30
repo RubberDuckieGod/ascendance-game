@@ -21,12 +21,16 @@ function receipt(order) {
     li.append(el('span', usd(cents)));
     $('items').append(li);
   }
-  let remaining = order.amount;
+  let subtotal = 0;
   for (const item of order.items) {
     line(item.quantity + ' × ' + item.name, item.quantity * item.unit);
-    remaining -= item.quantity * item.unit;
+    subtotal += item.quantity * item.unit;
   }
-  if (remaining > 0) line('Shipping', remaining);
+  const tax = order.tax ?? 0;
+  const shipping = order.shipping ?? (order.amount - subtotal - tax);
+  line('Shipping', shipping);
+  line('Sales tax', tax);
+  return {subtotal, shipping, tax};
 }
 
 const orders = new Map();
@@ -166,14 +170,16 @@ function show(o) {
   $('current').textContent = $('current').dataset.stage = o.status;
   for (const key of ['name','email','address']) $(key).textContent = o[key];
   for (const key of ['status','note','tracking']) $(key).value = o[key] || '';
-  receipt(o);
+  const {subtotal, shipping, tax} = receipt(o);
   $('notify').checked = false;
   $('notifyLabel').hidden = !emailEnabled;
   $('last').textContent = 'Updated ' + date(o.updated) + ' · ' +
     (o.notified ? 'Update emailed' : emailEnabled ? 'Update not emailed' : 'Use an email draft to notify the customer.');
   $('copy').hidden = !o.trackUrl;
+  const totals = ['Miniatures ' + usd(subtotal), 'Shipping ' + usd(shipping), 'Sales tax ' + usd(tax),
+    'Paid in USD ' + usd(o.amount)].join('\r\n');
   const body = ['Hello ' + o.name + ',', 'Your miniature order ' + o.number + ' is now marked ' + o.status + '.',
-    o.note, o.tracking && 'Tracking number ' + o.tracking, o.trackUrl, 'The Two Copper Goblins'].filter(Boolean).join('\r\n\r\n');
+    o.note, o.tracking && 'Tracking number ' + o.tracking, totals, o.trackUrl, 'The Two Copper Goblins'].filter(Boolean).join('\r\n\r\n');
   $('draft').removeAttribute('href');
   if (!emailEnabled && /^[^\s@?&#%,;:<>]+@[a-z0-9.-]+$/i.test(o.email)) {
     $('draft').href = 'mailto:' + encodeURIComponent(o.email).replace('%40','@') +
