@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Paint sixteen Ascendance miniatures one colour at a time, inspect sculpt details and explore suggested Warpaints Fanatic colours."><title>Hero paint studio · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=studio16"><script defer src="paint/heroes.js?v=studio16"></script><script defer src="paint.js?v=hand2"></script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Paint sixteen Ascendance miniatures one colour at a time, inspect sculpt details and explore suggested Warpaints Fanatic colours."><title>Hero paint studio · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=studio16"><script defer src="paint/heroes.js?v=studio16"></script><script defer src="paint.js?v=fanatic1"></script>
 <style>
 .paint .portrait{background-image:url("paint/roster.webp?v=studio16")}
 .paint .viewer{top:10px}
@@ -116,6 +116,63 @@ body:has(#atelier[open]){overflow:hidden}
 #atelier details{margin-top:12px;font-size:.88rem;border-top:1px solid var(--line)}
 #atelier summary{color:var(--gold);cursor:pointer;padding:12px 0}
 #atelier #wipeInk{color:#ffc3a7}
+#pigmentInfo{margin-bottom:8px;line-height:1.32}
+#pigmentInfo code{flex-shrink:0}
+#atelier #browseFanatic,#allPaints{display:flex;gap:12px;align-items:center;justify-content:flex-start;text-align:left;color:var(--gold);font-size:.9rem;background:#183a39;border:1px solid #53766b;border-radius:5px;width:100%;min-height:48px;padding:8px 11px;margin:6px 0 12px}
+#allPaints:hover,#atelier #browseFanatic:hover{border-color:var(--gold);background:#214744}
+#browseFanatic span:last-child,#allPaints span:last-child{margin-left:auto;font:1.5rem/1 var(--serif)}
+#paintCount{display:block;font-weight:400;font-size:.78rem;margin-top:3px;color:var(--text)}
+.paintStrip{flex:0 0 39px;height:28px;transform:skewX(-10deg);border-radius:3px;background:linear-gradient(90deg,#b8493c 20%,#eaa74b 20% 40%,#6ea77f 40% 60%,#5498b3 60% 80%,#8e65a2 80%)}
+#paintRecent{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:-3px 0 11px}
+#atelier #paintRecent button{padding:3px;min-width:0;min-height:36px}
+.bottleChip{display:block;border-radius:3px;box-shadow:inset 0 0 0 1px #ffffff30;height:100%;width:100%}
+#fanaticBook{margin:auto;width:min(880px,96vw);max-height:none;max-width:none;height:min(820px,91dvh);padding:20px 22px 11px;border:1px solid #51756b;border-radius:10px;background:#0b2329;overflow:hidden}
+#fanaticBook[open]{display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto}
+#fanaticBook::backdrop{background:#02090ccc}
+.bookTop,.paintFilters,.paintTally{display:flex;gap:10px;align-items:center;justify-content:space-between}
+#fanaticHeading{font:normal 1.85rem/1.16 var(--serif);color:var(--text);margin:3px 0 0}
+.paintFilters{margin-top:16px}
+#paintFind,#fanaticBook select{background:#071a20;border:1px solid #56756e;height:43px;border-radius:5px;padding:6px 11px;color:var(--text);min-width:0}
+#paintFind{flex:1;font:1rem/1.2 "Segoe UI",sans-serif}
+#paintFind::placeholder{color:#adbfba}
+#fanaticBook select{flex:0 1 32%;font-weight:400;font-size:.96rem}
+.paintTally{font-size:.82rem;color:var(--faint);padding:10px 0}
+#paintFound{color:var(--mint);font-weight:600}
+#paintGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-content:start;overflow:auto;overscroll-behavior:contain;padding:5px 10px 12px 5px;margin:0 -5px;border-block:1px solid var(--line);scrollbar-color:#537970 #0a1d20}
+#paintGrid{grid-auto-rows:max-content}
+#atelier #paintGrid button[data-sku]{min-height:max-content;height:auto}
+#paintGrid h3,#paintGrid p{grid-column:1/-1}
+#paintGrid h3{font:normal 1.16rem/1.3 var(--serif);margin:10px 0 1px;color:var(--gold)}
+#atelier #paintGrid button{display:flex;align-items:stretch;flex-direction:column;gap:5px;min-width:0;text-align:left;padding:5px 5px 7px;font-size:.81rem;background:#0a1c21;color:var(--text);border:1px solid #385152;overflow-wrap:anywhere}
+#paintGrid .bottleChip{height:54px;flex-shrink:0}
+#paintGrid .bottleName{padding:2px 2px 0}
+#paintGrid small{margin-top:auto;font:normal .72rem/1.1 ui-monospace,Consolas,monospace;color:var(--faint);padding-left:2px}
+#atelier #paintGrid button:is(:hover,[aria-pressed=true]){border-color:var(--gold);background:#254541}
+#atelier #paintGrid button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--gold)}
+#fanaticBook .paintNote{font-size:.8rem;line-height:1.35;color:var(--faint);margin:10px 0 0}
+@media(max-width:706px){
+ #fanaticBook{width:100vw;height:100dvh;border:none;border-radius:0;padding:11px 12px}
+ #fanaticHeading{font-size:1.38rem}
+ .paintFilters{flex-wrap:wrap;gap:7px;margin-top:9px}
+ #paintFind{flex-basis:100%}
+ #fanaticBook select{flex:1}
+ #paintGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding-right:5px}
+ #paintGrid .bottleChip{height:43px}
+ #atelier #paintGrid button{font-size:.76rem}
+ .paintTally,#fanaticBook .paintNote{font-size:.73rem}
+}
+@media(max-height:500px){
+ #fanaticBook{width:100vw;height:100dvh;padding:7px 12px}
+ #fanaticHeading{font-size:1.25rem}
+ .bookTop .eyebrow{display:none}
+ .paintFilters{margin-top:5px;flex-wrap:nowrap}
+ #paintFind,#fanaticBook select{height:38px;flex:1}
+ .paintTally{padding:4px 0}
+ #paintGrid{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #paintGrid h3{margin:0;font-size:.95rem}
+ #paintGrid .bottleChip{height:35px}
+ #fanaticBook .paintNote{margin-top:4px;font-size:.72rem}
+}
 #workshopBar{position:sticky;top:0;background:#0c262b;z-index:9;flex-wrap:wrap}
 @media(max-width:735px) and (orientation:portrait){
  #atelier{width:100vw;height:100dvh;border-radius:0;border:none}
@@ -200,6 +257,7 @@ body:has(#atelier[open]){overflow:hidden}
    <h2 id="scheme"></h2>
    <div class="controls"><button id="fill">Paint all</button><button id="clear">Clear</button><span>Tap a colour to toggle it.</span></div>
    <div id="palette"></div>
+   <button type="button" id="allPaints" aria-haspopup="dialog" disabled><span class="paintStrip" aria-hidden="true"></span>Hand paint with 210 Army Painter colours <span aria-hidden="true">›</span></button>
    <details><summary>Brushwork &amp; paint matching</summary><p id="tip"></p><p>Warpaints Fanatic colours from The Army Painter are approximate matches. Screen colours and hand-painted finishes vary. The stone base changes with the sixth colour.</p></details>
    <a id="orderHero" class="primary" href="order.html">Order this hero <span>→</span></a>
    <p class="priceHint">$5 unpainted &nbsp; · &nbsp; $10 painted<br><a href="order.html">All 16 for $50 unpainted or $100 painted</a><br>$7 shipping per order &nbsp; · &nbsp; US only</p>
@@ -231,7 +289,12 @@ body:has(#atelier[open]){overflow:hidden}
     <button data-tool="move" aria-pressed="false" title="Move the canvas (Space)">Pan</button>
    </div>
    <div class="aPigments"><label title="Choose a custom colour"><input type="color" id="ink" value="#b18c45" aria-label="Custom colour"></label><div id="pots"></div></div>
-   <div id="pigmentInfo"><span id="pigment"></span><code id="hexLabel"></code></div>
+   <div id="pigmentInfo"><span id="pigment" aria-live="polite"></span><code id="hexLabel"></code></div>
+   <button type="button" id="browseFanatic" aria-haspopup="dialog">
+    <span class="paintStrip" aria-hidden="true"></span>
+    <span>Army Painter <small id="paintCount"></small></span><span aria-hidden="true">›</span>
+   </button>
+   <div id="paintRecent" role="group" aria-label="Recently used Army Painter colours" hidden></div>
    <div class="aRange">
     <label for="diameter">Size <output id="widthValue">12 px</output></label><input type="range" id="diameter" min="1" max="160" value="12">
     <label for="flow">Opacity <output id="flowValue">100%</output></label><input type="range" id="flow" min="5" max="100" step="5" value="100">
@@ -252,6 +315,20 @@ body:has(#atelier[open]){overflow:hidden}
    </details>
   </div>
  </div>
+ <dialog id="fanaticBook" aria-labelledby="fanaticHeading">
+  <div class="bookTop">
+   <div><div class="eyebrow">The Army Painter</div><h2 id="fanaticHeading">Warpaints Fanatic</h2></div>
+   <button type="button" id="closeBook" aria-label="Close paint library">Close</button>
+  </div>
+  <div class="paintFilters">
+   <input type="search" id="paintFind" placeholder="Name or bottle code" aria-label="Search by paint name, colour or bottle code" autocomplete="off" spellcheck="false">
+   <select id="paintFamily" aria-label="Paint family"></select>
+   <button type="button" id="paintReset">Reset</button>
+  </div>
+  <div class="paintTally"><span id="paintFound" role="status"></span> <span>Pick a swatch to load the brush.</span></div>
+  <div id="paintGrid" role="group" aria-label="Warpaints Fanatic swatches"></div>
+  <p class="paintNote">Screen colours are estimates. Lower opacity for washes. Metallic shine and glow depend on the actual paint.</p>
+ </dialog>
 </dialog>
 
 </main>
