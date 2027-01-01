@@ -120,3 +120,17 @@ footer{line-height:1.8}
 #gmailSetup code{color:var(--mint);user-select:all}
 #callback{display:block;margin-top:4px}
 #gmail:enabled{color:var(--gold)}
+#custom{margin-top:20px;background:#081b22;padding:16px;display:grid;gap:10px;border-left:2px solid var(--gold)}
+#custom h3{margin:0}
+#custom .spread{justify-content:flex-start;gap:8px}
+#viewPaint,.customMark{color:var(--gold)}
+#paintStatus:empty,#paintLoading:empty{display:none}
+#paintStatus.error{color:#ffb896}
+#paintWindow{width:min(1540px,96vw);height:94vh;height:94dvh;max-width:none;max-height:none;background:var(--deep);padding:0;border:1px solid var(--line);color:var(--text)}
+#paintWindow[open]{display:flex;flex-direction:column}
+#paintWindow::backdrop{background:#010d10dc}
+#paintWindow .spread{padding:8px 14px;border-bottom:1px solid var(--line)}
+#paintLoading{padding:12px;color:var(--gold)}
+#paintFrame{flex:1;min-height:0}
+#paintFrame iframe{display:block;width:100%;height:100%;border:0}
+body:has(#paintWindow[open]){overflow:hidden}

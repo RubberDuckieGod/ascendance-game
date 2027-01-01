@@ -165,7 +165,7 @@ test('Taxed quotes, legacy sessions, tracking, staff and mail agree on the verif
   assert.equal((await request('checkout',old)).status,200)
   assert.equal(attempts[0].stripeTax,false)
   await open(true)
-  assert.deepEqual((await request('config')).data,{mode:'live',stripe:true,paypal:false,stripeTax:true})
+  assert.deepEqual((await request('config')).data,{mode:'live',stripe:true,paypal:false,stripeTax:true,paintVersion:1})
   assert.equal((await request('checkout',old)).data.error,'expired')
   assert.equal((await request('checkout',{...old,requestId:randomUUID(),provider:'paypal'})).status,503)
   const taxed={...old,requestId:randomUUID(),stripeTax:false,tax:0,amount:1}
@@ -213,4 +213,99 @@ test('Taxed quotes, legacy sessions, tracking, staff and mail agree on the verif
   await open(false)
   const saved=(await track(1)).data.order
   assert.deepEqual([saved.shipping,saved.tax,saved.amount],[700,456,6156])
+})
+
+test('A custom finish stays bound to the paid cart and only staff can fetch its strokes', async t => {
+  const db = new PGlite()
+  await db.exec(readFileSync(new URL('./schema.sql', import.meta.url),'utf8'))
+  const env = {PUBLIC_URL:'https://ascendance-orders.onrender.com',PAYMENTS_MODE:'live',
+    ADMIN_PASSWORD:'owner fixture password',WORKSHOP_PASSWORD:'workshop fixture password',
+    SHOP_SECRET:'X'.repeat(48),STRIPE_TAX_ENABLED:'true'}
+  const traffic=[],messages=[]
+  const pay={
+    available:{stripe:true,paypal:true},
+    async start(q) {
+      traffic.push(q)
+      return {id:'cs_fake',url:'https://checkout.stripe.com/fake'}
+    },
+    async webhook(){return {providerId:'cs_fake'}},
+    async confirm(q) {
+      traffic.push(q)
+      return {currency:'USD',amount:q.amount+777,tax:777,paymentId:'pi_fake',
+        name:'Sample',email:'sample@example.org',address:'Example, DE'}
+    }
+  }
+  const server=createShop({db,env,pay,sendMail:async m=>{messages.push(m);return true}})
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await db.close()})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const api=async(path,body,cookie)=>{
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{
+      method:body?'POST':'GET',body:body&&JSON.stringify(body),
+      headers:{Origin:path==='checkout'?'https://ascendance-box-guide.onrender.com':env.PUBLIC_URL,
+        'Content-Type':'application/json',...cookie&&{Cookie:cookie}}
+    })
+    return {status:response.status,body:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]}
+  }
+  const stroke=['p','#bc0a12',12,100,1,1,[0,1,1199,1799]]
+  const f={mask:63,strokes:[stroke,['e','#00FFff',160,5,0,0,[1,3]]]}
+  const b={mask:0,strokes:[]}
+  const design={hero:'H001',f,b}
+  const cart=Array.from({length:16},()=>[0,1])
+  cart[0]=[1,2]
+  const paint=[design,{hero:'H016',b:{mask:5,strokes:Array(300).fill(stroke)}}]
+  const request={cart,provider:'stripe',requestId:randomUUID(),paint}
+  for(const invalid of [[design,design],[{hero:'H017',f}],[{hero:'H001'}],
+    [{...design,extra:'unexpected'}],[{...design,b:{mask:64,strokes:[]}}],
+    [{hero:'H002',f:{mask:0,strokes:[['p','#bc0a12',1,100,1,1,[1200,0]]]}}],
+    [{hero:'H001',f:{mask:3,strokes:[['p','https://invalid.example',1,100,1,1,[0,0]]]}}],
+    [{hero:'H001',f:{mask:0,strokes:Array(4001).fill(stroke)}}]]) {
+    const bad=await api('checkout',{...request,paint:invalid})
+    assert.equal(bad.status,400)
+    assert.equal(bad.body.error,'invalid_paint')
+  }
+  assert.equal((await api('checkout',{...request,cart:cart.map(()=>[1,0])})).status,400)
+  const many=Array.from({length:3},(_,i)=>({hero:'H00'+(i+1),f:{mask:0,strokes:Array(4000).fill(stroke)}}))
+  many.push(paint[1])
+  const tooLarge=await api('checkout',{...request,paint:many})
+  assert.equal(tooLarge.status,413)
+  assert.equal(tooLarge.body.error,'paint_too_large')
+  assert.equal((await api('login',{password:'x'.repeat(8200)})).status,413)
+  assert.equal(traffic.length,0)
+  const first=await api('checkout',request)
+  assert.equal(first.status,200)
+  assert.deepEqual((await api('checkout',request)).body,first.body)
+  assert.equal((await api('checkout',{...request,paint:[design]})).status,409)
+  assert.equal((await api('checkout',{...request,paint:undefined})).status,409)
+  assert.equal(traffic.length,1)
+  assert.equal(traffic[0].amount,12200)
+  assert.equal(traffic[0].items.length,3)
+  const id=traffic[0].id
+  const path='orders/'+id+'/paint'
+  const auth=(await api('login',{password:env.WORKSHOP_PASSWORD})).cookie
+  assert.equal((await api(path,undefined,auth)).status,404)
+  assert.equal((await api('webhooks/stripe',{})).status,200)
+  assert.equal((await api(path)).status,401)
+  const refs=await api(path,undefined,auth)
+  assert.deepEqual(refs.body,{paint})
+  const owner=(await api('login',{password:env.ADMIN_PASSWORD})).cookie
+  assert.deepEqual((await api(path,undefined,owner)).body,refs.body)
+  const track=await api('track',{token:new URL(traffic[0].returnUrl).hash.slice(1)})
+  assert.equal(track.body.order.amount,12977)
+  assert.equal(track.body.order.tax,777)
+  assert.equal(track.body.order.shipping,700)
+  assert.equal(track.body.order.customHeroes,undefined)
+  const desk=(await api('orders',undefined,auth)).body
+  const [order]=desk.orders
+  assert.deepEqual(order.customHeroes,['Sir Aldric Ironwall','Asha Spiritwalker'])
+  assert.equal(order.items.length,3)
+  const payload={updated:order.updated,status:'Painting',note:'',tracking:'',notify:true}
+  const changed=(await api('orders/'+id,payload,auth)).body
+  assert.deepEqual(changed.order.customHeroes,order.customHeroes)
+  assert.deepEqual((await api(path,undefined,auth)).body,{paint})
+  assert.equal((await api('checkout',{...request,paint:[design]})).status,409)
+  assert.equal(messages.length,3)
+  assert.doesNotMatch(JSON.stringify([traffic,messages,track.body,desk,changed]),/bc0a12|strokes|H001/)
+  assert.equal((await api('logout',{},auth)).status,200)
+  assert.equal((await api(path,undefined,auth)).status,401)
 })

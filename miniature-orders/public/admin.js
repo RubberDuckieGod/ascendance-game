@@ -50,6 +50,69 @@ async function request(url, body) {
   if (url.startsWith('/api/orders') || url === '/api/gmail/start') return res.json();
 }
 
+const guide = 'https://ascendance-box-guide.onrender.com';
+const dialog = $('paintWindow');
+let paintTimer, activeReference;
+function forgetReference() {
+  clearTimeout(paintTimer);
+  activeReference = null;
+  $('paintFrame').replaceChildren();
+  $('paintTitle').textContent = $('paintLoading').textContent = '';
+}
+dialog.onclose = forgetReference;
+$('closePaint').onclick = () => dialog.close();
+window.addEventListener('message', event => {
+  const ref = activeReference;
+  if (!dialog.open || !ref || ref.order !== current || event.origin !== guide ||
+      event.source !== ref.frame.contentWindow) return;
+  // A keystroke in the embedded studio does not bubble to the outer dialog.
+  if (event.data?.type === 'paint-close') return dialog.close();
+  if (event.data?.type !== 'paint-ready') return;
+  clearTimeout(paintTimer);
+  // The studio receives drawing instructions only. Customer and payment
+  // records never enter the embedded page or its URL.
+  event.source.postMessage({type:'paint-reference', paint:ref.paint}, guide);
+  $('paintLoading').textContent = '';
+});
+async function getReference(download) {
+  const order = current;
+  if (busy || !order?.customHeroes?.length) return;
+  lock(true);
+  report('Opening paint references…',false,'paintStatus');
+  try {
+    const {paint} = await request('/api/orders/' + encodeURIComponent(order.id) + '/paint');
+    if (current !== order) return;
+    if (!Array.isArray(paint) || !paint.length) throw new Error('Missing paint');
+    if (download) {
+      const link = el('a','');
+      link.download = order.number + '-paint.json';
+      link.href = URL.createObjectURL(new Blob([JSON.stringify({paint})], {type:'application/json'}));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } else {
+      const frame = el('iframe','');
+      frame.title = 'Custom paint for ' + order.number;
+      frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads');
+      frame.referrerPolicy = 'no-referrer';
+      frame.src = guide + '/paint.html?workshop=1';
+      $('paintTitle').textContent = 'Custom paint · ' + order.number;
+      $('paintLoading').textContent = 'Opening the paint studio…';
+      activeReference = {frame,paint,order};
+      dialog.showModal();
+      $('paintFrame').replaceChildren(frame);
+      paintTimer = setTimeout(() => {
+        $('paintLoading').textContent = 'The studio did not respond. Close this window to retry or download the references.';
+      }, 18000);
+    }
+    report('',false,'paintStatus');
+  } catch (code) {
+    if (code === 401) signedOut('Your session expired. Sign in to open paint references.');
+    else report('Unable to open these paint references. Refresh orders and try again.',true,'paintStatus');
+  } finally { lock(false); }
+}
+$('viewPaint').onclick = () => getReference(false);
+$('getPaint').onclick = () => getReference(true);
+
 let mayConnect = false;
 let gmailReturn = new URLSearchParams(location.search).get('gmail');
 function renderSender({gmail,owner}) {
@@ -93,11 +156,15 @@ $('gmail').onclick = async () => {
 function lock(value) {
   busy = value;
   $('gmail').disabled = value || !mayConnect;
-  for (const id of ['refresh','logout','signIn','more','fields','back']) $(id).disabled = value;
+  for (const id of ['refresh','logout','signIn','more','fields','back','viewPaint','getPaint']) $(id).disabled = value;
 }
 
 function clearDetail() {
   current = null;
+  if (dialog.open) dialog.close();
+  forgetReference();
+  $('custom').hidden = true;
+  $('customNames').textContent = $('paintStatus').textContent = '';
   $('detail').hidden = true;
   $('desk').classList.remove('viewing');
   $('prompt').hidden = false;
@@ -136,6 +203,7 @@ function renderList() {
     title.append(el('strong',o.name), status);
     info.append(el('small',o.number + ' · ' + date(o.created)), el('span',usd(o.amount)));
     row.append(title,info);
+    if (o.customHeroes?.length) row.append(el('small','Custom paint · ' + o.customHeroes.length,'customMark'));
     row.onclick = () => {
       if (busy || o === current || !canLeave()) return;
       show(o);
@@ -171,6 +239,9 @@ function show(o) {
   for (const key of ['name','email','address']) $(key).textContent = o[key];
   for (const key of ['status','note','tracking']) $(key).value = o[key] || '';
   const {subtotal, shipping, tax} = receipt(o);
+  $('custom').hidden = !o.customHeroes?.length;
+  $('customNames').textContent = (o.customHeroes || []).join(', ');
+  report('',false,'paintStatus');
   $('notify').checked = false;
   $('notifyLabel').hidden = !emailEnabled;
   $('last').textContent = 'Updated ' + date(o.updated) + ' · ' +

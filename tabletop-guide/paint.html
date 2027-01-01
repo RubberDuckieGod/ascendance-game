@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Paint sixteen Ascendance miniatures one colour at a time, inspect sculpt details and explore suggested Warpaints Fanatic colours."><title>Hero paint studio · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=studio16"><script defer src="paint/heroes.js?v=studio16"></script><script defer src="paint.js?v=studio16"></script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Paint sixteen Ascendance miniatures one colour at a time, inspect sculpt details and explore suggested Warpaints Fanatic colours."><title>Hero paint studio · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=studio16"><script defer src="paint/heroes.js?v=studio16"></script><script defer src="paint.js?v=hand2"></script>
 <style>
 .paint .portrait{background-image:url("paint/roster.webp?v=studio16")}
 .paint .viewer{top:10px}
@@ -60,6 +60,101 @@
  .paint .under{font-size:.7rem}
  .paint #angles{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+#handStart,#handClose,#savePaint,#askPaint{background:var(--gold);color:#102021;border-color:var(--gold);font-weight:700}
+#handStart{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;border-radius:5px;padding:8px 13px;min-height:42px;box-shadow:0 2px 12px #0006}
+#handStart{z-index:3}
+#handStart:disabled{visibility:hidden}
+#handStart svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.6;fill:none}
+#askPaint{display:block;margin-top:9px;padding:9px 12px;text-align:center;text-decoration:none;border-radius:4px}
+#handLocal{font-size:.84rem;color:var(--mint);padding:7px 0}
+#handLocal label{display:flex;gap:6px;align-items:center}
+#atelier{margin:auto;border:1px solid #49615e;padding:0;background:var(--deep);color:var(--text);width:min(1480px,98vw);height:96vh;height:96dvh;max-width:none;max-height:none;border-radius:9px;overflow:hidden}
+#atelier[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#atelier::backdrop{background:#030b0ef5}
+body:has(#atelier[open]){overflow:hidden}
+#atelier button,#atelier select,#workshopBar select{background:#112c31;border:1px solid #415854;color:var(--text);min-height:39px;font:600 .86rem/1.15 system-ui;border-radius:5px;padding:7px 10px;cursor:pointer}
+#atelier button:hover:enabled{border-color:var(--gold)}
+#atelier button[aria-pressed=true],#atelier #savePaint,#atelier #handClose{color:#112425;background:var(--gold);border-color:var(--gold)}
+#atelier button:disabled{cursor:default;color:#94a6a4;background:#142528;opacity:.75}
+.aTop,#workshopBar{display:flex;align-items:center;gap:12px;padding:11px 15px;border-bottom:1px solid var(--line)}
+.aTop>div{margin-right:auto;min-width:0}
+#handName{font:1.38rem/1.2 var(--serif)}
+#handView{width:165px;max-width:33vw}
+.aBoard{display:grid;grid-template-columns:minmax(0,1fr) 344px;min-height:0}
+.aPaper{position:relative;overflow:hidden;isolation:isolate;background:#191e29;user-select:none;touch-action:none}
+#brushCanvas{position:absolute;top:0;left:0;display:block;width:1200px;height:1800px;max-width:none;max-height:none;transform-origin:0 0;touch-action:none;cursor:crosshair}
+#tipRing{position:absolute;border-radius:50%;border:1px solid white;box-shadow:0 0 0 1px #000, inset 0 0 0 1px #0005;pointer-events:none;transform:translate(-50%,-50%)}
+.aScale,.aHistory{display:flex;gap:2px;position:absolute;bottom:10px;left:10px;background:var(--deep);border-radius:6px;box-shadow:0 2px 9px #0005}
+.aHistory{left:auto;right:10px}
+#atelier .aScale button{min-width:40px}
+#inkBusy{position:absolute;inset:0;background:#102027cc;display:grid;place-content:center}
+.aPanel{padding:18px;overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(#112c30,#0a1d20);border-left:1px solid var(--line)}
+.aRow{display:flex;gap:5px}
+#atelier .aRow button{flex:1 0 auto;padding:6px}
+.aPigments,#pots,#pigmentInfo,.aCheck,.aBase,.aRange label{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.aPigments{margin-top:21px}
+#ink{width:49px;height:44px;display:block;padding:0;cursor:pointer;border:1px solid var(--gold);background:none;border-radius:4px}
+#ink::-webkit-color-swatch-wrapper{padding:3px}
+#ink::-webkit-color-swatch{border:0}
+#pots{flex:1;justify-content:space-around}
+#atelier #pots button{min-height:0;min-width:0;width:calc((100% - 32px)/6);max-width:35px;aspect-ratio:1;border-radius:50%;padding:0;border:1px solid #fff5}
+#atelier #pots button[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:2px}
+#pigmentInfo{margin:6px 0 14px;color:var(--gold);font-size:.84rem}
+#pigmentInfo code{font-size:.78rem}
+.aRange,.aCheck,.aBase{font-size:.86rem}
+.aRange output{color:var(--mint)}
+.aRange input{display:block;width:100%;margin:3px 0 12px;height:24px;cursor:pointer}
+.aPanel input,#myPaint{accent-color:var(--gold)}
+.aCheck{flex-wrap:wrap}
+.aCheck label{display:flex;align-items:center;gap:4px}
+.aCheck input,#myPaint{width:17px;height:17px;margin:0}
+.aBase{margin:13px 0}
+.aBase select{max-width:65%}
+#atelier .aSave{display:flex}
+#inkStatus,.aPanel p{font-size:.82rem;line-height:1.45;margin:10px 0;color:var(--faint)}
+#inkStatus{color:var(--mint)}
+#atelier details{margin-top:12px;font-size:.88rem;border-top:1px solid var(--line)}
+#atelier summary{color:var(--gold);cursor:pointer;padding:12px 0}
+#atelier #wipeInk{color:#ffc3a7}
+#workshopBar{position:sticky;top:0;background:#0c262b;z-index:9;flex-wrap:wrap}
+@media(max-width:735px) and (orientation:portrait){
+ #atelier{width:100vw;height:100dvh;border-radius:0;border:none}
+ .aTop{padding:6px 10px;gap:6px}
+ #handName{font-size:1rem}
+ #atelier .eyebrow{font-size:.6rem}
+ #atelier select{font-size:.79rem;padding:5px}
+ .aBoard{grid-template-columns:100%;grid-template-rows:minmax(0,1fr) clamp(182px,36dvh,335px)}
+ .aPanel{padding:10px 12px 22px;min-height:0;border-top:1px solid var(--line)}
+ .aPigments{margin-top:10px}
+ #pigmentInfo{margin:2px 0 5px}
+ .aRange{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+ .aRange label{grid-row:1}
+ .aScale,.aHistory{bottom:5px}
+ #atelier .aScale button{min-width:35px}
+ #atelier button{font-size:.8rem}
+ #handStart{left:6px;bottom:5px;padding:7px 9px;font-size:.82rem}
+}
+@media(orientation:landscape) and (max-height:540px){
+ #atelier{height:100dvh;width:100vw}
+ .aTop{padding:4px 9px}
+ #handName{font-size:1rem}
+ .aTop .eyebrow{display:none}
+ .aBoard{grid-template-columns:minmax(0,1fr) min(310px,47vw)}
+ .aPanel{padding:10px}
+ .aScale,.aHistory{bottom:4px}
+ #atelier .aPaper button{min-width:0;padding:4px 7px}
+}
+
+.workshop .top,.workshop #roster,.workshop .switch,.workshop #quick,.workshop .under,.workshop .resinBar,.workshop #paints,.workshop footer,.workshop #handStart{display:none!important}
+.workshop .bench{display:block}
+.workshop .heroHead{padding:6px 0}
+.workshop h1{font-size:1.3rem}
+.workshop #stage{height:clamp(180px,calc(100dvh - 265px),1180px)}
+#workshopBar select{max-width:100%}
+#handLocal p{font-size:.78rem;line-height:1.4;margin:5px 0}
+#toCart{color:var(--gold);text-decoration:underline;display:inline-block;padding:6px}
+#handLocal button{min-height:40px;padding:5px 7px;border:1px solid var(--line)}
+#stage{position:relative}
 </style>
 </head><body class="paint"><header class="top"><nav class="frame"><a class="brand" href="index.html">
       <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
@@ -69,7 +164,8 @@
        <path fill="#7bd0b0" stroke="#19282b" stroke-width="2" d="M0-5 5 0 0 5-5 0Z"/>
       </svg>ASCENDANCE</a><div class="links"><a href="index.html#heroes">Game guide</a><a aria-current="page" href="paint.html">Paint studio</a><a  href="order.html">Order minis</a></div></nav></header><noscript>Enable JavaScript to select and preview the heroes.</noscript>
 
-<main class="frame studio">
+<div hidden id="workshopBar"><span id="refState">Waiting for order…</span><select id="workshopSelect" aria-label="Customer designs"></select></div>
+<main class="frame studio"><a id="toCart" hidden>← Return to cart</a>
  <div class="heroHead">
   <div><div class="eyebrow" id="identity">Paint studio</div><h1 id="name" aria-live="polite"></h1></div>
   <div class="switch"><button id="prev" aria-label="Previous hero">←</button><select id="chooseHero" aria-label="Select a hero"></select><button id="next" aria-label="Next hero">→</button></div>
@@ -78,11 +174,19 @@
   <nav id="roster" aria-label="Hero selection"></nav>
   <section class="viewer" aria-label="Miniature preview">
    <div id="stage">
+    <button id="handStart" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 13 19 2Q23 0 22 4L12 16M9 13Q5 12 4 16Q3 20 1 21Q11 23 12 16ZM8 11 14 17"/></svg><span id="handStartText">Hand paint</span></button>
     <canvas id="model" width="1200" height="1800" role="img" aria-label="Miniature preview"></canvas>
     <span id="status" role="status">Loading miniature…</span>
     <button id="expand" disabled title="Enlarge preview" aria-label="Enlarge preview" aria-haspopup="dialog">⛶</button>
    </div>
    <div id="quick" role="group" aria-label="Quick paint colours"></div>
+   <div id="handLocal" hidden>
+    <label><input type="checkbox" id="myPaint" checked> Show my design</label>
+    <p id="handHint"></p>
+    <a id="askPaint" hidden>Order my design →</a>
+    <p id="handFileHelp">To order this design, save a Backup and open it on the same hero in the live paint studio.</p>
+    <p>Standard orders and shared links use studio colours. Custom orders use the design you select at checkout.</p>
+   </div>
    <div id="angles" role="group" aria-label="Full views and detail crops"></div>
    <div class="spread under"><span>32 mm scale &nbsp; · &nbsp; 25 mm base</span><button class="plain" id="saveLink">Copy preview link</button></div>
    <input hidden id="copyLink" readonly aria-label="Preview link">
@@ -102,9 +206,54 @@
   </section>
  </div>
  <dialog id="zoom" aria-labelledby="zoomTitle">
-  <div class="toolbar"><strong id="zoomTitle"></strong><button id="magnify">Zoom in</button><button id="closeZoom" autofocus>Close ×</button></div>
+  <div class="toolbar"><strong id="zoomTitle"></strong><button id="magnify">Zoom in</button><button id="closeZoom">Close ×</button></div>
   <div id="zoomPort" tabindex="0" role="region" aria-label="Enlarged miniature"><canvas id="large" role="img"></canvas></div>
  </dialog>
+<dialog id="atelier" aria-labelledby="handName">
+ <header class="aTop">
+  <div><div class="eyebrow">Hand painting</div><strong id="handName"></strong></div>
+  <select id="handView" aria-label="Painting view"></select>
+  <button id="handClose">Done</button>
+ </header>
+ <div class="aBoard">
+  <div class="aPaper" id="paper">
+   <canvas id="brushCanvas" width="1200" height="1800" aria-label="Paint on the miniature. Scroll to zoom. Hold space and drag to move."></canvas>
+   <span id="tipRing" hidden></span>
+   <div class="aScale"><button id="outward" aria-label="Zoom out">−</button><button id="fitView" title="Fit current view">Fit</button><button id="inward" aria-label="Zoom in">+</button></div>
+   <div class="aHistory"><button id="undoInk" title="Undo (Ctrl Z)">Undo</button><button id="redoInk" title="Redo (Ctrl Shift Z)">Redo</button></div>
+   <p id="inkBusy" role="status" hidden>Loading…</p>
+  </div>
+  <div class="aPanel">
+   <div id="brushTools" class="aRow" aria-label="Tools" role="group">
+    <button data-tool="paint" aria-pressed="true" title="Brush (B)">Brush</button>
+    <button data-tool="erase" aria-pressed="false" title="Eraser (E)">Erase</button>
+    <button data-tool="pick" aria-pressed="false" title="Sample a colour (I)">Pick</button>
+    <button data-tool="move" aria-pressed="false" title="Move the canvas (Space)">Pan</button>
+   </div>
+   <div class="aPigments"><label title="Choose a custom colour"><input type="color" id="ink" value="#b18c45" aria-label="Custom colour"></label><div id="pots"></div></div>
+   <div id="pigmentInfo"><span id="pigment"></span><code id="hexLabel"></code></div>
+   <div class="aRange">
+    <label for="diameter">Size <output id="widthValue">12 px</output></label><input type="range" id="diameter" min="1" max="160" value="12">
+    <label for="flow">Opacity <output id="flowValue">100%</output></label><input type="range" id="flow" min="5" max="100" step="5" value="100">
+   </div>
+   <div class="aCheck"><label><input type="checkbox" id="tones" checked> Keep shading</label><label><input type="checkbox" id="inside" checked> Protect edges</label></div>
+   <div class="aBase"><label for="ground">Start with</label><select id="ground"><option value="mix">Preview colours</option><option value="bare">Bare resin</option><option value="full">Painted model</option></select></div>
+   <div class="aRow aSave"><button id="savePaint">Save PNG</button><button id="compareInk" aria-pressed="false">Compare</button></div>
+   <p id="inkStatus" role="status" aria-live="polite"></p>
+   <details><summary>Files and brush tips</summary>
+    <div class="aRow"><button id="projectOut">Backup</button><button id="projectIn">Open backup</button></div>
+    <input id="inkFile" type="file" accept=".json,application/json" hidden>
+    <p>Paint with a mouse, finger or pen. Zoom with the wheel, two fingers or +. Use Pan or hold Space to move. Shortcuts B, E and I select the brush, eraser and colour picker. Brackets resize the brush.</p>
+    <p>Edge protection keeps paint within the figure and off the base. Turn it off to paint the base or correct an edge. Front and back have separate layers. Details share the layer on that side.</p>
+    <p>Save PNG exports this whole side. Back up each hero to keep editable strokes. Preview links use studio colours. Your design stays on this device until you choose it for an order.</p>
+    <button id="websitePack">Export website pack</button>
+    <p>For the site owner. Add this side to a ZIP of finished website images. Repeat for each side in this session. Publication requires site access.</p>
+    <button id="wipeInk">Clear strokes on this side</button>
+   </details>
+  </div>
+ </div>
+</dialog>
+
 </main>
 <footer class="frame">Digital paint preview &nbsp; / &nbsp; Ascendance &nbsp; · &nbsp; The Two Copper Goblins</footer>
 </body></html>

@@ -1,5 +1,22 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Order Ascendance resin miniatures from The Two Copper Goblins. Choose individual unpainted or hand-painted heroes or a full set of sixteen."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=studio16"><link rel="stylesheet" href="order.css?v=shop3"><script defer src="paint/heroes.js?v=studio16"></script><script defer src="order.js?v=tax1"></script></head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#081b22"><meta name="description" content="Order Ascendance resin miniatures from The Two Copper Goblins. Choose individual unpainted or hand-painted heroes or a full set of sixteen."><title>Order miniatures · Ascendance</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="minis.css?v=studio16"><link rel="stylesheet" href="order.css?v=shop3"><script defer src="paint/heroes.js?v=studio16"></script><script defer src="order.js?v=brush1"></script>
+<style>
+.paintChoice{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:7px 12px;margin-top:-4px;padding:0 0 4px 5px;font-size:.86rem}
+.paintChoice .switchPaint{display:inline-flex;border:1px solid #547269;border-radius:4px;padding:3px;background:#081c20}
+.switchPaint button,.paintChoice a{display:inline-flex;align-items:center;justify-content:center;min-height:38px}
+.switchPaint button{padding:6px 14px;color:#d3dfdc;border-radius:2px}
+.switchPaint button[aria-pressed=true]{color:#102527;background:var(--gold);font-weight:600}
+.paintChoice a{color:var(--gold);text-decoration:underline;text-underline-offset:4px}
+.paintChoice small{flex-basis:100%;font-size:.82rem;color:#b3ded0}
+.paintChoice .missing{color:#ffce9a}
+#paintPrivacy{padding:0 0 16px;color:#d5e4dc;font-size:.91rem}
+#paintWarning{margin-bottom:10px}
+@media(max-width:580px){
+ .paintChoice{margin-top:0;font-size:.8rem;padding:0 0 3px;gap:5px 9px}
+ .switchPaint button{padding-inline:9px}
+}
+</style>
+</head><body class="order"><header class="top"><nav class="frame"><a class="brand" href="index.html">
       <svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
        <g fill="none" stroke="#d6ab68"><circle r="15"/><circle r="17" stroke-dasharray="1.5 3"/></g>
        <path fill="#c59044" d="M-11-11 0-3 11-11 3 0 11 11 0 3-11 11-3 0Z"/>
@@ -27,6 +44,7 @@
    </div>
    <p>Bundle prices also apply automatically when you select all 16 heroes in the same finish. Extra figures are priced individually.</p>
   </div>
+  <p id="paintPrivacy">Add a painted hero to choose the studio finish or your own design. At checkout, the shop receives only the designs you select. All painted copies of a hero use the same finish.</p>
   <div class="item itemhead"><div>Hero <a id="jump" href="#summary">Your order ↓</a></div><span>Unpainted</span><span>Painted</span></div>
   <div id="items"></div>
   <p class="muted">Select a portrait to preview the colours. Each figure is painted by hand, so the final colours and details may vary.</p>
@@ -48,6 +66,7 @@
    <div class="sum" aria-live="polite"><dt><span id="totalLabel">Total</span> <small>USD</small></dt><dd id="total"></dd></div>
   </dl>
   <div id="offers"></div>
+  <p class="notice" id="paintWarning" role="alert" hidden></p>
   <section id="checkout" aria-label="Payment methods" hidden>
    <p id="testMode" class="notice" hidden>Test checkout only. No money will be collected and no miniatures will ship.</p>
    <p class="shipTo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> Secure checkout · US delivery only</p>

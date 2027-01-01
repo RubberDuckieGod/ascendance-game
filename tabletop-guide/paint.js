@@ -80,15 +80,15 @@
    $('n').textContent=on.length+' of 6';
    $('fill').disabled=mask===63;
    $('clear').disabled=!mask;
-   $('orderHero').href='order.html?hero='+h.id+(mask===63?'&finish=painted':'');
+   $('orderHero').href='order.html?hero='+h.id+(mask===63?'&finish=painted':'')+(previewMode?'&preview=test':'');
    $('saveLink').textContent='Copy preview link';
    $('copyLink').hidden=true;
    const hash='#'+h.id+'.'+mask+'.'+view;
-   if(location.hash!==hash) {
+   if(!workshop && location.hash!==hash) {
      try {history.replaceState(null,'',hash)} catch {}
    }
    canvas.setAttribute('aria-label',h.name+' · '+v.label+' · '+(on.length?on.join(', '):'unpainted'));
-   if(!atlas) return;
+   if(!atlas){applyToMain();return}
    if(mask===0 || mask===63) {
      const src=mask===0?atlas.bare:atlas.painted;
      context.putImageData(src,-v.x,-v.y,v.x,v.y,v.w,v.h);
@@ -97,6 +97,7 @@
      blend(pixels.data,atlas,v,mask);
      context.putImageData(pixels,0,0);
    }
+   applyToMain();
  }
  function camera(i) {
    const h=heroes[current];
@@ -133,6 +134,7 @@
      });
  }
  function colour(mask,i) {
+   $('myPaint').checked=false;
    const adding=mask&~selected[current];
    selected[current]=mask;
    if(i!==undefined && adding && !heroes[current].views[view].visible[i]) camera(0);
@@ -183,6 +185,7 @@
    });
  }
  function select(i,angle=0) {
+   $('myPaint').checked=true;
    current=(i+heroes.length)%heroes.length;
    const h=heroes[current];
    $('name').textContent=h.name;
@@ -271,6 +274,499 @@
  $('zoom').onclose=()=>{$('large').width=$('large').height=1};
  $('magnify').onclick=$('large').onclick=()=>scale(!enlarged);
  window.addEventListener('resize',()=>{if($('zoom').open) scale(enlarged)});
- window.addEventListener('hashchange',follow);
- follow();
+
+// Keep each side in full-size model coordinates, including strokes made in detail views.
+ const atelier=$('atelier'), paper=$('paper'), art=$('brushCanvas'), tip=$('tipRing');
+ const opts=new URLSearchParams(location.search), shopOrigin='https://ascendance-orders.onrender.com';
+ const workshop=opts.get('workshop')==='1', fromCart=opts.has('cart');
+ const offline=location.protocol==='file:', previewMode=opts.get('preview')==='test';
+ const keyFor=id=>'ascendance:paint:v1:'+id;
+ const cache=new Map(), unsaved=new Set(), historyBySide=new Map(), included=new Map();
+ const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+ const make=()=>{const el=element('canvas');el.width=W;el.height=H;return el};
+ const flat=make(), bareCopy=make(), scratch=make(), result=make();
+ const ctx=c=>c.getContext('2d',{willReadFrequently:true});
+ let activeKey='',layer,sideRef,tool='paint',comparison=false,rosterImage;
+ let factor=1,left=0,top=0,space=false,stroke=null,notice='',lastStroke=0,prevBox;
+ const touches=new Map();
+ let mode='',origin,dirty=0,newSide=false;
+ function validSide(s){
+  if(!s||!Number.isInteger(s.mask)||s.mask<0||s.mask>63||!Array.isArray(s.strokes)||s.strokes.length>4000)return false;
+  return s.strokes.every(r=>Array.isArray(r)&&r.length===7&&['p','e'].includes(r[0])&&typeof r[1]==='string'&&/^#[a-f\d]{6}$/i.test(r[1])&&
+    Number.isInteger(r[2])&&r[2]>=1&&r[2]<=160&&Number.isInteger(r[3])&&r[3]>=5&&r[3]<=100&&
+    [0,1].includes(r[4])&&[0,1].includes(r[5])&&Array.isArray(r[6])&&r[6].length>=2&&r[6].length%2===0&&
+    r[6].every((v,i)=>Number.isInteger(v)&&v>=0&&v<(i%2?H:W)));
+ }
+ function validProject(p){
+  return p && typeof p.hero==='string' && heroes.some(h=>h.id===p.hero) && (p.f||p.b)&&
+    (!('f' in p)||validSide(p.f))&&(!('b' in p)||validSide(p.b));
+ }
+ function project(id){
+  if(!cache.has(id)){
+    let data;
+    if(!workshop)try{data=JSON.parse(localStorage.getItem(keyFor(id)))}catch{}
+    cache.set(id,validProject(data)&&data.hero===id?data:{hero:id});
+  }
+  return cache.get(id);
+ }
+ function note(s){$('inkStatus').textContent=s}
+ function save(){
+  if(workshop)return;
+  const p=project(heroes[current].id),s=JSON.stringify(p),has=p.f||p.b;
+  let ok=true;
+  try{
+    if(has)localStorage.setItem(keyFor(p.hero),s);
+    else localStorage.removeItem(keyFor(p.hero));
+    unsaved.delete(p.hero);
+  }catch{ok=false;unsaved.add(p.hero)}
+  notice=ok?(has?'Saved on this device.':'No strokes yet. Paint directly on the figure.'):'Storage full or disabled. Use Backup before closing.';
+  if(s.length>524200)notice='Too large for checkout. Save a backup and simplify the design.';
+  note(notice);
+  refreshActions();
+ }
+ function refreshActions(){
+   const h=heroes[current],v=h.views[view],p=project(h.id);
+   const any=!!(p.f||p.b),here=!!p[v.side];
+   $('handStart').disabled=!atlas;
+   $('handStart').hidden=workshop;
+   $('handLocal').hidden=!any||workshop;
+   $('handHint').textContent=unsaved.has(h.id)?'Draft in memory only. Back up before closing.':(here?'Saved on this device.':'Your design is on the other side.');
+   $('askPaint').hidden=workshop||offline||!any||!$('myPaint').checked||unsaved.has(h.id)||JSON.stringify(p).length>524200;
+   $('askPaint').href='order.html?hero='+h.id+'&finish=painted&design=1'+(previewMode?'&preview=test':'');
+   $('askPaint').textContent=fromCart?'Use my design in the cart →':'Order my design →';
+   $('handStartText').textContent=here?'Edit paint':'Hand paint';
+   if(workshop)$('orderHero').hidden=true;
+ }
+ function brushStroke(target,r,partial=false){
+   const [op,hex,size,opacity,shade,protect,pts]=r;
+   const n=pts.length,i0=partial?Math.max(0,lastStroke-2):0;
+   let x1=W,y1=H,x2=0,y2=0;
+   for(let i=i0;i<n;i+=2){
+    x1=Math.min(x1,pts[i]);x2=Math.max(x2,pts[i]);y1=Math.min(y1,pts[i+1]);y2=Math.max(y2,pts[i+1]);
+   }
+   const pad=Math.ceil(size/2)+3;
+   x1=Math.max(0,x1-pad);y1=Math.max(0,y1-pad);
+   const w=Math.min(W,x2+pad)-x1,h=Math.min(H,y2+pad)-y1;
+   const m=ctx(scratch);
+   if(!partial)m.clearRect(x1,y1,w,h);
+   else if(!lastStroke)m.clearRect(0,0,W,H);
+   m.beginPath();m.fillStyle=m.strokeStyle='#fff';m.lineWidth=size;m.lineJoin=m.lineCap='round';
+   m.moveTo(pts[i0]+.5,pts[i0+1]+.5);
+   if(n===2){m.arc(pts[0]+.5,pts[1]+.5,size/2,0,Math.PI*2);m.fill()}
+   else{for(let i=i0+2;i<n;i+=2)m.lineTo(pts[i]+.5,pts[i+1]+.5);m.stroke()}
+   if(partial)lastStroke=n;
+   const mask=m.getImageData(x1,y1,w,h).data;
+   const initial=ctx(result).getImageData(x1,y1,w,h),dst=initial.data;
+   const src=op==='e'?ctx(flat).getImageData(x1,y1,w,h).data:null;
+   const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)),neutral=atlas.bare.data;
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+     const off=4*(j*w+i),a=mask[off+3]*opacity/25500;
+     if(!a)continue;
+     const at=(y1+j)*W+x1+i,label=atlas.zones[at]&7;
+     if(op!=='e' && protect && (label===0||label===7))continue;
+     const b=at*4;
+     const l=shade&&op==='p'?(neutral[b]*.26+neutral[b+1]*.67+neutral[b+2]*.07):160;
+     const light=Math.min(1.16,.09+.91*l/160), shine=Math.max(0,l-198)*1.25;
+     for(let c=0;c<3;c++){
+       const v=src?src[off+c]:Math.min(255,rgb[c]*light+shine);
+       dst[off+c]+=(v-dst[off+c])*a;
+     }
+   }
+   ctx(target).putImageData(initial,x1,y1);
+ }
+ function redrawInk(){
+   if(!atlas||!layer)return;
+   const mask=layer.mask;
+   ctx(bareCopy).putImageData(atlas.bare,0,0);
+   if(mask===0||mask===63)ctx(flat).putImageData(mask?atlas.painted:atlas.bare,0,0);
+   else{const data=ctx(flat).createImageData(W,H);blend(data.data,atlas,{x:0,y:0,w:W,h:H},mask);ctx(flat).putImageData(data,0,0)}
+   ctx(result).drawImage(flat,0,0);
+   for(const s of layer.strokes)brushStroke(result,s);
+   showInk();
+ }
+ function showInk(){
+   ctx(art).drawImage(comparison?flat:result,0,0);
+   pressed($('compareInk'),comparison);
+   $('compareInk').textContent=comparison?'Show edits':'Compare';
+   const hist=historyBySide.get(activeKey);
+   $('undoInk').disabled=!(layer?.strokes.length||hist?.replaced);
+   $('redoInk').disabled=!hist?.redo.length;
+   $('wipeInk').disabled=!sideRef?.[heroes[current].views[view].side];
+ }
+ function applyToMain(){
+   const h=heroes[current],v=h.views[view],p=project(h.id),key=h.id+v.side;
+   refreshActions();
+   if(!atlas){$('inkBusy').hidden=false;return}
+   $('inkBusy').hidden=true;
+   const changing=activeKey!==key||sideRef!==p;
+   if(changing||newSide){
+    activeKey=key;sideRef=p;layer=p[v.side]||{mask:selected[current],strokes:[]};
+    if(!historyBySide.has(key))historyBySide.set(key,{redo:[]});
+    comparison=false;
+    if(p[v.side]||atelier.open)redrawInk();
+   }
+   if(atelier.open){
+    if(newSide||changing){setGround();fit();historyStatus()}
+    $('handView').value=String(view);
+   }
+   newSide=false;
+   if(p[v.side]&&($('myPaint').checked||workshop))context.drawImage(result,v.x,v.y,v.w,v.h,0,0,v.w,v.h);
+ }
+ function historyStatus(){
+   const v=heroes[current].views[view];
+   note((v.side==='b'?'Back':'Front')+' · '+(layer.strokes.length?layer.strokes.length+' strokes. ':'')+
+     (unsaved.has(heroes[current].id)?'Use Backup before closing.':sideRef[v.side]?'Saved on this device.':'Paint on the figure to start.'));
+ }
+ function commit(){
+   const h=heroes[current],v=h.views[view];
+   if(layer.strokes.length||layer.mask!==63)sideRef[v.side]=layer;
+   else delete sideRef[v.side];
+   $('myPaint').checked=true;
+   comparison=false;showInk();save();draw();
+ }
+ function undo(back){
+   finishStroke();
+   const hist=historyBySide.get(activeKey);
+   if(back && layer.strokes.length)hist.redo.push(layer.strokes.pop());
+   else if(back&&hist.replaced){layer=hist.replaced;hist.replaced=null;hist.redo=[];setGround()}
+   else if(!back&&hist.redo.length)layer.strokes.push(hist.redo.pop());
+   else return;
+   redrawInk();commit();
+ }
+ function chooseTool(t){
+  tool=t;
+  for(const b of $('brushTools').children)pressed(b,b.dataset.tool===t);
+  paper.style.cursor=art.style.cursor=space||t==='move'?'grab':t==='pick'?'copy':'crosshair';
+  tip.hidden=true;
+ }
+ function chooseInk(c){
+   $('ink').value=c;
+   $('hexLabel').textContent=c.toUpperCase();
+   let a='Custom colour';
+   heroes[current].paints.forEach(([hex,name],i)=>{
+     const picked=hex.toLowerCase()===c.toLowerCase();
+     if(picked)a=name;
+     pressed($('pots').children[i],picked);
+   });
+   $('pigment').textContent=a;
+   chooseTool('paint');
+ }
+ function setGround(){
+   $('ground').value=layer.mask===63?'full':layer.mask===0?'bare':'mix';
+ }
+ function position(){
+   // Keep some of the painted sheet under the pointer even after a long drag.
+   left=clamp(left,Math.min(paper.clientWidth/2,50)-factor*W,paper.clientWidth-40);
+   top=clamp(top,Math.min(paper.clientHeight/2,50)-factor*H,paper.clientHeight-40);
+   art.style.transform='translate('+left+'px,'+top+'px) scale('+factor+')';
+ }
+ function fit(){
+   const v=heroes[current].views[view],w=paper.clientWidth,h=Math.max(70,paper.clientHeight-45);
+   factor=Math.min(w/v.w,h/v.h);
+   left=w/2-(v.x+v.w/2)*factor;top=h/2-(v.y+v.h/2)*factor;
+   tip.hidden=true;position();
+ }
+ function zoomBy(amount,x=paper.clientWidth/2,y=paper.clientHeight/2){
+   const nf=clamp(factor*amount,Math.min(.1,factor),14);
+   left=x-(x-left)*nf/factor;top=y-(y-top)*nf/factor;
+   factor=nf;position();tip.hidden=true;
+ }
+ function loc(e){const r=paper.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+ function pixel([x,y]){return [clamp(Math.floor((x-left)/factor),0,W-1),clamp(Math.floor((y-top)/factor),0,H-1)]}
+ function point(e){
+   const a=loc(e),p=pixel(a),s=+$('diameter').value*factor;
+   tip.hidden=e.pointerType==='touch'||space||tool==='move'||tool==='pick'||touches.size>1;
+   tip.style.left=a[0]+'px';tip.style.top=a[1]+'px';
+   tip.style.width=tip.style.height=Math.max(3,s)+'px';
+   return p;
+ }
+ function flush(){
+   if(dirty)cancelAnimationFrame(dirty);
+   dirty=0;
+   if(stroke&&stroke[6].length>lastStroke)brushStroke(art,stroke,true);
+ }
+ function finishStroke(){
+   if(!stroke)return;
+   flush();
+   brushStroke(result,stroke);
+   historyBySide.get(activeKey).redo=[];
+   layer.strokes.push(stroke);
+   stroke=null;commit();mode='';
+ }
+ function two(){
+   const [a,b]=Array.from(touches.values());
+   return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))];
+ }
+ paper.onpointerdown=e=>{
+  if(!atlas||e.target.closest('button')||e.button===2)return;
+  e.preventDefault();paper.setPointerCapture(e.pointerId);touches.set(e.pointerId,loc(e));
+  if(touches.size>=2){
+    if(stroke){stroke=null;flush();showInk()}
+    mode='pinch';origin=two();return;
+  }
+  origin=loc(e);
+  if(tool==='move'||space||e.button===1){mode='pan';return}
+  if(e.target!==art)return;
+  const p=point(e);
+  if(tool==='pick'){
+   const value=[...ctx(art).getImageData(p[0],p[1],1,1).data.slice(0,3)].map(c=>c.toString(16).padStart(2,'0')).join('');
+   chooseInk('#'+value);return;
+  }
+  if(layer.strokes.length>=4000){note('Stroke limit reached. Use Backup or save a PNG.');return}
+  if(comparison){comparison=false;showInk()}
+  const m=atlas.zones[p[1]*W+p[0]]&7;
+  if(tool!=='erase'&&$('inside').checked&&(m===0||m===7)){
+    note('That spot is protected. Turn off Protect edges to paint it.');return;
+  }
+  mode='stroke';lastStroke=0;
+  stroke=[tool==='erase'?'e':'p',$('ink').value,+$('diameter').value,+$('flow').value,+$('tones').checked,+$('inside').checked,p];
+  flush();
+ };
+ paper.onpointermove=e=>{
+  if(e.target.closest('button')){tip.hidden=true;return}
+  point(e);
+  if(!touches.has(e.pointerId))return;
+  const q=loc(e);touches.set(e.pointerId,q);
+  if(mode==='pinch'&&touches.size>=2){
+    const next=two();left+=next[0]-origin[0];top+=next[1]-origin[1];
+    zoomBy(next[2]/origin[2],next[0],next[1]);origin=next;
+  }else if(mode==='pan'){
+    left+=q[0]-origin[0];top+=q[1]-origin[1];origin=q;position();
+  }else if(stroke){
+    const events=e.getCoalescedEvents?.()||[];
+    for(const t of events.length?events:[e]){
+      const p=pixel(loc(t)),a=stroke[6];
+      if(a.at(-2)!==p[0]||a.at(-1)!==p[1])a.push(...p);
+    }
+    if(!dirty)dirty=requestAnimationFrame(flush);
+  }
+ };
+ paper.onpointerup=paper.onpointercancel=paper.onlostpointercapture=e=>{
+   if(!touches.delete(e.pointerId))return;
+   if(mode==='stroke')finishStroke();
+   if(!touches.size)mode='';
+ };
+ paper.onpointerleave=()=>{tip.hidden=true};
+ paper.addEventListener('wheel',e=>{e.preventDefault();if(!stroke)zoomBy(Math.exp(-e.deltaY*.002),...loc(e))},{passive:false});
+ $('fitView').onclick=fit;$('inward').onclick=()=>zoomBy(1.6);$('outward').onclick=()=>zoomBy(1/1.6);
+ $('undoInk').onclick=()=>undo(true);$('redoInk').onclick=()=>undo(false);
+ $('compareInk').onclick=()=>{comparison=!comparison;showInk()};
+ $('ground').onchange=()=>{
+   layer.mask={mix:selected[current],full:63,bare:0}[$('ground').value];
+   redrawInk();commit();
+ };
+ $('ink').oninput=e=>chooseInk(e.target.value);
+ $('diameter').oninput=()=>$('widthValue').textContent=$('diameter').value+' px';
+ $('flow').oninput=()=>$('flowValue').textContent=$('flow').value+'%';
+ $('brushTools').onclick=e=>{if(e.target.dataset.tool)chooseTool(e.target.dataset.tool)};
+ $('handView').onchange=e=>{finishStroke();newSide=true;camera(+e.target.value)};
+ $('myPaint').onchange=()=>draw();
+ $('handStart').onclick=()=>{
+   if(!atlas||workshop)return;
+   const h=heroes[current];
+   $('handName').textContent=h.short;
+   $('handView').replaceChildren(...h.views.map((v,i)=>new Option(v.label,String(i))));
+   $('pots').replaceChildren(...h.paints.map(([hex,name,area])=>{
+     const b=element('button');b.title=name+' · '+area;b.setAttribute('aria-label',name);
+     b.style.backgroundColor=hex;b.onclick=()=>chooseInk(hex);return b;
+   }));
+   chooseInk(h.paints[0][0]);newSide=true;
+   atelier.showModal();applyToMain();
+   $('handView').blur();
+ };
+ $('handClose').onclick=()=>atelier.close();
+ atelier.onclose=()=>{finishStroke();touches.clear();mode='';space=false;draw()};
+ new ResizeObserver(()=>{if(atelier.open)fit()}).observe(paper);
+ window.addEventListener('keydown',e=>{
+   if(!atelier.open||!atlas||e.target.matches('input:not([type=range]),select:focus-visible')&&[' ','ArrowUp','ArrowDown'].includes(e.key))return;
+   const t=e.key.toLowerCase();
+   if(e.ctrlKey||e.metaKey){
+    if(t==='z'||t==='y'){e.preventDefault();undo(t!=='y'&&!e.shiftKey)}return;
+   }
+   if(t===' '&&e.target===document.activeElement&&e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible'))return;
+   if(t===' '){e.preventDefault();space=true;chooseTool(tool)}
+   if(['b','e','i'].includes(t))chooseTool({b:'paint',e:'erase',i:'pick'}[t]);
+   if(t==='['||t===']'){$('diameter').value=+$('diameter').value+(t==='['?-1:1);$('diameter').oninput()}
+ });
+ window.addEventListener('keyup',e=>{if(e.key===' '){space=false;chooseTool(tool)}});
+ function download(blob,name){
+   const a=element('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
+   setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ }
+ $('savePaint').onclick=()=>{
+   if(!atlas)return;
+   const file=heroes[current].id+'-'+(heroes[current].views[view].side==='b'?'reverse':'front')+'.png';
+   result.toBlob(b=>{if(b)download(b,file)},'image/png');
+ };
+ $('projectOut').onclick=()=>download(new Blob([JSON.stringify(sideRef)],{type:'application/json'}),sideRef.hero+'-paint.json');
+ $('projectIn').onclick=()=>$('inkFile').click();
+ $('inkFile').onchange=async e=>{
+   const f=e.target.files[0];e.target.value='';
+   if(!f)return;
+   try{
+    if(f.size>6000000)throw Error();
+    const p=JSON.parse(await f.text());
+    if(!validProject(p)||p.hero!==heroes[current].id)throw Error();
+    if((sideRef.f||sideRef.b)&&!confirm('Replace your saved design for this hero with this backup?'))return;
+    const copy={hero:p.hero};
+    for(const k of ['f','b']){
+      if(p[k])copy[k]={mask:p[k].mask,strokes:p[k].strokes};
+      historyBySide.delete(p.hero+k);
+    }
+    cache.set(p.hero,copy);newSide=true;$('myPaint').checked=true;draw();save();
+   }catch{note('Open a valid backup for this hero. Your painting has not changed.')}
+ };
+ $('wipeInk').onclick=()=>{
+   if(!confirm('Clear your edits on this side and restore the studio colours?'))return;
+   const hist=historyBySide.get(activeKey);hist.replaced=layer;hist.redo=[];
+   layer={mask:63,strokes:[]};setGround();redrawInk();commit();
+ };
+
+// A local download only. The file names match the public paint directory.
+async function exportWebsitePaint({hero, side, bare, finish, roster, included = new Map()}) {
+  const num = /^H0(0[1-9]|1[0-6])$/.exec(hero?.id)?.[1];
+  const validCanvas = c => c instanceof HTMLCanvasElement && c.width === 1200 && c.height === 1800;
+  if (!num || !['f','b'].includes(side) || !validCanvas(bare) || !validCanvas(finish))
+    throw Error('Select a hero and wait for both layers to load.');
+  const front = side === 'f';
+  if (front && ((roster?.naturalWidth || roster?.width) !== 2304 ||
+                (roster?.naturalHeight || roster?.height) !== 180))
+    throw Error('The portrait strip is unavailable. Reload the studio before exporting.');
+  if (!(included instanceof Map) || included.size > 33) throw Error('Invalid website pack.');
+  function make(w,h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+  const sheet = make(1200,3600), ctx = sheet.getContext('2d',{alpha:false});
+  ctx.drawImage(bare,0,0);
+  ctx.drawImage(finish,0,1800);
+  let strip = roster;
+  if (front) {
+    // Same source crop as gallery.py, including its three framing corrections.
+    const anchors = [[337,129],[326,141],[301,135],[322,126],[291,119],[291,108],
+      [330,160],[271,105],[277,159],[307,160],[295,204],[365,191],
+      [280,162],[302,126],[298,187],[366,157]];
+    const idx = Number(num)-1, [x,y] = anchors[idx];
+    strip = make(2304,180);
+    const dst = strip.getContext('2d',{alpha:false});
+    dst.drawImage(roster,0,0);
+    dst.imageSmoothingQuality = 'high';
+    dst.drawImage(finish,2*x-128,2*y-150,256,320,idx*144,0,144,180);
+  }
+  async function encode(c) {
+    const b = await new Promise(resolve => c.toBlob(resolve,'image/webp',0.97));
+    if (b?.type !== 'image/webp') throw Error('This browser cannot export WebP. Try Edge or Chrome.');
+    const test = await createImageBitmap(b);
+    const ok = test.width === c.width && test.height === c.height;
+    test.close();
+    if (!ok) throw Error('The exported image dimensions changed. Try again.');
+    return new Uint8Array(await b.arrayBuffer());
+  }
+  const files = new Map(included);
+  files.set('sculpt-'+num+side+'.webp', await encode(sheet));
+  if (front) files.set('roster.webp', await encode(strip));
+  sheet.width = sheet.height = 1;
+
+  // Store the already-compressed WebP data as standard ZIP entries.
+  const table = new Uint32Array(256);
+  for (let i=0;i<256;i++) {
+    let n=i;
+    for(let j=0;j<8;j++) n=(n>>>1)^((n&1)?0xedb88320:0);
+    table[i]=n;
+  }
+  function crc32(bytes) {
+    let n=0xffffffff;
+    for(let i=0;i<bytes.length;i++) n=table[(n^bytes[i])&255]^(n>>>8);
+    return (n^0xffffffff)>>>0;
+  }
+  const local=[], directory=[], enc=new TextEncoder();
+  let offset=0, total=0;
+  for (const [name,data] of files) {
+    if (typeof name!=='string' || !/^(?:sculpt-(?:0[1-9]|1[0-6])[fb]|roster)\.webp$/.test(name) ||
+        !(data instanceof Uint8Array) || data.length<24 || data.length>20000000)
+      throw Error('Unexpected file in the website pack.');
+    const head = new DataView(data.buffer,data.byteOffset,data.byteLength);
+    if (head.getUint32(0)!==0x52494646 || head.getUint32(8)!==0x57454250 ||
+        head.getUint32(4,true)!==data.length-8) throw Error('A saved WebP is damaged.');
+    const label=enc.encode(name);
+    const block=new Uint8Array(30+label.length), h=new DataView(block.buffer);
+    h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true);
+    h.setUint16(12,0x21,true); // DOS 1980-01-01, no machine or user metadata.
+    h.setUint32(14,crc32(data),true);
+    h.setUint32(18,data.length,true); h.setUint32(22,data.length,true);
+    h.setUint16(26,label.length,true); block.set(label,30);
+    const index=new Uint8Array(46+label.length), d=new DataView(index.buffer);
+    d.setUint32(0,0x02014b50,true); d.setUint16(4,20,true);
+    index.set(block.subarray(4,30),6);
+    d.setUint32(42,offset,true); index.set(label,46);
+    local.push(block,data); directory.push(index);
+    offset+=block.length+data.length; total+=index.length;
+  }
+  const end=new Uint8Array(22), e=new DataView(end.buffer);
+  e.setUint32(0,0x06054b50,true);
+  e.setUint16(8,files.size,true); e.setUint16(10,files.size,true);
+  e.setUint32(12,total,true); e.setUint32(16,offset,true);
+  const link=document.createElement('a');
+  const file=new Blob([...local,...directory,end],{type:'application/zip'});
+  const blobURL=URL.createObjectURL(file);
+  link.href=blobURL;
+  const count=files.size-Number(files.has('roster.webp'));
+  link.download=['Ascendance - Website paint - '+count+(count===1?' view':' views'),'zip'].join('.');
+  document.body.appendChild(link);
+  try { link.click(); }
+  finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(blobURL),60000); }
+  for(const [name,data] of files) included.set(name,data);
+  return strip;
+}
+
+const packButton=$('websitePack');
+ packButton.onclick=async()=>{
+   if(!atlas||workshop)return;
+   finishStroke();
+   const h=heroes[current],v=h.views[view],startKey=activeKey;
+   packButton.disabled=true;
+   try{
+     if(!rosterImage)rosterImage=await asset('paint/roster.webp',2304,180,'low');
+     if(activeKey!==startKey)return;
+     rosterImage=await exportWebsitePaint({hero:h,side:v.side,bare:bareCopy,finish:result,roster:rosterImage,included});
+     note('Website pack downloaded. Includes '+[...included.keys()].filter(n=>n.startsWith('sculpt-')).length+' edited view(s) from this session. Nothing published yet.');
+   }catch{note('Could not make the website pack. Save a backup of your design.')}
+   finally{packButton.disabled=false}
+ };
+ const workshopBar=$('workshopBar');
+ if(workshop){
+   window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('zoom').open&&window!==parent)window.parent.postMessage({type:'paint-close'},shopOrigin)});
+   document.body.classList.add('workshop');
+   workshopBar.hidden=false;
+   const box=$('workshopSelect');
+   box.onchange=()=>{const i=+box.value;selected[i]=63;select(i)};
+   const acceptPaint=e=>{
+     if(e.origin!==shopOrigin||e.source!==window.parent||e.data?.type!=='paint-reference')return;
+     const refs=e.data.paint;
+     if(!Array.isArray(refs)||!refs.length||refs.length>heroes.length||!refs.every(validProject))return;
+     cache.clear();box.replaceChildren();
+     for(const r of refs){
+       cache.set(r.hero,r);
+       const i=heroes.findIndex(h=>h.id===r.hero);
+       box.add(new Option(heroes[i].name,String(i)));
+     }
+     $('refState').textContent='Customer designs';
+     box.onchange();
+   };
+   window.addEventListener('message',acceptPaint);
+   if(window!==parent)window.parent.postMessage({type:'paint-ready'},shopOrigin);
+ }else{
+   if(!offline){
+      if(previewMode)document.querySelectorAll('a[href="order.html"]').forEach(a=>a.href='order.html?preview=test');
+      $('handFileHelp').textContent='To move a design between devices, save a backup. Open it on the same hero in the other browser.';
+      if(fromCart){
+         $('toCart').hidden=false;
+         $('toCart').href='order.html'+(previewMode?'?preview=test':'');
+      }
+   }
+   window.addEventListener('hashchange',()=>{if(atelier.open)atelier.close();follow()});
+   follow();
+ }
+
 })();

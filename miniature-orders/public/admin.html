@@ -77,6 +77,16 @@
         </div>
         <ul id="items" class="receipt" aria-label="Order items"></ul>
         <p class="total spread">Paid in USD <strong id="amount"></strong></p>
+        <section id="custom" aria-labelledby="customTitle" hidden>
+          <h3 id="customTitle">Customer paint references</h3>
+          <p id="customNames"></p>
+          <p class="muted">Match each reference on every painted copy of that hero. Use the studio finish for any side or hero without a reference.</p>
+          <div class="spread">
+            <button id="viewPaint">View custom paint</button>
+            <button id="getPaint">Download reference JSON</button>
+          </div>
+          <p id="paintStatus" role="status"></p>
+        </section>
         <form id="editor" autocomplete="off">
           <fieldset id="fields" class="stack">
             <legend>Update order</legend>
@@ -97,6 +107,14 @@
       </section>
     </div>
   </main>
+  <dialog id="paintWindow" aria-labelledby="paintTitle">
+    <div class="spread">
+      <strong id="paintTitle"></strong>
+      <button id="closePaint" autofocus>Close ×</button>
+    </div>
+    <p id="paintLoading" role="status"></p>
+    <div id="paintFrame"></div>
+  </dialog>
 </body>
 </html>
 

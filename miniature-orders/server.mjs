@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import pg from 'pg'
-import { quote } from './catalogue.mjs'
+import { heroes, quote } from './catalogue.mjs'
 import { providers } from './providers.mjs'
 import { sender } from './sender.mjs'
 import { mailer, shopEmail } from './mail.mjs'
@@ -23,13 +23,49 @@ const timestamp = d => new Date(d).toISOString()
 // Store tax as a receipt line, never a purchasable item. A zero-value line
 // identifies an automatic-tax session even while the address is unknown.
 // Older sessions have no such line. All amounts are in cents.
-function invoiceLines(items, stripeTax, tax=0) {
-  return stripeTax ? [...items,{kind:'sales_tax',name:'Sales tax',unit:tax,quantity:1}] : items
+// A custom reference is a constrained list of pen strokes, never a file, URL,
+// free text or an instruction to the payment provider. One design per painted
+// hero also covers copies in sets. Validate the original cart before bundling.
+const inRange = (n,min,max) => Number.isInteger(n) && min<=n && n<=max
+const fields = (o,names) => o && typeof o==='object' && !Array.isArray(o) &&
+  Object.keys(o).every(k=>names.includes(k))
+function validStroke(s) {
+  if(!Array.isArray(s) || s.length!==7) return false
+  const [tool,color,width,opacity,shade,protect,xy]=s
+  return (tool==='p' || tool==='e') && typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color) &&
+    inRange(width,1,160) && inRange(opacity,5,100) && inRange(shade,0,1) && inRange(protect,0,1) &&
+    Array.isArray(xy) && xy.length>=2 && xy.length%2===0 &&
+    xy.every((n,i)=>inRange(n,0,i%2===0?1199:1799))
+}
+function validSide(side) {
+  return fields(side,['mask','strokes']) && inRange(side.mask,0,63) &&
+    Array.isArray(side.strokes) && side.strokes.length<=4000 && side.strokes.every(validStroke)
+}
+function validPaint(paint,cart) {
+  if(!Array.isArray(paint) || !inRange(paint.length,1,heroes.length)) return false
+  const seen=new Set()
+  for(const entry of paint) {
+    if(!fields(entry,['hero','f','b']) || typeof entry.hero!=='string' || !/^H\d{3}$/.test(entry.hero) ||
+       !cart[Number(entry.hero.slice(1))-1]?.[1] || seen.has(entry.hero) ||
+       (entry.f===undefined && entry.b===undefined) ||
+       (entry.f!==undefined && !validSide(entry.f)) || (entry.b!==undefined && !validSide(entry.b))) return false
+    seen.add(entry.hero)
+  }
+  return true
+}
+// Attach this snapshot once to the first merchandise line of the existing
+// JSONB document. Strip it before pricing, emailing or returning any receipt.
+const orderPaint = o => o.items[0]?.paint
+function invoiceLines(items, stripeTax, tax=0, paint) {
+  const lines=items.slice()
+  if(paint) lines[0]={...lines[0],paint}
+  if(stripeTax) lines.push({kind:'sales_tax',name:'Sales tax',unit:tax,quantity:1})
+  return lines
 }
 function breakdown(o) {
   const last=o.items.at(-1)
   const stripeTax=last?.kind==='sales_tax'
-  const items=stripeTax ? o.items.slice(0,-1) : o.items
+  const items=(stripeTax ? o.items.slice(0,-1) : o.items).map(({name,unit,quantity})=>({name,unit,quantity}))
   const tax=stripeTax ? last.unit : 0
   const shipping=o.amount-tax-items.reduce((n,x)=>n+x.unit*x.quantity,0)
   return {items,stripeTax,tax,shipping}
@@ -72,7 +108,8 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
   const sign = v => createHmac('sha256',env.SHOP_SECRET).update(v).digest('base64url')
   const token = id => id+'.'+sign('track:'+mode+':'+id)
   const url = o => origin+'/track#'+token(o.id)
-  const staff = o => ({...receipt(o), id:o.id,name:o.name,email:o.email,address:o.address,trackUrl:url(o),notified:o.notified})
+  const staff = o => ({...receipt(o), id:o.id,name:o.name,email:o.email,address:o.address,trackUrl:url(o),notified:o.notified,
+    customHeroes:(o.paint_heroes || orderPaint(o)?.map(entry=>entry.hero) || []).map(id=>heroes[Number(id.slice(1))-1])})
   const one = async (sql,params) => (await db.query(sql,params)).rows[0]
   const byId = id => one('SELECT * FROM miniature_orders WHERE mode=$1 AND id=$2',[mode,id])
   const sessions = new Map(), rates = new Map()
@@ -119,23 +156,28 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
        !name || !address || !email || !paymentId) throw Error('Provider mismatch')
     // A signed webhook and the buyer's return can race. Only the winner notifies.
     const changed=await one("UPDATE miniature_orders SET payment_id=$1, name=$2, address=$3, email=$4, amount=$6, items=$7, status='Paid', checkout_url=NULL, updated=now() WHERE id=$5 AND payment_id IS NULL RETURNING *",
-      [paymentId,name,address,email,o.id,amount,JSON.stringify(invoiceLines(quote.items,quote.stripeTax,tax))])
+      [paymentId,name,address,email,o.id,amount,JSON.stringify(invoiceLines(quote.items,quote.stripeTax,tax,orderPaint(o)))])
     if(changed && mode==='live') await Promise.allSettled([notify(changed),notify(changed,true)])
     return byId(o.id)
   }
   async function checkout(body,res) {
-    const {cart,requestId,provider}=body
+    const {cart,requestId,provider,paint}=body
     const product=quote(cart)
-    if(!product || !uuid.test(requestId) || typeof requestId!=='string') return reply(res,400)
+    if(!product || typeof requestId!=='string' || !uuid.test(requestId)) return reply(res,400)
+    if(paint!==undefined) {
+      if(!validPaint(paint,cart)) return reply(res,400,{error:'invalid_paint'})
+      if(Buffer.byteLength(JSON.stringify(paint))>512*1024) return reply(res,413,{error:'paint_too_large'})
+    }
     if(!canStart(provider)) return reply(res,503)
     const {items,amount}=product
-    const args=[randomUUID(),mode,requestId,provider,JSON.stringify(invoiceLines(items,stripeTax)),amount]
+    const args=[randomUUID(),mode,requestId,provider,JSON.stringify(invoiceLines(items,stripeTax,0,paint)),amount]
     let o=await one('INSERT INTO miniature_orders(id,mode,request_id,provider,items,amount) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(mode,request_id) DO NOTHING RETURNING *',args)
     if(!o) {
       o=await one('SELECT * FROM miniature_orders WHERE mode=$1 AND request_id=$2 AND provider=$3',[mode,requestId,provider])
       if(!o) return reply(res,409)
       const previous=orderArgs(o)
-      if(previous.amount!==amount || !isDeepStrictEqual(previous.items,items))return reply(res,409)
+      if(previous.amount!==amount || !isDeepStrictEqual(previous.items,items) ||
+         !isDeepStrictEqual(orderPaint(o),paint)) return reply(res,409)
       if(o.payment_id) return reply(res,200,{url:url(o)})
       if(previous.stripeTax!==stripeTax || Date.now()-new Date(o.created).getTime()>2*3600000) return reply(res,409,{error:'expired'})
       if(o.checkout_url) return reply(res,200,{url:o.checkout_url})
@@ -171,7 +213,8 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('X-Frame-Options','DENY')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
+    const frame=p==='/admin' ? guide+'/paint.html' : "'none'"
+    res.setHeader('Content-Security-Policy',"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; frame-src "+frame)
     if(apiPublic && from===guide) {
       res.setHeader('Access-Control-Allow-Origin',guide)
       res.setHeader('Vary','Origin')
@@ -188,7 +231,7 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
         return res.end(file.data)
       }
       if(p==='/api/config') return reply(res,200,{mode:enabled&&ready?mode:'off',stripe:canStart('stripe'),
-        paypal:canStart('paypal'),stripeTax:stripeTax&&canStart('stripe')})
+        paypal:canStart('paypal'),stripeTax:stripeTax&&canStart('stripe'),paintVersion:1})
     } else if(!post) return reply(res,405)
     if(!ready) return reply(res,503)
     if(post && !hook && (from!==(p==='/api/checkout'?guide:origin) ||
@@ -205,12 +248,14 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       return res.end()
     }
     if(p.startsWith('/api/orders') && !logged) return reply(res,401)
+    if(post && p==='/api/checkout' && (limited('buy:'+peer,18) || limited('buy-total',100))) return reply(res,429)
     let b={}
     if(post) {
       let size=0
+      const maxBytes=hook ? 524288 : p==='/api/checkout' ? 544*1024 : 8192
       const chunks=[]
       for await(const part of req){
-        if((size+=part.length)>(hook?524288:8192)) return reply(res,413)
+        if((size+=part.length)>maxBytes) return reply(res,413)
         chunks.push(part)
       }
       const raw=Buffer.concat(chunks)
@@ -227,6 +272,7 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       }
       try{b=JSON.parse(raw.toString('utf8'))}catch{return reply(res,400)}
       if(!b || Array.isArray(b) || typeof b!=='object') return reply(res,400)
+      if(size>8192 && b.paint===undefined) return reply(res,413)
     }
     if(post && p==='/api/login'){
       if(limited('login:'+peer,8) || limited('login-total',60)) return reply(res,429)
@@ -245,10 +291,7 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       return location ? reply(res,200,{url:location}) : reply(res,503)
     }
     if(post && p==='/api/logout'){sessions.delete(sid);cookie('',0);return reply(res,200)}
-    if(post && p==='/api/checkout'){
-      if(limited('buy:'+peer,18) || limited('buy-total',100)) return reply(res,429)
-      return checkout(b,res)
-    }
+    if(post && p==='/api/checkout') return checkout(b,res)
     if(post && p==='/api/track'){
       if(typeof b.token!=='string') return reply(res,400)
       const id=b.token.split('.')[0]
@@ -262,8 +305,18 @@ export function createShop({db,env=process.env,pay=providers(env),sendMail=maile
       const {emailEnabled,gmail:status}=await emailStatus()
       const before=searchParams.get('before')||'9999-12-31T00:00:00.000Z'
       if(!Number.isFinite(Date.parse(before)))return reply(res,400)
-      const {rows}=await db.query('SELECT * FROM miniature_orders WHERE payment_id IS NOT NULL AND mode=$1 AND created<$2 ORDER BY created DESC,number DESC LIMIT 51',[mode,before])
+      // Even a full page of large designs should fetch only the hero IDs.
+      const {rows}=await db.query(`SELECT id,number,name,email,address,provider,amount,status,note,tracking,
+        created,updated,notified,items #- '{0,paint}' AS items,
+        jsonb_path_query_array(items,'$[0].paint[*].hero') AS paint_heroes
+        FROM miniature_orders WHERE payment_id IS NOT NULL AND mode=$1 AND created<$2
+        ORDER BY created DESC,number DESC LIMIT 51`,[mode,before])
       return reply(res,200,{orders:rows.slice(0,50).map(staff),emailEnabled,mode,owner,gmail:status,next:rows.length>50?timestamp(rows[49].created):null})
+    }
+    if(!post && p.startsWith('/api/orders/') && p.endsWith('/paint') && uuid.test(p.slice(12,-6))) {
+      const o=await byId(p.slice(12,-6))
+      if(!o?.payment_id || !orderPaint(o)) return reply(res,404)
+      return reply(res,200,{paint:orderPaint(o)})
     }
     if(post && p.startsWith('/api/orders/') && uuid.test(p.slice(12))) return update(p.slice(12),b,res)
     return reply(res,404)

@@ -53,5 +53,5 @@ test('Only the owner may start Google authorization. Off mode does not start pay
   assert.equal((await post('/gmail/start',{},owner)).status,200)
   await post('/logout',{},owner)
   assert.equal((await post('/gmail/start',{},owner)).status,403)
-  assert.deepEqual(await (await fetch(api+'/config')).json(),{stripe:false,paypal:false,mode:'off',stripeTax:false})
+  assert.deepEqual(await (await fetch(api+'/config')).json(),{stripe:false,paypal:false,mode:'off',stripeTax:false,paintVersion:1})
 })
