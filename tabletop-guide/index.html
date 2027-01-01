@@ -430,7 +430,7 @@ dialog{margin:auto;overscroll-behavior:contain}
   </aside>
   <article class="minis night" id="heroes">
    <figure>
-    <a class="cover" id="pair-view" href="art/pair-1.webp"><img id="pair-image" src="art/pair-1.webp" alt="Aldric and Lyra in simulated grey resin next to a 16 mm die" width="1440" height="900" loading="lazy"></a>
+    <a class="cover" id="pair-view" href="art/pair-1.webp?v=studio16"><img id="pair-image" src="art/pair-1.webp?v=studio16" alt="Aldric and Lyra in simulated grey resin next to a 16 mm die" width="1440" height="900" loading="lazy"></a>
     <figcaption>
       <button id="pair-prev" type="button" aria-label="Previous hero pair">←</button>
       <div aria-live="polite"><strong id="pair-title">Aldric &amp; Lyra</strong><span id="pair-count">1 of 8</span></div>
@@ -439,9 +439,9 @@ dialog{margin:auto;overscroll-behavior:contain}
    </figure>
    <div><span class="kicker">Miniature gallery &nbsp; / &nbsp; 32 mm scale</span><h3>Sixteen heroes</h3>
     <p>See how the heroes could look in unpainted grey resin. These are simulations of the actual models, with a 16 mm die for scale. Each base is 25 mm across. Fine details can vary with the printer and resin.</p>
-    <p>Try the colours one at a time in the paint studio. The Two Copper Goblins offers individual heroes for $5 unpainted or $10 hand-painted. Get all 16 for $50 unpainted or $100 hand-painted. Shipping is $7 per order. Both boxed editions include pawns.</p>
-    <div class="downloads"><a class="gallery-button" href="paint.html">Paint a hero</a><a href="order.html">Order miniatures →</a></div>
-    <div class="downloads"><a class="zoom" href="art/figures.webp">Front view</a><a class="zoom" href="art/reverse.webp">Rear view</a></div>
+    <p>Choose a hero in the paint studio to try six colours and inspect the details up close. The Two Copper Goblins offers individual heroes for $5 unpainted or $10 hand-painted. Get all 16 for $50 unpainted or $100 hand-painted. Shipping is $7 per order. Both boxed editions include pawns.</p>
+    <div class="downloads"><a class="gallery-button" id="show-duo" href="paint.html#H001.63.0">See painted Aldric</a><a id="paint-duo" href="paint.html#H001.0.0">Paint a hero</a><a href="order.html">Order miniatures →</a></div>
+    <div class="downloads"><a class="zoom" href="art/figures.webp?v=studio16">Front view</a><a class="zoom" href="art/reverse.webp?v=studio16">Rear view</a></div>
    </div>
   </article>
 </section>
@@ -576,11 +576,15 @@ const picks = new URLSearchParams(location.search).get('picks');
   let duo=0;
   function pair(step){
     duo=(duo+step+heroPairs.length)%heroPairs.length;
-    const file='art/pair-'+(duo+1)+'.webp';
+    const file='art/pair-'+(duo+1)+'.webp?v=studio16';
     get('pair-view').href=file;
     get('pair-image').src=file;
     get('pair-image').alt=heroPairs[duo]+' in simulated grey resin next to a 16 mm die';
     get('pair-title').textContent=heroPairs[duo];
+    const first='H'+String(1+duo*2).padStart(3,'0');
+    get('show-duo').href='paint.html#'+first+'.63.0';
+    get('show-duo').textContent='See painted '+heroPairs[duo].split(' & ')[0];
+    get('paint-duo').href='paint.html#'+first+'.0.0';
     get('pair-count').textContent=(duo+1)+' of '+heroPairs.length;
   }
   get('pair-prev').addEventListener('click',()=>pair(-1));
